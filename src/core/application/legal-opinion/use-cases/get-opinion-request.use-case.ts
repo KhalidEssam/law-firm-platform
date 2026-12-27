@@ -20,7 +20,7 @@ import { OpinionRequestId } from '../../../domain/legal-opinion/value-objects/op
 export interface GetOpinionRequestQuery {
   opinionRequestId: string;
   userId: string;
-  userRole: string;
+  roles: readonly string[];
 }
 
 @Injectable()
@@ -40,9 +40,12 @@ export class GetOpinionRequestUseCase {
     }
 
     // Check access
+    if (!query.userId) throw new ForbiddenException();
     const isOwner = opinion.clientId.getValue() === query.userId;
     const isAssigned = opinion.assignedLawyerId?.getValue() === query.userId;
-    const isAdmin = ['admin', 'manager'].includes(query.userRole);
+    const isAdmin = query.roles.some(
+      (role) => role === 'admin' || role === 'manager',
+    );
 
     if (!isOwner && !isAssigned && !isAdmin) {
       throw new ForbiddenException(

@@ -10,7 +10,6 @@ export interface CreateUserCommand {
   email: string;
   username: string;
   password?: string; // Optional if using Auth0
-  auth0Id?: string;
   fullName?: string;
   gender?: string;
   city?: string;
@@ -42,7 +41,6 @@ export class CreateUserUseCase {
     const user = User.create({
       email: Email.create(command.email),
       username: Username.create(command.username),
-      auth0Id: command.auth0Id,
       fullName: command.fullName,
       gender: command.gender,
       city: command.city ? City.create(command.city) : undefined,

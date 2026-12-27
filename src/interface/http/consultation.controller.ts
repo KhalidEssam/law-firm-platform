@@ -14,7 +14,6 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
-  BadRequestException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -45,7 +44,6 @@ import {
   GetConsultationStatisticsUseCase,
   UpdateSLAStatusesUseCase,
 } from '../../core/application/consultation/use-cases/consultation.use-cases';
-import { GetUserByAuth0IdUseCase } from '../../core/application/use-cases/get-user-by-auth0.use-case';
 
 // DTOs
 import {
@@ -90,7 +88,6 @@ export class ConsultationRequestController {
     private readonly statisticsUseCase: GetConsultationStatisticsUseCase,
     private readonly updateSLAUseCase: UpdateSLAStatusesUseCase,
     private readonly notificationService: NotificationIntegrationService,
-    private readonly getUserByAuth0Id: GetUserByAuth0IdUseCase,
   ) {}
 
   // ============================================
@@ -128,29 +125,7 @@ export class ConsultationRequestController {
     @Body() dto: CreateConsultationRequestDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ConsultationRequestResponseDTO> {
-    // Resolve subscriber ID from authenticated user
-    let subscriberId = dto.subscriberId;
-
-    if (user.sub) {
-      // Auth0 user - look up database UUID from Auth0 ID
-      const dbUser = await this.getUserByAuth0Id.execute(user.sub);
-      subscriberId = dbUser.id;
-    } else if (user.id) {
-      // Local auth with direct ID
-      subscriberId = user.id;
-    }
-
-    if (!subscriberId) {
-      throw new BadRequestException('subscriberId is required');
-    }
-
-    // Create new DTO with resolved subscriber ID (avoid mutation)
-    const createDto: CreateConsultationRequestDTO = {
-      ...dto,
-      subscriberId,
-    };
-
-    return this.createUseCase.execute(createDto);
+    return this.createUseCase.execute({ ...dto, subscriberId: user.userId });
   }
 
   @Get()
@@ -170,15 +145,15 @@ export class ConsultationRequestController {
     @Query() query: ListConsultationRequestsQueryDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
-    // Build filters based on user role (avoid DTO mutation)
+    // Dual-role users can also switch to the explicit assigned/me view.
     const roleBasedFilters: Record<string, string | undefined> = {};
-
-    if (user.role === 'subscriber' && user.id) {
-      roleBasedFilters.subscriberId = user.id;
-    } else if (user.role === 'provider' && user.id) {
-      roleBasedFilters.assignedProviderId = user.id;
+    if (!user.roles.includes('admin')) {
+      if (user.roles.includes('subscriber')) {
+        roleBasedFilters.subscriberId = user.userId;
+      } else {
+        roleBasedFilters.assignedProviderId = user.userId;
+      }
     }
-
     const filters = {
       subscriberId: roleBasedFilters.subscriberId ?? query.subscriberId,
       assignedProviderId:
@@ -225,7 +200,7 @@ export class ConsultationRequestController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
     const filters = {
-      subscriberId: user.id,
+      subscriberId: user.userId,
     };
 
     const pagination = {
@@ -258,7 +233,7 @@ export class ConsultationRequestController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
     const filters = {
-      assignedProviderId: user.id,
+      assignedProviderId: user.userId,
     };
 
     const pagination = {
@@ -509,14 +484,11 @@ export class ConsultationRequestController {
     @Body() dto: UploadDocumentDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<DocumentResponseDTO> {
-    if (!user.id) {
-      throw new BadRequestException('User ID is required');
-    }
     // Create new DTO with context (avoid mutation)
     const uploadDto: UploadDocumentDTO = {
       ...dto,
       consultationId,
-      uploadedBy: user.id,
+      uploadedBy: user.userId,
     };
 
     return this.uploadDocumentUseCase.execute(uploadDto);
@@ -540,14 +512,11 @@ export class ConsultationRequestController {
     @Body() dto: SendMessageDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MessageResponseDTO> {
-    if (!user.id) {
-      throw new BadRequestException('User ID is required');
-    }
     // Create new DTO with context (avoid mutation)
     const messageDto: SendMessageDTO = {
       ...dto,
       consultationId,
-      senderId: user.id,
+      senderId: user.userId,
     };
 
     return this.sendMessageUseCase.execute(messageDto);
@@ -575,14 +544,11 @@ export class ConsultationRequestController {
     @Body() dto: AddRatingDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<RatingResponseDTO> {
-    if (!user.id) {
-      throw new BadRequestException('User ID is required');
-    }
     // Create new DTO with context (avoid mutation)
     const ratingDto: AddRatingDTO = {
       ...dto,
       consultationId,
-      subscriberId: user.id,
+      subscriberId: user.userId,
     };
 
     return this.addRatingUseCase.execute(ratingDto);

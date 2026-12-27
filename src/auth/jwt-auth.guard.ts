@@ -1,33 +1,35 @@
-import { ExecutionContext, Injectable, Logger } from '@nestjs/common';
+import { ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
+import { Onboarding } from './decorators/onboarding.decorator';
+import type { RequestPrincipal } from './types/authenticated-user.types';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  private readonly logger = new Logger(JwtAuthGuard.name);
-
-  constructor(private reflector: Reflector) {
+  constructor(private readonly reflector: Reflector) {
     super();
   }
 
-  canActivate(context: ExecutionContext) {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const handler = context.getHandler();
-    const classRef = context.getClass();
-
-    const isPublic = this.reflector.getAllAndOverride(IS_PUBLIC_KEY, [
-      handler,
-      classRef,
-    ]);
-
-    this.logger.debug(
-      `${classRef.name}.${handler.name} - isPublic: ${isPublic}`,
-    );
-
-    if (isPublic) {
+    if (
+      this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+        handler,
+        context.getClass(),
+      ])
+    )
       return true;
-    }
 
-    return super.canActivate(context);
+    if (!(await super.canActivate(context))) return false;
+    const { user } = context
+      .switchToHttp()
+      .getRequest<{ user: RequestPrincipal }>();
+    const onboarding = this.reflector.get(Onboarding, handler);
+    return (
+      user.status === 'active' ||
+      (user.status === 'pending' && !!onboarding) ||
+      (user.status === 'unlinked' && onboarding === 'first-login')
+    );
   }
 }

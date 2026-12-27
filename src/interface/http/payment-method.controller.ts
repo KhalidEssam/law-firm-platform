@@ -12,7 +12,6 @@ import {
   Body,
   Param,
   Query,
-  Req,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -22,6 +21,8 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 // import {
@@ -104,10 +105,10 @@ export class PaymentMethodController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async addPaymentMethod(
     @Body() dto: AddPaymentMethodDto,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.addPaymentMethodUseCase.execute({
-      userId: req.user.sub,
+      userId: user.userId,
       type: dto.type,
       details: dto.details,
       nickname: dto.nickname,
@@ -125,11 +126,11 @@ export class PaymentMethodController {
   async updatePaymentMethod(
     @Param('id') id: string,
     @Body() dto: UpdatePaymentMethodDto,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.updatePaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
       nickname: dto.nickname,
       details: dto.details,
     });
@@ -146,10 +147,13 @@ export class PaymentMethodController {
     status: 400,
     description: 'Cannot set as default - not verified',
   })
-  async setAsDefault(@Param('id') id: string, @Req() req: any): Promise<any> {
+  async setAsDefault(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     return await this.setDefaultPaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -163,11 +167,11 @@ export class PaymentMethodController {
   async verifyPaymentMethod(
     @Param('id') id: string,
     @Body() dto: VerifyPaymentMethodDto,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.verifyPaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
       verificationCode: dto.verificationCode,
     });
   }
@@ -180,11 +184,11 @@ export class PaymentMethodController {
   @ApiResponse({ status: 200, description: 'Payment method activated' })
   async activatePaymentMethod(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.activatePaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -196,11 +200,11 @@ export class PaymentMethodController {
   @ApiResponse({ status: 200, description: 'Payment method deactivated' })
   async deactivatePaymentMethod(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.deactivatePaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -212,11 +216,11 @@ export class PaymentMethodController {
   @ApiResponse({ status: 200, description: 'Failed attempts reset' })
   async resetFailedAttempts(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.resetFailedAttemptsUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -233,11 +237,11 @@ export class PaymentMethodController {
   })
   async deletePaymentMethod(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
     await this.deletePaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -249,11 +253,11 @@ export class PaymentMethodController {
   @ApiResponse({ status: 200, description: 'Payment method restored' })
   async restorePaymentMethod(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.restorePaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -264,10 +268,10 @@ export class PaymentMethodController {
   @ApiResponse({ status: 200, description: 'Payment methods retrieved' })
   async getMyPaymentMethods(
     @Query() query: GetMyPaymentMethodsDto,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.getMyPaymentMethodsUseCase.execute({
-      userId: req.user.sub,
+      userId: user.userId,
       includeInactive: query.includeInactive,
       pagination: {
         page: query.page,
@@ -284,9 +288,11 @@ export class PaymentMethodController {
   @ApiOperation({ summary: 'Get my default payment method' })
   @ApiResponse({ status: 200, description: 'Default payment method retrieved' })
   @ApiResponse({ status: 404, description: 'No default payment method found' })
-  async getDefaultPaymentMethod(@Req() req: any): Promise<any> {
+  async getDefaultPaymentMethod(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     return await this.getDefaultPaymentMethodUseCase.execute({
-      userId: req.user.sub,
+      userId: user.userId,
     });
   }
 
@@ -299,12 +305,12 @@ export class PaymentMethodController {
   @ApiResponse({ status: 403, description: 'Forbidden' })
   async getPaymentMethod(
     @Param('id') id: string,
-    @Req() req: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.getPaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: req.user.sub,
-      userRole: req.user.role,
+      userId: user.userId,
+      roles: user.roles,
     });
   }
 

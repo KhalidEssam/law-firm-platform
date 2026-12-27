@@ -1,5 +1,9 @@
+import { CurrentIdentitySession } from '../../auth/decorators/identity-session.decorator';
+import type { IdentitySession } from '../../core/application/auth/ports/identity-challenge.port';
 import {
   Body,
+  Header,
+  Headers,
   Controller,
   Post,
   Get,
@@ -7,12 +11,11 @@ import {
   Delete,
   Param,
   Query,
-  BadRequestException,
   // UseGuards,
   Req,
   HttpCode,
   HttpStatus,
-  Logger,
+  ForbiddenException,
 } from '@nestjs/common';
 import { CreateUserUseCase } from '../../core/application/use-cases/create-user.use-case';
 import { SyncAuth0UserUseCase } from '../../core/application/use-cases/sync-auth0-user.use-case';
@@ -59,6 +62,9 @@ import {
   SendOtpResponseDto,
   VerifyOtpResponseDto,
 } from '../../../application/dtos';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Onboarding } from '../../auth/decorators/onboarding.decorator';
+import type { RequestPrincipal } from '../../auth/types/authenticated-user.types';
 import { Public } from '../../auth/decorators/public.decorator';
 
 // ============================================
@@ -68,8 +74,6 @@ import { Public } from '../../auth/decorators/public.decorator';
 
 @Controller('users')
 export class UserController {
-  private readonly logger = new Logger(UserController.name);
-
   constructor(
     private readonly createUser: CreateUserUseCase,
     private readonly getUserById: GetUserByIdUseCase,
@@ -152,95 +156,42 @@ export class UserController {
    * Accessible by: user, partner, platform, system admin
    */
   @Get('me')
+  @Onboarding('first-login')
   @Roles('user', 'partner', 'platform', 'system admin')
-  async getMyProfile(@Req() req: any): Promise<{ user: UserResponseDto }> {
-    const auth0User = req.user;
-    this.logger.debug(`Getting profile for Auth0 user: ${auth0User?.sub}`);
+  async getMyProfile(
+    @Req() request: { user: RequestPrincipal },
+  ): Promise<{ user: UserResponseDto }> {
+    const principal = request.user;
+    if (principal.status !== 'unlinked') {
+      const user = await this.getUserById.execute(principal.userId);
+      return { user: this.mapToResponse(user) };
+    }
 
-    // Sync user AND their roles from Auth0 JWT to local database
+    // Keep the existing first-login sync isolated from normal authentication.
+    if (!principal.email) {
+      throw new ForbiddenException('An email claim is required for onboarding');
+    }
     const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [], // Sync roles from Auth0 JWT
+      auth0Id: principal.sub,
+      email: principal.email,
+      username: principal.email,
+      roles: [...principal.roles],
     });
-    return {
-      user: this.mapToResponse(user),
-    };
+    if (user.isDeleted() || (!user.isPending() && !user.isActive())) {
+      throw new ForbiddenException();
+    }
+    return { user: this.mapToResponse(user) };
   }
-  /**
-   * Update current user profile
-   * Accessible by: user, partner, platform, system admin
-   */
-  /** */
+
   @Patch('me')
+  @Onboarding('pending')
   @Roles('user')
   async updateMyProfile(
-    @Req() req: any,
-    @Body()
-    dto: UpdateUserProfileDto & { sub?: string; email?: string; name?: string },
+    @CurrentUser('userId') userId: string,
+    @Body() dto: UpdateUserProfileDto,
   ): Promise<{ user: UserResponseDto }> {
-    const auth0User = req.user;
-
-    if (!auth0User?.sub) {
-      throw new BadRequestException(
-        'Auth0 ID is required to update user profile',
-      );
-    }
-
-    this.logger.debug(`Syncing user with Auth0 ID: ${auth0User.sub}`);
-
-    // Sync user AND their roles from Auth0 JWT to local database
-    let user;
-    try {
-      user = await this.syncAuth0User.execute({
-        auth0Id: auth0User.sub,
-        email: auth0User.email || dto.email,
-        username: auth0User.nickname || auth0User.name || auth0User.email,
-        fullName: auth0User.name,
-        emailVerified: auth0User.email_verified,
-        roles: auth0User.roles || [], // Sync roles from Auth0 JWT
-      });
-      this.logger.debug(`User synced: ${user?.id}`);
-    } catch (error) {
-      this.logger.error(`Failed to sync user: ${error.message}`, error.stack);
-      throw new BadRequestException(`Failed to sync user: ${error.message}`);
-    }
-
-    // Extract only the profile update fields (exclude auth fields)
-    const { sub: _sub, email: _email, name: _name, ...profileUpdateDto } = dto;
-
-    // Now safely update profile (only if there are fields to update)
-    if (Object.keys(profileUpdateDto).length > 0) {
-      this.logger.debug(`Updating profile for user ${user.id}`);
-
-      try {
-        const updated = await this.updateUserProfile.execute({
-          userId: user.id,
-          ...profileUpdateDto,
-        });
-
-        return {
-          user: this.mapToResponse(updated),
-        };
-      } catch (error) {
-        this.logger.error(
-          `Failed to update profile: ${error.message}`,
-          error.stack,
-        );
-        throw new BadRequestException(
-          `Failed to update profile: ${error.message}`,
-        );
-      }
-    }
-
-    // If no profile fields to update, just return the user
-    this.logger.debug('No profile fields to update, returning existing user');
-    return {
-      user: this.mapToResponse(user),
-    };
+    const user = await this.updateUserProfile.execute({ ...dto, userId });
+    return { user: this.mapToResponse(user) };
   }
 
   // ============================================
@@ -253,11 +204,17 @@ export class UserController {
    */
   @Get('me/identities')
   @Roles('user')
-  async getMyIdentities(@Req() req: any): Promise<{
+  @Header('Cache-Control', 'no-store')
+  async getMyIdentities(
+    @CurrentUser('userId') userId: string,
+    @CurrentUser('sub') subject: string,
+  ): Promise<{
     identities: Array<{
       id: string;
       provider: string;
       providerDisplayName: string;
+      isCurrent: boolean;
+      requiresSignIn: boolean;
       email: string | null;
       displayName: string | null;
       isPrimary: boolean;
@@ -265,25 +222,16 @@ export class UserController {
       createdAt: Date;
     }>;
   }> {
-    const auth0User = req.user;
-
-    // First sync to ensure user exists
-    const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [],
-    });
-
-    const identities = await this.getUserIdentities.execute(user.id);
+    const identities = await this.getUserIdentities.execute(userId);
 
     return {
       identities: identities.map((identity) => ({
         id: identity.id,
         provider: identity.provider,
         providerDisplayName: getProviderDisplayName(identity.provider),
+        isCurrent: identity.providerUserId === subject,
+        requiresSignIn:
+          !!identity.linkedAt && identity.providerUserId !== subject,
         email: identity.email,
         displayName: identity.displayName,
         isPrimary: identity.isPrimary,
@@ -300,30 +248,15 @@ export class UserController {
   @Roles('user')
   @HttpCode(HttpStatus.OK)
   async setMyPrimaryIdentity(
-    @Req() req: any,
+    @CurrentIdentitySession() actor: IdentitySession,
     @Param('identityId') identityId: string,
+    @Headers('x-identity-challenge') challengeId: string,
   ): Promise<{ success: boolean; message: string }> {
-    const auth0User = req.user;
-
-    // First sync to ensure user exists
-    const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [],
-    });
-
-    try {
-      await this.setPrimaryIdentity.execute(user.id, identityId);
-      return {
-        success: true,
-        message: 'Primary login method updated successfully',
-      };
-    } catch (error) {
-      throw new BadRequestException(error.message);
-    }
+    await this.setPrimaryIdentity.execute(actor, identityId, challengeId);
+    return {
+      success: true,
+      message: 'Primary login method updated successfully',
+    };
   }
 
   /**
@@ -334,30 +267,15 @@ export class UserController {
   @Roles('user')
   @HttpCode(HttpStatus.OK)
   async unlinkMyIdentity(
-    @Req() req: any,
+    @CurrentIdentitySession() actor: IdentitySession,
     @Param('identityId') identityId: string,
+    @Headers('x-identity-challenge') challengeId: string,
   ): Promise<{ success: boolean; message: string }> {
-    const auth0User = req.user;
-
-    // First sync to ensure user exists
-    const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [],
-    });
-
-    try {
-      await this.unlinkIdentity.execute(user.id, identityId);
-      return {
-        success: true,
-        message: 'Login method unlinked successfully',
-      };
-    } catch (error) {
-      throw new BadRequestException(error.message);
-    }
+    await this.unlinkIdentity.execute(actor, identityId, challengeId);
+    return {
+      success: true,
+      message: 'Login method unlinked successfully',
+    };
   }
 
   // ============================================
@@ -554,26 +472,15 @@ export class UserController {
    * Accessible by: user (own profile) or system admin (any user)
    */
   @Post('me/send-mobile-otp')
+  @Onboarding('pending')
   @Roles('user')
   @HttpCode(HttpStatus.OK)
   async sendMyMobileOtp(
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
     @Body() dto: SendMobileOtpDto,
   ): Promise<SendOtpResponseDto> {
-    const auth0User = req.user;
-
-    // Sync user first
-    const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [],
-    });
-
     const result = await this.sendMobileOtp.execute({
-      userId: user.id,
+      userId,
       phoneNumber: dto.phoneNumber,
     });
 
@@ -589,26 +496,15 @@ export class UserController {
    * Accessible by: user (own profile)
    */
   @Post('me/verify-mobile-otp')
+  @Onboarding('pending')
   @Roles('user')
   @HttpCode(HttpStatus.OK)
   async verifyMyMobileOtp(
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
     @Body() dto: VerifyMobileOtpDto,
   ): Promise<VerifyOtpResponseDto> {
-    const auth0User = req.user;
-
-    // Sync user first
-    const user = await this.syncAuth0User.execute({
-      auth0Id: auth0User.sub,
-      email: auth0User.email,
-      username: auth0User.nickname || auth0User.name || auth0User.email,
-      fullName: auth0User.name,
-      emailVerified: auth0User.email_verified,
-      roles: auth0User.roles || [],
-    });
-
     const result = await this.verifyMobileOtp.execute({
-      userId: user.id,
+      userId,
       phoneNumber: dto.phoneNumber,
       otpCode: dto.otpCode,
     });
@@ -678,7 +574,7 @@ export class UserController {
       id: user.id,
       email: user.email.getValue(),
       username: user.username.getValue(),
-      auth0Id: user.auth0Id,
+      auth0Id: user.primarySubject,
       fullName: user.fullName,
       gender: user.gender,
       city: user.city?.getValue(),

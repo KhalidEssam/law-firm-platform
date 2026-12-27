@@ -273,7 +273,8 @@ enum Severity {
 // ============================================
 model User {
   id               String        @id @default(uuid())
-  auth0Id          String?       @unique
+  // Frozen migration evidence. Excluded from Prisma Client.
+  auth0Id          String?       @unique @ignore
   email            String        @unique
   username         String
   nickname         String?
@@ -302,6 +303,7 @@ model User {
 
   // Relations
   identities              UserIdentity[]     // Multiple login methods (Google, Facebook, etc.)
+  identityChallenges      IdentityChallenge[]
   phoneNumbers            UserPhoneNumber[]
   addresses               UserAddress[]
   membership              Membership?
@@ -393,15 +395,82 @@ enum AuthProvider {
   email           // Email passwordless (magic link)
 }
 
+enum IdentityOperation {
+  unlink
+  set_primary
+  link
+  relink
+}
+
+enum IdentityChallengeStatus {
+  pending
+  verifying
+  verified
+  consumed
+  cancelled
+  expired
+  failed
+}
+
+model IdentityChallenge {
+  id                String                  @id @default(uuid())
+  userId            String
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operation         IdentityOperation
+  targetIdentityId  String?
+  requestedProvider AuthProvider?
+  candidateStartedAt DateTime?
+  candidateVerifiedAt DateTime?
+  candidateSubject String?
+  candidateHint String?
+  revokedSubject String?
+  revokedAt DateTime?
+  revocationStartedAt DateTime?
+  proofIdentityId   String
+  proofSubject      String
+  connection        String
+  issuer            String
+  initiatingSubject String
+  sessionHash       String
+  stateHash         String                  @unique
+  browserHash       String
+  status            IdentityChallengeStatus @default(pending)
+  createdAt         DateTime                @default(now())
+  expiresAt         DateTime
+  verifiedAt        DateTime?
+  consumedAt        DateTime?
+
+  // One open challenge per user is enforced by a partial index in SQL.
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+// No cascading owner relation. A historical subject cannot be recycled on hard delete.
+model LegacyIdentityReservation {
+  subject String @id
+  userId String @unique
+}
+
+enum IdentityReviewState {
+  current
+  historical
+  reviewed
+  held
+}
+
 model UserIdentity {
+  reviewState IdentityReviewState @default(current)
   id             String       @id @default(uuid())
   userId         String
   provider       AuthProvider
-  providerUserId String       // The sub/ID from the auth provider (e.g., "google-oauth2|123456")
+  providerUserId String       @unique // The sub/ID from the auth provider (e.g., "google-oauth2|123456")
   email          String?      // Email associated with this identity (if available)
   displayName    String?      // Name from provider
   profileData    Json?        // Additional profile data from provider
   isPrimary      Boolean      @default(false) // Primary login method
+  linkedAt       DateTime?    // Latest explicit link or restoration boundary.
+  restoredAt     DateTime?
+  linkNotices    IdentityLinkNotice[]
   lastLoginAt    DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -412,7 +481,22 @@ model UserIdentity {
   @@unique([provider, providerUserId])  // Each provider identity is unique
   @@index([userId])
   @@index([email])
-  @@index([providerUserId])
+  // Active primary uniqueness and revocation checks are enforced in SQL.
+}
+
+model IdentityLinkNotice {
+  id         String       @id @default(uuid())
+  identityId String
+  restored   Boolean      @default(false)
+  identity   UserIdentity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+  recipient  String
+  attempts   Int          @default(0)
+  nextAttemptAt DateTime  @default(now())
+  sentAt     DateTime?
+  cancelledAt DateTime?
+
+  @@index([identityId])
+  @@index([sentAt, cancelledAt, nextAttemptAt])
 }
 
 // ============================================

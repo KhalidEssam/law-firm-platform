@@ -1,128 +1,78 @@
-import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
+import type { IdentitySession } from '../auth/ports/identity-challenge.port';
+import {
+  Injectable,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AuthProvider } from '@prisma/client';
+import {
+  IdentityStore,
+  type ActiveIdentity,
+} from '../auth/ports/identity-store.port';
 
-export interface UserIdentityDto {
-  id: string;
-  provider: AuthProvider;
-  providerUserId: string;
-  email: string | null;
-  displayName: string | null;
-  isPrimary: boolean;
-  lastLoginAt: Date | null;
-  createdAt: Date;
-}
+export type UserIdentityDto = ActiveIdentity;
 
 @Injectable()
 export class GetUserIdentitiesUseCase {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly identities: IdentityStore) {}
 
-  async execute(userId: string): Promise<UserIdentityDto[]> {
-    const identities = await this.prisma.userIdentity.findMany({
-      where: {
-        userId,
-        deletedAt: null,
-      },
-      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
-    });
-
-    return identities.map((identity) => ({
-      id: identity.id,
-      provider: identity.provider,
-      providerUserId: identity.providerUserId,
-      email: identity.email,
-      displayName: identity.displayName,
-      isPrimary: identity.isPrimary,
-      lastLoginAt: identity.lastLoginAt,
-      createdAt: identity.createdAt,
-    }));
+  execute(userId: string): Promise<UserIdentityDto[]> {
+    return this.identities.listActive(userId);
   }
 }
 
 @Injectable()
 export class SetPrimaryIdentityUseCase {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly identities: IdentityStore) {}
 
-  async execute(userId: string, identityId: string): Promise<void> {
-    // Verify identity belongs to user
-    const identity = await this.prisma.userIdentity.findFirst({
-      where: {
-        id: identityId,
-        userId,
-        deletedAt: null,
+  execute(
+    actor: IdentitySession,
+    identityId: string,
+    challengeId: string,
+  ): Promise<void> {
+    return this.identities.changeActive(
+      {
+        ...actor,
+        operation: 'set_primary',
+        targetIdentityId: identityId,
+        challengeId,
       },
-    });
-
-    if (!identity) {
-      throw new Error('Identity not found or does not belong to user');
-    }
-
-    // Update in transaction
-    await this.prisma.$transaction(async (tx) => {
-      // Remove primary from all user identities
-      await tx.userIdentity.updateMany({
-        where: { userId, deletedAt: null },
-        data: { isPrimary: false },
-      });
-
-      // Set new primary
-      await tx.userIdentity.update({
-        where: { id: identityId },
-        data: { isPrimary: true },
-      });
-    });
+      () => ({
+        primaryId: identityId,
+      }),
+    );
   }
 }
 
 @Injectable()
 export class UnlinkIdentityUseCase {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly identities: IdentityStore) {}
 
-  async execute(userId: string, identityId: string): Promise<void> {
-    // Count active identities
-    const identityCount = await this.prisma.userIdentity.count({
-      where: { userId, deletedAt: null },
-    });
-
-    if (identityCount <= 1) {
-      throw new Error(
-        'Cannot unlink the only identity. User must have at least one login method.',
-      );
-    }
-
-    // Verify identity belongs to user
-    const identity = await this.prisma.userIdentity.findFirst({
-      where: {
-        id: identityId,
-        userId,
-        deletedAt: null,
+  execute(
+    actor: IdentitySession,
+    identityId: string,
+    challengeId: string,
+  ): Promise<void> {
+    return this.identities.changeActive(
+      {
+        ...actor,
+        operation: 'unlink',
+        targetIdentityId: identityId,
+        challengeId,
       },
-    });
-
-    if (!identity) {
-      throw new Error('Identity not found or does not belong to user');
-    }
-
-    // Soft delete the identity
-    await this.prisma.userIdentity.update({
-      where: { id: identityId },
-      data: { deletedAt: new Date() },
-    });
-
-    // If this was the primary identity, set another as primary
-    if (identity.isPrimary) {
-      const nextIdentity = await this.prisma.userIdentity.findFirst({
-        where: { userId, deletedAt: null },
-        orderBy: { createdAt: 'asc' },
-      });
-
-      if (nextIdentity) {
-        await this.prisma.userIdentity.update({
-          where: { id: nextIdentity.id },
-          data: { isPrimary: true },
-        });
-      }
-    }
+      (links, proof) => {
+        if (!links.some((link) => link.id === identityId))
+          throw new NotFoundException('Identity not found');
+        if (links.length < 2)
+          throw new ConflictException('Keep at least one login method.');
+        const current = links.find((link) => link.isPrimary);
+        return {
+          revokeId: identityId,
+          primaryId:
+            current && current.id !== identityId ? current.id : proof.id,
+        };
+      },
+    );
   }
 }
 

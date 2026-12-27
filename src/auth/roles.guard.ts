@@ -1,5 +1,6 @@
 // src/core/auth/roles.guard.ts
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
+import type { RequestPrincipal } from './types/authenticated-user.types';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from './roles.decorator';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -20,7 +21,9 @@ export class RolesGuard implements CanActivate {
     );
     if (!requiredRoles) return true; // no roles required
 
-    const { user } = context.switchToHttp().getRequest();
+    const { user } = context
+      .switchToHttp()
+      .getRequest<{ user: RequestPrincipal }>();
 
     if (!user?.roles) return false;
 

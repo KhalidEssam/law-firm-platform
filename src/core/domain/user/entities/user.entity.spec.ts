@@ -28,13 +28,13 @@ describe('User Entity', () => {
         email: createValidEmail(),
         username: createValidUsername(),
         fullName: 'John Doe',
-        auth0Id: 'auth0|123',
+        primarySubject: 'auth0|123',
         emailVerified: true,
         profileStatus: ProfileStatus.ACTIVE,
       });
 
       expect(user.fullName).toBe('John Doe');
-      expect(user.auth0Id).toBe('auth0|123');
+      expect(user.primarySubject).toBe('auth0|123');
       expect(user.emailVerified).toBe(true);
       expect(user.profileStatus).toBe(ProfileStatus.ACTIVE);
     });

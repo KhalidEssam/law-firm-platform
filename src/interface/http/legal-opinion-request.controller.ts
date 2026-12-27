@@ -45,7 +45,8 @@ import {
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
 
 import { CreateOpinionRequestUseCase } from '../../core/application/legal-opinion/use-cases/create-opinion-request.use-case';
 import { UpdateOpinionRequestUseCase } from '../../core/application/legal-opinion/use-cases/update-opinion-request.use-case';
@@ -139,7 +140,7 @@ export class LegalOpinionRequestController {
   })
   async create(
     @Body() dto: CreateOpinionRequestDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.createOpinionRequestUseCase.execute({
       ...dto,
@@ -168,7 +169,7 @@ export class LegalOpinionRequestController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateOpinionRequestDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.updateOpinionRequestUseCase.execute({
       opinionRequestId: id,
@@ -197,7 +198,7 @@ export class LegalOpinionRequestController {
   })
   async submit(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.submitOpinionRequestUseCase.execute({
       opinionRequestId: id,
@@ -219,7 +220,7 @@ export class LegalOpinionRequestController {
   })
   async getMyRequests(
     @Query() query: ListOpinionRequestsDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedOpinionRequestResponseDto> {
     return await this.getMyOpinionRequestsUseCase.execute({
       userId: user.userId,
@@ -251,7 +252,7 @@ export class LegalOpinionRequestController {
   async cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelOpinionRequestDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.cancelOpinionRequestUseCase.execute({
       opinionRequestId: id,
@@ -278,7 +279,7 @@ export class LegalOpinionRequestController {
   })
   async getMyAssignments(
     @Query() query: ListOpinionRequestsDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedOpinionRequestResponseDto> {
     return await this.getLawyerOpinionRequestsUseCase.execute({
       lawyerId: user.userId,
@@ -308,7 +309,7 @@ export class LegalOpinionRequestController {
   })
   async startResearch(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.startResearchUseCase.execute({
       opinionRequestId: id,
@@ -332,7 +333,7 @@ export class LegalOpinionRequestController {
   })
   async startDrafting(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.startDraftingUseCase.execute({
       opinionRequestId: id,
@@ -356,7 +357,7 @@ export class LegalOpinionRequestController {
   })
   async submitForReview(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.submitForReviewUseCase.execute({
       opinionRequestId: id,
@@ -411,7 +412,7 @@ export class LegalOpinionRequestController {
   async assignToLawyer(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AssignToLawyerDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     const result = await this.assignToLawyerUseCase.execute({
       opinionRequestId: id,
@@ -457,7 +458,7 @@ export class LegalOpinionRequestController {
   async setEstimatedCost(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetEstimatedCostDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.setEstimatedCostUseCase.execute({
       opinionRequestId: id,
@@ -483,7 +484,7 @@ export class LegalOpinionRequestController {
   async markAsPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: MarkAsPaidDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.markAsPaidUseCase.execute({
       opinionRequestId: id,
@@ -510,7 +511,7 @@ export class LegalOpinionRequestController {
   async requestRevision(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RequestRevisionDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.requestRevisionUseCase.execute({
       opinionRequestId: id,
@@ -539,7 +540,7 @@ export class LegalOpinionRequestController {
   })
   async complete(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     const result = await this.completeOpinionUseCase.execute({
       opinionRequestId: id,
@@ -574,7 +575,7 @@ export class LegalOpinionRequestController {
   async reject(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RejectOpinionRequestDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.rejectOpinionRequestUseCase.execute({
       opinionRequestId: id,
@@ -595,7 +596,7 @@ export class LegalOpinionRequestController {
   @ApiResponse({ status: 204, description: 'Opinion deleted' })
   async delete(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
     await this.deleteOpinionRequestUseCase.execute({
       opinionRequestId: id,
@@ -645,12 +646,12 @@ export class LegalOpinionRequestController {
   })
   async getById(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
     return await this.getOpinionRequestUseCase.execute({
       opinionRequestId: id,
       userId: user.userId,
-      userRole: user.role,
+      roles: user.roles,
     });
   }
 }

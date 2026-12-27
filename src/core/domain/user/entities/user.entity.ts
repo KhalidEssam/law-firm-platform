@@ -26,7 +26,7 @@ export interface UserProps {
   id: string;
   email: Email;
   username: Username;
-  auth0Id?: string;
+  primarySubject?: string;
   nickname?: string;
   fullName?: string;
   gender?: string;
@@ -68,8 +68,8 @@ export class User {
   get username(): Username {
     return this.props.username;
   }
-  get auth0Id(): string | undefined {
-    return this.props.auth0Id;
+  get primarySubject(): string | undefined {
+    return this.props.primarySubject;
   }
   get nickname(): string | undefined {
     return this.props.nickname;
@@ -145,7 +145,7 @@ export class User {
   static create(props: {
     email: Email;
     username: Username;
-    auth0Id?: string;
+    primarySubject?: string;
     nickname?: string;
     fullName?: string;
     gender?: string;
@@ -170,7 +170,7 @@ export class User {
       id: crypto.randomUUID(),
       email: props.email,
       username: props.username,
-      auth0Id: props.auth0Id,
+      primarySubject: props.primarySubject,
       nickname: props.nickname,
       fullName: props.fullName,
       gender: props.gender,

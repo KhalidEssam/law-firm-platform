@@ -15,7 +15,7 @@ import { PaymentMethodId } from '../../../../domain/payment-method/value-objects
 export interface GetPaymentMethodQuery {
   paymentMethodId: string;
   userId: string;
-  userRole?: string;
+  roles: readonly string[];
 }
 
 @Injectable()
@@ -34,8 +34,11 @@ export class GetPaymentMethodUseCase {
       throw new NotFoundException('Payment method not found');
     }
 
+    if (!query.userId) throw new ForbiddenException();
     const isOwner = paymentMethod.userId.getValue() === query.userId;
-    const isAdmin = query.userRole === 'admin' || query.userRole === 'platform';
+    const isAdmin = query.roles.some(
+      (role) => role === 'admin' || role === 'platform',
+    );
 
     if (!isOwner && !isAdmin) {
       throw new ForbiddenException('No access to this payment method');

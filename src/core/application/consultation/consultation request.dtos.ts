@@ -58,9 +58,12 @@ export enum MessageTypeEnum {
 // ============================================
 
 export class CreateConsultationRequestDTO {
-  @ApiProperty({ example: 'user-123', description: 'Subscriber user ID' })
+  @ApiPropertyOptional({
+    deprecated: true,
+    description: 'Ignored. Derived from the authenticated user.',
+  })
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   subscriberId: string;
 
   @ApiProperty({
@@ -336,9 +339,12 @@ export class UploadDocumentDTO {
   @IsNotEmpty()
   consultationId: string;
 
-  @ApiProperty({ example: 'user-123', description: 'User who uploaded' })
+  @ApiPropertyOptional({
+    deprecated: true,
+    description: 'Ignored. Derived from the authenticated user.',
+  })
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   uploadedBy: string;
 
   @ApiProperty({ example: 'contract.pdf', description: 'File name' })
@@ -424,9 +430,12 @@ export class SendMessageDTO {
   @IsNotEmpty()
   consultationId: string;
 
-  @ApiProperty({ example: 'provider-789', description: 'Sender user ID' })
+  @ApiPropertyOptional({
+    deprecated: true,
+    description: 'Ignored. Derived from the authenticated user.',
+  })
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   senderId: string;
 
   @ApiProperty({
@@ -485,9 +494,12 @@ export class AddRatingDTO {
   @IsNotEmpty()
   consultationId: string;
 
-  @ApiProperty({ example: 'user-123', description: 'Subscriber user ID' })
+  @ApiPropertyOptional({
+    deprecated: true,
+    description: 'Ignored. Derived from the authenticated user.',
+  })
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
   subscriberId: string;
 
   @ApiProperty({

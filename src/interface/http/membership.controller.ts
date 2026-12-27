@@ -13,10 +13,10 @@ import {
   Body,
   Param,
   Query,
-  Req,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 import { Public } from '../../auth/decorators/public.decorator';
@@ -199,9 +199,8 @@ export class MembershipController {
   @Get('me')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getMyMembership(
-    @Req() req,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ membership: MembershipResponseDto | null }> {
-    const userId = req.user.userId;
     const membership = await this.getActiveMembershipByUser.execute(userId);
     return {
       membership: membership ? this.mapMembershipToResponse(membership) : null,
@@ -715,13 +714,13 @@ export class MembershipController {
   async changeTier(
     @Param('id') membershipId: string,
     @Body() dto: { newTierId: number; reason?: string },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ result: any }> {
     const result = await this.changeMembershipTier.execute({
       membershipId,
       newTierId: dto.newTierId,
       reason: dto.reason,
-      changedBy: req.user?.userId,
+      changedBy: userId,
     });
     return { result };
   }
@@ -736,12 +735,12 @@ export class MembershipController {
   async upgrade(
     @Param('id') membershipId: string,
     @Body() dto: { newTierId: number },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ result: any }> {
     const result = await this.upgradeMembership.execute(
       membershipId,
       dto.newTierId,
-      req.user?.userId,
+      userId,
     );
     return { result };
   }
@@ -756,12 +755,12 @@ export class MembershipController {
   async downgrade(
     @Param('id') membershipId: string,
     @Body() dto: { newTierId: number },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ result: any }> {
     const result = await this.downgradeMembership.execute(
       membershipId,
       dto.newTierId,
-      req.user?.userId,
+      userId,
     );
     return { result };
   }
@@ -801,12 +800,12 @@ export class MembershipController {
   async pause(
     @Param('id') membershipId: string,
     @Body() dto: { reason?: string; pauseUntil?: Date },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ membership: MembershipResponseDto }> {
     const membership = await this.pauseMembership.execute({
       membershipId,
       reason: dto.reason,
-      pausedBy: req.user?.userId,
+      pausedBy: userId,
       pauseUntil: dto.pauseUntil ? new Date(dto.pauseUntil) : undefined,
     });
     return { membership: this.mapMembershipToResponse(membership) };
@@ -822,11 +821,11 @@ export class MembershipController {
   async resume(
     @Param('id') membershipId: string,
     @Body() dto: { extendEndDate?: boolean },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ membership: MembershipResponseDto }> {
     const membership = await this.resumeMembership.execute({
       membershipId,
-      resumedBy: req.user?.userId,
+      resumedBy: userId,
       extendEndDate: dto.extendEndDate,
     });
     return { membership: this.mapMembershipToResponse(membership) };
@@ -842,12 +841,12 @@ export class MembershipController {
   async reactivate(
     @Param('id') membershipId: string,
     @Body() dto: { durationInMonths: number },
-    @Req() req: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<{ membership: MembershipResponseDto }> {
     const membership = await this.reactivateMembership.execute(
       membershipId,
       dto.durationInMonths,
-      req.user?.userId,
+      userId,
     );
     return { membership: this.mapMembershipToResponse(membership) };
   }

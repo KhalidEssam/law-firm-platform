@@ -1,3 +1,4 @@
+import { activeIdentity, primaryProjection } from '../auth/identity-policy';
 import {
   Injectable,
   // Inject - unused
@@ -36,42 +37,32 @@ function localToAuth0RoleName(localName: string): string {
   return localName.replace(/_/g, ' ');
 }
 
-/**
- * Get all Auth0 IDs for a user (from UserIdentity table + legacy auth0Id field)
- * This ensures role sync works with account linking (multiple providers)
- */
-async function getAllUserAuth0Ids(
+// Legacy User.auth0Id may refer to a revoked identity.
+async function getActiveSubjects(
   prisma: PrismaService,
   userId: string,
 ): Promise<string[]> {
-  // Get user with their legacy auth0Id
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { auth0Id: true },
-  });
-
-  // Get all identities for this user
   const identities = await prisma.userIdentity.findMany({
-    where: { userId, deletedAt: null },
+    where: { userId, ...activeIdentity, user: { deletedAt: null } },
     select: { providerUserId: true },
   });
+  return identities.map((link) => link.providerUserId);
+}
 
-  // Collect all unique Auth0 IDs
-  const auth0Ids = new Set<string>();
-
-  // Add legacy auth0Id if exists
-  if (user?.auth0Id) {
-    auth0Ids.add(user.auth0Id);
-  }
-
-  // Add all identity providerUserIds (these are Auth0 IDs like "google-oauth2|123")
-  for (const identity of identities) {
-    if (identity.providerUserId) {
-      auth0Ids.add(identity.providerUserId);
-    }
-  }
-
-  return Array.from(auth0Ids);
+async function isStillLinked(
+  prisma: PrismaService,
+  userId: string,
+  subject: string,
+) {
+  return !!(await prisma.userIdentity.findFirst({
+    where: {
+      userId,
+      providerUserId: subject,
+      ...activeIdentity,
+      user: { deletedAt: null },
+    },
+    select: { id: true },
+  }));
 }
 
 export interface UserRoleDto {
@@ -168,9 +159,9 @@ export class AssignUserRoleUseCase {
 
     // Sync TO Auth0 - sync to ALL user identities (account linking support)
     if (syncToAuth0) {
-      const allAuth0Ids = await getAllUserAuth0Ids(this.prisma, userId);
+      const subjects = await getActiveSubjects(this.prisma, userId);
 
-      if (allAuth0Ids.length > 0) {
+      if (subjects.length > 0) {
         try {
           // Try to find Auth0 role by name (try both underscore and space formats)
           let auth0Role = await this.auth0Service.getRoleByName(roleName);
@@ -181,16 +172,16 @@ export class AssignUserRoleUseCase {
 
           if (auth0Role) {
             // Sync role to ALL user identities
-            for (const auth0Id of allAuth0Ids) {
+            for (const subject of subjects) {
               try {
-                await this.auth0Service.assignRole(auth0Id, auth0Role.id);
+                if (!(await isStillLinked(this.prisma, userId, subject)))
+                  continue;
+                await this.auth0Service.assignRole(subject, auth0Role.id);
                 this.logger.debug(
-                  `Synced role '${auth0Role.name}' TO Auth0 for identity ${auth0Id}`,
+                  `Synced role '${auth0Role.name}' TO Auth0 for a connected login`,
                 );
-              } catch (identityError) {
-                this.logger.warn(
-                  `Failed to sync role to identity ${auth0Id}: ${identityError.message}`,
-                );
+              } catch {
+                this.logger.warn(`Failed to sync role to a connected login`);
               }
             }
           } else {
@@ -213,6 +204,7 @@ export class AssignUserRoleUseCase {
     const updatedUser = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
+        ...primaryProjection,
         roles: {
           include: { role: true },
           where: { deletedAt: null },
@@ -229,7 +221,9 @@ export class AssignUserRoleUseCase {
       email: user.email,
       username: user.username,
       fullName: user.fullName,
-      auth0Id: user.auth0Id,
+      auth0Id: user.deletedAt
+        ? null
+        : (user.identities[0]?.providerUserId ?? null),
       roles: user.roles.map((ur: any) => ({
         id: ur.role.id,
         name: ur.role.name,
@@ -305,9 +299,9 @@ export class RemoveUserRoleUseCase {
 
     // Sync TO Auth0 - sync to ALL user identities (account linking support)
     if (syncToAuth0) {
-      const allAuth0Ids = await getAllUserAuth0Ids(this.prisma, userId);
+      const subjects = await getActiveSubjects(this.prisma, userId);
 
-      if (allAuth0Ids.length > 0) {
+      if (subjects.length > 0) {
         try {
           // Try to find Auth0 role by name (try both underscore and space formats)
           let auth0Role = await this.auth0Service.getRoleByName(roleName);
@@ -318,15 +312,17 @@ export class RemoveUserRoleUseCase {
 
           if (auth0Role) {
             // Remove role from ALL user identities
-            for (const auth0Id of allAuth0Ids) {
+            for (const subject of subjects) {
               try {
-                await this.auth0Service.removeRole(auth0Id, auth0Role.id);
+                if (!(await isStillLinked(this.prisma, userId, subject)))
+                  continue;
+                await this.auth0Service.removeRole(subject, auth0Role.id);
                 this.logger.debug(
-                  `Removed role '${auth0Role.name}' FROM Auth0 for identity ${auth0Id}`,
+                  `Removed role '${auth0Role.name}' FROM Auth0 for a connected login`,
                 );
-              } catch (identityError) {
+              } catch {
                 this.logger.warn(
-                  `Failed to remove role from identity ${auth0Id}: ${identityError.message}`,
+                  `Failed to remove role from a connected login`,
                 );
               }
             }
@@ -346,6 +342,7 @@ export class RemoveUserRoleUseCase {
     const updatedUser = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
+        ...primaryProjection,
         roles: {
           include: { role: true },
           where: { deletedAt: null },
@@ -362,7 +359,9 @@ export class RemoveUserRoleUseCase {
       email: user.email,
       username: user.username,
       fullName: user.fullName,
-      auth0Id: user.auth0Id,
+      auth0Id: user.deletedAt
+        ? null
+        : (user.identities[0]?.providerUserId ?? null),
       roles: user.roles.map((ur: any) => ({
         id: ur.role.id,
         name: ur.role.name,
@@ -385,6 +384,7 @@ export class GetUserRolesUseCase {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
+        ...primaryProjection,
         roles: {
           include: { role: true },
           where: { deletedAt: null },
@@ -401,7 +401,9 @@ export class GetUserRolesUseCase {
       email: user.email,
       username: user.username,
       fullName: user.fullName,
-      auth0Id: user.auth0Id,
+      auth0Id: user.deletedAt
+        ? null
+        : (user.identities[0]?.providerUserId ?? null),
       roles: user.roles.map((ur) => ({
         id: ur.role.id,
         name: ur.role.name,
@@ -528,14 +530,29 @@ export class SyncUserRolesFromAuth0UseCase {
       throw new NotFoundException(`User not found: ${userId}`);
     }
 
-    if (!user.auth0Id) {
+    const primary = await this.prisma.userIdentity.findFirst({
+      where: {
+        userId,
+        ...activeIdentity,
+        isPrimary: true,
+        user: { deletedAt: null },
+      },
+      select: { id: true, providerUserId: true, linkedAt: true },
+    });
+    if (primary?.linkedAt)
+      throw new BadRequestException(
+        'Explicitly linked logins cannot supply account roles',
+      );
+    if (!primary) {
       throw new BadRequestException(
         'User does not have an Auth0 account linked',
       );
     }
 
     // Get roles from Auth0
-    const auth0Roles = await this.auth0Service.getUserRoles(user.auth0Id);
+    const auth0Roles = await this.auth0Service.getUserRoles(
+      primary.providerUserId,
+    );
 
     // Get local roles that match Auth0 role names
     const roleNames = auth0Roles.map((r) => r.name);
@@ -543,25 +560,38 @@ export class SyncUserRolesFromAuth0UseCase {
       where: { name: { in: roleNames } },
     });
 
-    // Clear existing role assignments
-    await this.prisma.userRole.deleteMany({
-      where: { userId: user.id },
-    });
-
-    // Create new role assignments
-    if (localRoles.length > 0) {
-      await this.prisma.userRole.createMany({
-        data: localRoles.map((role) => ({
-          userId: user.id,
-          roleId: role.id,
-        })),
+    // Auth0 calls happen outside the lock. Discard results if the primary changed.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const stillPrimary = await tx.userIdentity.findFirst({
+        where: {
+          id: primary.id,
+          providerUserId: primary.providerUserId,
+          linkedAt: null,
+          userId,
+          ...activeIdentity,
+          isPrimary: true,
+          user: { deletedAt: null },
+        },
+        select: { id: true },
       });
-    }
+      if (!stillPrimary)
+        throw new BadRequestException(
+          'Primary identity changed during synchronization',
+        );
+      await tx.userRole.deleteMany({ where: { userId } });
+      if (localRoles.length > 0) {
+        await tx.userRole.createMany({
+          data: localRoles.map((role) => ({ userId, roleId: role.id })),
+        });
+      }
+    });
 
     // Return updated user with roles
     const updatedUser = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
+        ...primaryProjection,
         roles: {
           include: { role: true },
           where: { deletedAt: null },
@@ -574,7 +604,9 @@ export class SyncUserRolesFromAuth0UseCase {
       email: updatedUser!.email,
       username: updatedUser!.username,
       fullName: updatedUser!.fullName,
-      auth0Id: updatedUser!.auth0Id,
+      auth0Id: updatedUser!.deletedAt
+        ? null
+        : (updatedUser!.identities[0]?.providerUserId ?? null),
       roles: updatedUser!.roles.map((ur) => ({
         id: ur.role.id,
         name: ur.role.name,
@@ -619,6 +651,7 @@ export class GetUsersByRoleUseCase {
           deletedAt: null,
         },
         include: {
+          ...primaryProjection,
           roles: {
             include: { role: true },
             where: { deletedAt: null },
@@ -647,7 +680,9 @@ export class GetUsersByRoleUseCase {
         email: user.email,
         username: user.username,
         fullName: user.fullName,
-        auth0Id: user.auth0Id,
+        auth0Id: user.deletedAt
+          ? null
+          : (user.identities[0]?.providerUserId ?? null),
         roles: user.roles.map((ur) => ({
           id: ur.role.id,
           name: ur.role.name,

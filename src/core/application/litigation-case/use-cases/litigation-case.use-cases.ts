@@ -618,7 +618,7 @@ export class ProcessRefundUseCase {
 export interface GetLitigationCaseQuery {
   caseId: string;
   userId: string;
-  userRole: string;
+  roles: readonly string[];
 }
 
 @Injectable()
@@ -637,10 +637,13 @@ export class GetLitigationCaseUseCase {
       throw new NotFoundException('Litigation case not found');
     }
 
+    if (!query.userId) throw new ForbiddenException();
     const isOwner = litigationCase.subscriberId.getValue() === query.userId;
     const isAssigned =
       litigationCase.assignedProviderId?.getValue() === query.userId;
-    const isAdmin = ['admin', 'manager'].includes(query.userRole);
+    const isAdmin = query.roles.some(
+      (role) => role === 'admin' || role === 'manager',
+    );
 
     if (!isOwner && !isAssigned && !isAdmin) {
       throw new ForbiddenException('No access to this case');

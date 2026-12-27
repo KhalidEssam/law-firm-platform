@@ -29,6 +29,17 @@ describe('GlobalExceptionFilter', () => {
   });
 
   describe('catch', () => {
+    it('omits authorization codes and state from callback errors', () => {
+      mockRequest.originalUrl =
+        '/auth/identity/callback?code=private&state=secret';
+      filter.catch(
+        new HttpException('Rejected', HttpStatus.FORBIDDEN),
+        mockArgumentsHost,
+      );
+      expect(mockResponse.json).toHaveBeenCalledWith(
+        expect.objectContaining({ path: '/auth/identity/callback' }),
+      );
+    });
     it('should handle HttpException correctly', () => {
       const exception = new HttpException('Test error', HttpStatus.BAD_REQUEST);
 

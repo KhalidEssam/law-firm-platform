@@ -103,10 +103,6 @@ export class CreateUserDto {
 
     @IsOptional()
     @IsString()
-    auth0Id?: string;
-
-    @IsOptional()
-    @IsString()
     @MaxLength(100)
     fullName?: string;
 
@@ -256,6 +252,7 @@ export class UserResponseDto {
     id: string;
     email: string;
     username: string;
+    /** @deprecated Read-only active primary subject. Use the local user ID. */
     auth0Id?: string;
     fullName?: string;
     gender?: string;

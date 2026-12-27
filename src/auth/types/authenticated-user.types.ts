@@ -1,66 +1,49 @@
-// ============================================
-// AUTHENTICATED USER TYPES
-// Type definitions for JWT payload and request
-// ============================================
+import type { Request } from 'express';
 
-import { Request } from 'express';
-
-/**
- * JWT payload structure returned by Auth0
- */
 export interface JwtPayload {
-  /** Auth0 user ID (e.g., 'auth0|123456') */
   sub: string;
-  /** User's email address */
+  iss: string;
   email?: string;
-  /** Custom roles claim from Auth0 */
   'https://exoln.com/roles'?: string[];
-  /** Permissions from Auth0 */
   permissions?: string[];
-  /** Token issued at timestamp */
+  'https://exoln.com/login_at'?: number;
+  'https://exoln.com/session_started_at'?: number;
   iat?: number;
-  /** Token expiration timestamp */
   exp?: number;
-  /** Token audience */
   aud?: string | string[];
-  /** Token issuer */
-  iss?: string;
 }
 
-/**
- * Authenticated user attached to request after JWT validation
- */
-export interface AuthenticatedUser {
-  /** Auth0 user ID */
-  sub: string;
-  /** User's email address */
-  email?: string;
-  /** User roles from Auth0 */
-  roles: string[];
-  /** User permissions from Auth0 */
-  permissions: string[];
-  /** Database user ID (populated after lookup) */
-  id?: string;
-  /** User's role for RBAC checks */
-  role?: string;
+export interface VerifiedIdentity {
+  readonly sub: string;
+  readonly issuedAt?: number;
+  readonly sessionStartedAt?: number;
+  readonly loginAt?: number;
+  readonly issuer: string;
+  readonly email?: string;
+  readonly roles: readonly string[];
+  readonly permissions: readonly string[];
 }
 
-/**
- * Express Request with authenticated user
- */
+export interface AuthenticatedUser extends VerifiedIdentity {
+  readonly userId: string;
+  readonly status: 'active' | 'pending';
+}
+
+// Only the explicit first-login endpoint may receive an unlinked identity.
+export type RequestPrincipal =
+  | AuthenticatedUser
+  | (VerifiedIdentity & { readonly status: 'unlinked' });
+
 export interface AuthenticatedRequest extends Request {
   user: AuthenticatedUser;
 }
 
-/**
- * Type guard to check if request has authenticated user
- */
-export function isAuthenticated(
-  req: Request,
-): req is AuthenticatedRequest {
-  const reqWithUser = req as AuthenticatedRequest;
+export function isAuthenticated(req: Request): req is AuthenticatedRequest {
+  const { user } = req as Request & { user?: RequestPrincipal };
   return (
-    reqWithUser.user !== undefined &&
-    typeof reqWithUser.user.sub === 'string'
+    !!user &&
+    (user.status === 'active' || user.status === 'pending') &&
+    typeof user.userId === 'string' &&
+    !!user.userId.trim()
   );
 }

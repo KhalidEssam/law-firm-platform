@@ -11,11 +11,7 @@ import {
   Query,
   HttpCode,
   HttpStatus,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import { RolesGuard } from '../../auth/roles.guard';
-import { PermissionsGuard } from '../../auth/permissions.guard';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 
@@ -101,7 +97,6 @@ class CheckStatusRequestDto {
 // ============================================
 
 @Controller('sla')
-@UseGuards(AuthGuard('jwt'), RolesGuard, PermissionsGuard)
 export class SLAController {
   constructor(
     private readonly createPolicy: CreateSLAPolicyUseCase,

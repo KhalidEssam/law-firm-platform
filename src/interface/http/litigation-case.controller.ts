@@ -27,7 +27,8 @@ import {
 
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
 
 // Use Cases
 import {
@@ -95,7 +96,10 @@ export class LitigationCaseController {
   @ApiResponse({ status: 201, description: 'Case created successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() dto: any, @CurrentUser() user: any): Promise<any> {
+  async create(
+    @Body() dto: any,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     return await this.createLitigationCaseUseCase.execute({
       ...dto,
       subscriberId: user.userId,
@@ -116,12 +120,12 @@ export class LitigationCaseController {
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.updateLitigationCaseUseCase.execute({
+      ...dto,
       caseId: id,
       userId: user.userId,
-      ...dto,
     });
   }
 
@@ -135,7 +139,7 @@ export class LitigationCaseController {
   @ApiResponse({ status: 200, description: 'Cases retrieved' })
   async getMyCases(
     @Query() query: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.getMyCasesUseCase.execute({
       userId: user.userId,
@@ -159,7 +163,7 @@ export class LitigationCaseController {
   })
   async acceptQuote(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.acceptQuoteUseCase.execute({
       caseId: id,
@@ -184,7 +188,7 @@ export class LitigationCaseController {
   async cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.cancelCaseUseCase.execute({
       caseId: id,
@@ -207,7 +211,7 @@ export class LitigationCaseController {
   @ApiResponse({ status: 200, description: 'Assigned cases retrieved' })
   async getMyAssignments(
     @Query() query: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.getProviderCasesUseCase.execute({
       providerId: user.userId,
@@ -232,12 +236,12 @@ export class LitigationCaseController {
   async sendQuote(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.sendQuoteUseCase.execute({
+      ...dto,
       caseId: id,
       providerId: user.userId,
-      ...dto,
     });
   }
 
@@ -273,7 +277,7 @@ export class LitigationCaseController {
   async assignProvider(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: any,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.assignProviderUseCase.execute({
       caseId: id,
@@ -295,10 +299,12 @@ export class LitigationCaseController {
   async markAsPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: any,
+    @CurrentUser('userId') userId: string,
   ): Promise<any> {
     return await this.markAsPaidUseCase.execute({
-      caseId: id,
       ...dto,
+      caseId: id,
+      markedBy: userId,
     });
   }
 
@@ -316,9 +322,13 @@ export class LitigationCaseController {
     status: 400,
     description: 'Cannot activate - payment not completed',
   })
-  async activate(@Param('id', ParseUUIDPipe) id: string): Promise<any> {
+  async activate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('userId') userId: string,
+  ): Promise<any> {
     return await this.activateCaseUseCase.execute({
       caseId: id,
+      activatedBy: userId,
     });
   }
 
@@ -333,9 +343,13 @@ export class LitigationCaseController {
   @ApiParam({ name: 'id', description: 'Case ID' })
   @ApiResponse({ status: 200, description: 'Case closed' })
   @ApiResponse({ status: 400, description: 'Cannot close - not active' })
-  async close(@Param('id', ParseUUIDPipe) id: string): Promise<any> {
+  async close(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('userId') userId: string,
+  ): Promise<any> {
     return await this.closeCaseUseCase.execute({
       caseId: id,
+      closedBy: userId,
     });
   }
 
@@ -371,7 +385,7 @@ export class LitigationCaseController {
   @ApiResponse({ status: 204, description: 'Case deleted' })
   async delete(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
     await this.deleteLitigationCaseUseCase.execute({
       caseId: id,
@@ -411,12 +425,12 @@ export class LitigationCaseController {
   })
   async getById(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: any,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.getLitigationCaseUseCase.execute({
       caseId: id,
       userId: user.userId,
-      userRole: user.role,
+      roles: user.roles,
     });
   }
 }

@@ -1,0 +1,1020 @@
+import { IdentityChallengeUseCase } from '../core/application/auth/use-cases/identity-challenge.use-case';
+import {
+  IDENTITY_RESOLVER,
+  type IdentityResolver,
+} from '../core/application/auth/ports/identity-resolver.port';
+import { IdentityStore } from '../core/application/auth/ports/identity-store.port';
+import {
+  IdentityChallengeStore,
+  IdentityProofVerifier,
+} from '../core/application/auth/ports/identity-challenge.port';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import type { Server } from 'node:http';
+import {
+  ForbiddenException,
+  type INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
+import * as jwks from 'jwks-rsa';
+import request from 'supertest';
+import { ROLE_PROVIDER } from './role.provider';
+import { AppModule } from '../app.module';
+import { PrismaService } from '../prisma/prisma.service';
+import { SendMobileOtpUseCase } from '../core/application/use-cases/send-mobile-otp.use-case';
+import { GetUserByIdUseCase } from '../core/application/use-cases/get-user-by-id.use-case';
+import { SyncAuth0UserUseCase } from '../core/application/use-cases/sync-auth0-user.use-case';
+import { UpdateUserProfileUseCase } from '../core/application/use-cases/update-user-profile.usecase';
+import { AddPaymentMethodUseCase } from '../core/application/payment-method/use-cases/payment-method.use-cases';
+import { UploadDocumentUseCase } from '../core/application/document/use-cases';
+import {
+  CreateConsultationRequestUseCase,
+  ListConsultationRequestsUseCase,
+} from '../core/application/consultation/use-cases/consultation.use-cases';
+import { UpdateLitigationCaseUseCase } from '../core/application/litigation-case/use-cases/litigation-case.use-cases';
+import type { IdentityRecord } from '../core/application/auth/ports/identity-resolver.port';
+
+jest.mock('jwks-rsa', () => ({ passportJwtSecret: jest.fn() }));
+
+const issuer = 'https://tenant.invalid/';
+const sub = 'google-oauth2|external-123';
+const userId = 'b3b4d5c1-6bde-409a-a458-ee7ab527892c';
+const otherId = '6a1fbc99-2dc6-4388-98b9-10742aa0ee3d';
+const roleClaim = 'https://exoln.com/roles';
+const links = jest.fn<Promise<IdentityRecord[]>, [unknown]>();
+const membership = jest
+  .fn<Promise<null>, [{ where: { userId: string } }]>()
+  .mockResolvedValue(null);
+const sendOtp = jest.fn().mockResolvedValue({ success: true });
+const sync = jest.fn();
+const assignRole = jest.fn().mockResolvedValue(undefined);
+const profile = jest.fn();
+const updateProfile = jest.fn();
+const addMethod = jest.fn().mockResolvedValue({});
+const upload = jest
+  .fn()
+  .mockResolvedValue({ success: true, document: { id: 'doc' } });
+const list = jest.fn().mockResolvedValue({ data: [] });
+const create = jest.fn().mockResolvedValue({});
+const updateCase = jest.fn().mockResolvedValue({});
+const otherOwner = { getValue: () => otherId };
+
+function link(
+  profileStatus: IdentityRecord['user']['profileStatus'] = 'active',
+): IdentityRecord {
+  return {
+    deletedAt: null,
+    linkedAt: null,
+    reviewState: 'current',
+    restoredAt: null,
+    user: { id: userId, profileStatus, deletedAt: null },
+  };
+}
+
+describe('AUTH-01 authenticated requests', () => {
+  let app: INestApplication<Server>;
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
+  const jwt = new JwtService({
+    privateKey,
+    signOptions: { algorithm: 'RS256' },
+  });
+  const env = { ...process.env };
+
+  function token(overrides: Record<string, unknown> = {}) {
+    return (
+      'Bearer ' +
+      jwt.sign({
+        iss: issuer,
+        aud: 'test-api',
+        sub,
+        [roleClaim]: ['user'],
+        exp: Math.floor(Date.now() / 1000) + 120,
+        ...overrides,
+      })
+    );
+  }
+
+  beforeAll(async () => {
+    process.env.AUTH0_DOMAIN = issuer;
+    process.env.AUTH0_AUDIENCE = 'test-api';
+    process.env.LOG_LEVEL = 'silent';
+    jest
+      .mocked(jwks.passportJwtSecret)
+      .mockReturnValue((_req, _token, done) =>
+        done(null, publicKey.export({ type: 'spki', format: 'pem' })),
+      );
+
+    // Real global guards, strategy, identity adapter and controllers. No external I/O.
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue({
+        userIdentity: { findMany: links },
+        membership: { findFirst: membership },
+      })
+      .overrideProvider('IWhatsAppService')
+      .useValue({})
+      .overrideProvider(ROLE_PROVIDER)
+      .useValue({ assignRole })
+      .overrideProvider(SendMobileOtpUseCase)
+      .useValue({ execute: sendOtp })
+      .overrideProvider('IPaymentMethodRepository')
+      .useValue({
+        findById: () =>
+          Promise.resolve({
+            userId: otherOwner,
+            toJSON: () => ({ id: otherId }),
+          }),
+      })
+      .overrideProvider(SyncAuth0UserUseCase)
+      .useValue({ execute: sync })
+      .overrideProvider(GetUserByIdUseCase)
+      .useValue({ execute: profile })
+      .overrideProvider(UpdateUserProfileUseCase)
+      .useValue({ execute: updateProfile })
+      .overrideProvider(AddPaymentMethodUseCase)
+      .useValue({ execute: addMethod })
+      .overrideProvider(UploadDocumentUseCase)
+      .useValue({ execute: upload })
+      .overrideProvider(CreateConsultationRequestUseCase)
+      .useValue({ execute: create })
+      .overrideProvider(ListConsultationRequestsUseCase)
+      .useValue({ execute: list })
+      .overrideProvider(UpdateLitigationCaseUseCase)
+      .useValue({ execute: updateCase })
+      .overrideProvider('ILitigationCaseRepository')
+      .useValue({
+        findById: () => Promise.resolve({ subscriberId: otherOwner }),
+      })
+      .overrideProvider('ILegalOpinionRequestRepository')
+      .useValue({
+        findById: () => Promise.resolve({ clientId: otherOwner }),
+      })
+      .compile();
+    app = module.createNestApplication({ logger: false });
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        transformOptions: { enableImplicitConversion: true },
+      }),
+    );
+    await app.init();
+  }, 30000);
+
+  afterAll(async () => {
+    await app?.close();
+    process.env = env;
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    links.mockResolvedValue([link()]);
+    const user = {
+      id: userId,
+      email: { getValue: () => 'client@example.org' },
+      username: { getValue: () => 'client' },
+      isActive: () => true,
+      isPending: () => false,
+      isDeleted: () => false,
+    };
+    profile.mockResolvedValue(user);
+    updateProfile.mockResolvedValue(user);
+    sync.mockResolvedValue(user);
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  it('rejects a revoked target on the direct Auth0 role assignment route', async () => {
+    links
+      .mockResolvedValueOnce([link()])
+      .mockResolvedValueOnce([{ ...link(), deletedAt: new Date() }]);
+    await http()
+      .post('/roles/assign')
+      .set(
+        'Authorization',
+        token({ [roleClaim]: ['system admin'], permissions: ['roles:assign'] }),
+      )
+      .send({ userId: 'auth0|removed', role: 'role-id' })
+      .expect(404);
+    expect(links).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { providerUserId: 'auth0|removed' } }),
+    );
+    expect(assignRole).not.toHaveBeenCalled();
+  });
+
+  it('keeps direct role assignment available for a linked subject', async () => {
+    await http()
+      .post('/roles/assign')
+      .set(
+        'Authorization',
+        token({ [roleClaim]: ['system admin'], permissions: ['roles:assign'] }),
+      )
+      .send({ userId: 'auth0|linked', role: 'role-id' })
+      .expect(201);
+    expect(assignRole).toHaveBeenCalledWith('auth0|linked', 'role-id');
+  });
+
+  it('binds the browser callback to a secure cookie and keeps confirmation separate', async () => {
+    const store = app.get(IdentityStore);
+    const verifier = app.get(IdentityProofVerifier);
+    const challenges = app.get(IdentityChallengeStore);
+    const now = new Date();
+    const owner = {
+      id: 'owner',
+      provider: 'google_oauth2' as const,
+      providerUserId: sub,
+      isPrimary: true,
+      displayName: null,
+      email: null,
+      createdAt: now,
+      lastLoginAt: null,
+      linkedAt: null,
+    };
+    const issued = {
+      id: 'authorization-id',
+      operation: 'unlink' as const,
+      targetIdentityId: 'owner',
+      proofIdentityId: 'second',
+      status: 'pending' as const,
+      expiresAt: now,
+    };
+    const listActive = jest.spyOn(store, 'listActive').mockResolvedValue([
+      owner,
+      {
+        ...owner,
+        id: 'second',
+        provider: 'apple',
+        providerUserId: 'apple|2',
+        isPrimary: false,
+      },
+    ]);
+    const authorize = jest.spyOn(verifier, 'authorize').mockResolvedValue({
+      connection: 'apple',
+      authorizationUrl: 'https://tenant.invalid/authorize',
+    });
+    const begin = jest.spyOn(challenges, 'begin').mockResolvedValue(issued);
+    const claim = jest.spyOn(challenges, 'claim').mockResolvedValue({
+      id: issued.id,
+      issuer,
+      proofSubject: 'apple|2',
+      connection: 'apple',
+      createdAt: now,
+    });
+    const verify = jest.spyOn(verifier, 'verify').mockResolvedValue(now);
+    const finish = jest
+      .spyOn(challenges, 'finish')
+      .mockResolvedValue(undefined);
+    const change = jest
+      .spyOn(store, 'changeActive')
+      .mockResolvedValue(undefined);
+    try {
+      const auth = token();
+      const result = await http()
+        .post('/users/me/identities/owner/unlink-challenge')
+        .set('Authorization', auth)
+        .send({ proofIdentityId: 'second' })
+        .expect('Cache-Control', 'no-store')
+        .expect(201);
+      expect(listActive).toHaveBeenCalledWith(userId);
+      const sent = begin.mock.calls[0][0];
+      const [, provider, actualState, secret] = authorize.mock.calls[0];
+      expect(provider).toBe('apple');
+      const cookie = String(result.headers['set-cookie'][0]);
+      expect(cookie).toContain('__Host-identity-verification=' + secret);
+      for (const option of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/'])
+        expect(cookie).toContain(option);
+      expect(result.text).not.toContain(secret);
+      expect(sent.sessionHash).toBe(
+        createHash('sha256').update(auth.slice(7)).digest('hex'),
+      );
+      expect(sent.initiatingSubject).toBe(sub);
+      expect(actualState).toHaveLength(43);
+      await http()
+        .get('/auth/identity/callback')
+        .query({ code: 'fixture', state: actualState })
+        .set('Cookie', cookie.split(';')[0])
+        .expect('Referrer-Policy', 'no-referrer')
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      expect(claim).toHaveBeenCalledWith(sent.stateHash, sent.browserHash);
+      expect(verify).toHaveBeenCalledWith(
+        expect.anything(),
+        'fixture',
+        actualState,
+        secret,
+      );
+      expect(finish).toHaveBeenCalledWith(issued.id, now);
+      expect(change).not.toHaveBeenCalled();
+      await http()
+        .delete('/users/me/identities/owner')
+        .set('Authorization', auth)
+        .set('X-Identity-Challenge', issued.id)
+        .expect(200);
+      expect(change.mock.calls[0][0]).toEqual({
+        userId,
+        issuer,
+        initiatingSubject: sub,
+        sessionHash: sent.sessionHash,
+        challengeId: issued.id,
+        operation: 'unlink',
+        targetIdentityId: 'owner',
+      });
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('requires explicit confirmation and rejects caller-selected account fields', async () => {
+    const auth = token();
+    const path = '/users/me/identities/link';
+    const confirm = '/users/me/identity-challenges/request/confirm';
+    await http().post(path).send({ provider: 'apple' }).expect(401);
+    await http()
+      .post(path)
+      .set('Authorization', auth)
+      .send({ provider: 'arbitrary' })
+      .expect(400);
+    await http()
+      .post(path)
+      .set('Authorization', auth)
+      .send({ provider: 'apple', userId: otherId, sub: 'apple|claim' })
+      .expect(400);
+    await http().post(confirm).set('Authorization', auth).send({}).expect(400);
+    await http()
+      .post(confirm)
+      .set('Authorization', auth)
+      .send({ intent: 'link', roles: ['admin'] })
+      .expect(400);
+    links.mockResolvedValue([link('pending')]);
+    await http()
+      .post(path)
+      .set('Authorization', auth)
+      .send({ provider: 'apple' })
+      .expect(403);
+  });
+
+  it('routes both link challenges and confirmation through the original authenticated account', async () => {
+    const service = app.get(IdentityChallengeUseCase);
+    const response = {
+      id: 'request',
+      targetIdentityId: null,
+      proofIdentityId: 'login',
+      operation: 'link' as const,
+      requestedProvider: 'apple' as const,
+      status: 'pending' as const,
+      expiresAt: new Date(),
+      authorizationUrl: 'https://tenant.invalid/authorize',
+    };
+    const first = jest
+      .spyOn(service, 'begin')
+      .mockResolvedValue({ browserSecret: 'first', response });
+    const second = jest
+      .spyOn(service, 'startCandidate')
+      .mockResolvedValue({ browserSecret: 'second', response });
+    const finish = jest.spyOn(service, 'confirmLink').mockResolvedValue({
+      id: 'secondary',
+      provider: 'apple',
+      isPrimary: false,
+    });
+    try {
+      const auth = token();
+      const path = '/users/me/identity-challenges/request';
+      await http()
+        .post('/users/me/identities/link')
+        .set('Authorization', auth)
+        .send({ provider: 'apple' })
+        .expect('Set-Cookie', /verification=first/)
+        .expect(201);
+      const session = first.mock.calls[0][0];
+      expect(session.userId).toBe(userId);
+      expect(first).toHaveBeenCalledWith(session, null, {
+        operation: 'link',
+        provider: 'apple',
+      });
+      await http()
+        .post(path + '/verify-provider')
+        .set('Authorization', auth)
+        .expect('Set-Cookie', /verification=second/)
+        .expect(201);
+      expect(second).toHaveBeenCalledWith(session, 'request');
+      expect(finish).not.toHaveBeenCalled();
+      await http()
+        .post(path + '/confirm')
+        .set('Authorization', auth)
+        .send({ intent: 'link' })
+        .expect(201);
+      expect(finish).toHaveBeenCalledWith(session, 'request');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('applies the local permission ceiling before evaluating the guards on an explicit login', async () => {
+    const adapter = app.get<IdentityResolver>(IDENTITY_RESOLVER);
+    const grants = jest
+      .spyOn(adapter, 'activeGrants')
+      .mockResolvedValue([{ name: 'user', permissions: [] }]);
+    links.mockResolvedValue([
+      { ...link(), linkedAt: new Date(Date.now() - 60000) },
+    ]);
+    const claims = {
+      [roleClaim]: ['user', 'system admin'],
+      permissions: ['roles:assign'],
+    };
+    try {
+      await http()
+        .get('/users/me')
+        .set('Authorization', token(claims))
+        .expect(403);
+      const auth = token({
+        ...claims,
+        'https://exoln.com/login_at': Math.floor(Date.now() / 1000),
+      });
+      await http().get('/users/me').set('Authorization', auth).expect(200);
+      await http()
+        .post('/roles/assign')
+        .set('Authorization', auth)
+        .send({ userId: 'apple|2', role: 'role' })
+        .expect(403);
+      expect(grants).toHaveBeenCalledWith(userId);
+      expect(assignRole).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('denies both identity mutations with only a valid bearer token', async () => {
+    const auth = token();
+    await http()
+      .delete('/users/me/identities/identity')
+      .set('Authorization', auth)
+      .expect(403);
+    await http()
+      .patch('/users/me/identities/identity/set-primary')
+      .set('Authorization', auth)
+      .expect(403);
+  });
+
+  it('requires a linked session for challenges, valid input for unlink and a browser secret for callbacks', async () => {
+    await http()
+      .post('/users/me/identities/identity/primary-challenge')
+      .expect(401);
+    await http().get('/users/me/identity-challenges/any').expect(401);
+    await http().delete('/users/me/identity-challenges/any').expect(401);
+    await http()
+      .post('/users/me/identities/identity/unlink-challenge')
+      .set('Authorization', token())
+      .send({ userId: otherId })
+      .expect(400);
+    await http()
+      .get('/auth/identity/callback')
+      .query({ state: 'x'.repeat(43), code: 'ignored' })
+      .expect(403);
+    links.mockResolvedValue([link('pending')]);
+    await http()
+      .post('/users/me/identities/identity/primary-challenge')
+      .set('Authorization', token())
+      .expect(403);
+  });
+
+  it('rejects a caller-supplied legacy subject on public registration', async () => {
+    await http()
+      .post('/users')
+      .send({
+        username: 'newuser',
+        email: 'new@example.org',
+        auth0Id: 'auth0|reserved',
+      })
+      .expect(400);
+    expect(sync).not.toHaveBeenCalled();
+  });
+  it('rejects historical and held subjects during sign-in and role assignment', async () => {
+    for (const reviewState of ['historical', 'held'] as const) {
+      const untrusted = { ...link(), reviewState };
+      links.mockResolvedValue([untrusted]);
+      await http()
+        .get('/users/me')
+        .set('Authorization', token({ email: 'client@example.org' }))
+        .expect(403);
+      links.mockResolvedValueOnce([link()]).mockResolvedValueOnce([untrusted]);
+      await http()
+        .post('/roles/assign')
+        .set(
+          'Authorization',
+          token({
+            [roleClaim]: ['system admin'],
+            permissions: ['roles:assign'],
+          }),
+        )
+        .send({ userId: 'apple|reserved', role: 'role-id' })
+        .expect(404);
+    }
+    expect(assignRole).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('keeps public routes public and protects first login', async () => {
+    await http().get('/health/live').expect(200);
+    await http().get('/users/me').expect(401);
+    expect(links).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { exp: 1 },
+    { sub: '' },
+    { iss: 'https://other.invalid/' },
+    { aud: 'other' },
+    { [roleClaim]: 'user' },
+    { permissions: [false] },
+  ])('rejects invalid claims before database lookup %j', async (claims) => {
+    await http()
+      .get('/memberships/me')
+      .set('Authorization', token(claims))
+      .expect(401);
+    expect(links).not.toHaveBeenCalled();
+  });
+
+  it('resolves two linked subjects to the same local membership with one lookup per request', async () => {
+    for (const subject of [sub, 'apple|another']) {
+      await http()
+        .get('/memberships/me')
+        .set('Authorization', token({ sub: subject, userId: otherId }))
+        .expect(200);
+      expect(links).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { providerUserId: subject },
+        }),
+      );
+      expect(membership.mock.calls.at(-1)?.[0].where.userId).toBe(userId);
+    }
+    expect(links).toHaveBeenCalledTimes(2);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it.each(['suspended', 'deactivated'] as const)(
+    'denies a %s account even after an active request',
+    async (status) => {
+      const auth = token();
+      await http()
+        .get('/memberships/me')
+        .set('Authorization', auth)
+        .expect(200);
+      links.mockResolvedValue([link(status)]);
+      await http()
+        .get('/memberships/me')
+        .set('Authorization', auth)
+        .expect(403);
+      await http().get('/users/me').set('Authorization', auth).expect(403);
+      expect(membership).toHaveBeenCalledTimes(1);
+      expect(sync).not.toHaveBeenCalled();
+    },
+  );
+
+  it('denies revoked, deleted and ambiguous identities even on first login', async () => {
+    for (const records of [
+      [{ ...link(), deletedAt: new Date() }],
+      [{ ...link(), user: { ...link().user, deletedAt: new Date() } }],
+      [link(), link()],
+    ]) {
+      links.mockResolvedValue(records);
+      await http()
+        .get('/users/me')
+        .set('Authorization', token({ email: 'client@example.org' }))
+        .expect(403);
+      await http()
+        .get('/memberships/me')
+        .set('Authorization', token())
+        .expect(403);
+    }
+    expect(sync).not.toHaveBeenCalled();
+    expect(membership).not.toHaveBeenCalled();
+  });
+
+  it('limits first login to the explicitly marked profile endpoint', async () => {
+    links.mockResolvedValue([]);
+    const auth = token({ email: 'client@example.org' });
+    await http().get('/memberships/me').set('Authorization', auth).expect(403);
+    await http()
+      .patch('/users/me')
+      .set('Authorization', auth)
+      .send({})
+      .expect(403);
+    await http().get('/users/me').set('Authorization', token()).expect(403);
+    await http().get('/users/me').set('Authorization', auth).expect(200);
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledWith(
+      expect.objectContaining({ auth0Id: sub }),
+    );
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('does not run first-login sync when identity lookup fails', async () => {
+    links.mockRejectedValueOnce(new Error('Identity lookup unavailable'));
+    await http()
+      .get('/users/me')
+      .set('Authorization', token({ email: 'client@example.org' }))
+      .expect(500);
+    expect(sync).not.toHaveBeenCalled();
+    expect(profile).not.toHaveBeenCalled();
+  });
+
+  it('withholds a disabled profile returned by first-login sync', async () => {
+    links.mockResolvedValue([]);
+    sync.mockResolvedValueOnce({
+      isDeleted: () => false,
+      isActive: () => false,
+      isPending: () => false,
+    });
+    await http()
+      .get('/users/me')
+      .set('Authorization', token({ email: 'client@example.org' }))
+      .expect(403);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('permits pending profile completion without running account sync', async () => {
+    links.mockResolvedValue([link('pending')]);
+    await http().get('/users/me').set('Authorization', token()).expect(200);
+    await http()
+      .patch('/users/me')
+      .set('Authorization', token())
+      .send({ fullName: 'Sample' })
+      .expect(200);
+    expect(profile).toHaveBeenCalledWith(userId);
+    expect(updateProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ userId }),
+    );
+    await http()
+      .get('/memberships/me')
+      .set('Authorization', token())
+      .expect(403);
+    await http()
+      .get('/users/me/identities')
+      .set('Authorization', token())
+      .expect(403);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('allows a pending user to request an OTP only for their local account', async () => {
+    links.mockResolvedValue([link('pending')]);
+    const phoneNumber = '+15550101234';
+    await http()
+      .post('/users/me/send-mobile-otp')
+      .set('Authorization', token())
+      .send({ phoneNumber })
+      .expect(200);
+    expect(sendOtp).toHaveBeenCalledWith({ userId, phoneNumber });
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('uses every role when evaluating an existing administrative read policy', async () => {
+    const permissions = ['read:payment-methods'];
+    const path = '/payment-methods/' + otherId;
+    await http()
+      .get(path)
+      .set('Authorization', token({ [roleClaim]: ['subscriber'], permissions }))
+      .expect(403);
+    await http()
+      .get(path)
+      .set(
+        'Authorization',
+        token({ [roleClaim]: ['subscriber', 'admin'], permissions }),
+      )
+      .expect(200);
+  });
+
+  it('does not send a linked user through first-login synchronization without email', async () => {
+    await http().get('/users/me').set('Authorization', token()).expect(200);
+    expect(profile).toHaveBeenCalledWith(userId);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('rejects caller-selected profile IDs', async () => {
+    await http()
+      .patch('/users/me')
+      .set('Authorization', token())
+      .send({ userId: otherId })
+      .expect(400);
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('checks roles and permissions and supplies the local payment method owner', async () => {
+    const body = { type: 'wallet', details: { walletId: 'test' } };
+    const roles = ['user', 'subscriber'];
+    const permissions = ['write:payment-methods'];
+    for (const claims of [{ permissions }, { [roleClaim]: roles }]) {
+      await http()
+        .post('/payment-methods')
+        .set('Authorization', token(claims))
+        .send(body)
+        .expect(403);
+    }
+    await http()
+      .post('/payment-methods')
+      .set('Authorization', token({ [roleClaim]: roles, permissions }))
+      .send(body)
+      .expect(201);
+    expect(addMethod).toHaveBeenCalledTimes(1);
+    expect(addMethod).toHaveBeenCalledWith(expect.objectContaining({ userId }));
+  });
+
+  it('attributes a multipart upload to the local user', async () => {
+    await http()
+      .post('/documents/upload')
+      .set('Authorization', token())
+      .attach('file', Buffer.from('fixture'), 'sample.txt')
+      .expect(201);
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({ uploadedBy: userId }),
+    );
+  });
+
+  it('keeps subscriber and assigned-provider consultation views distinct across roles', async () => {
+    const auth = token({
+      [roleClaim]: ['provider', 'subscriber'],
+      permissions: ['consultation:read', 'consultation:create'],
+    });
+    await http()
+      .get('/consultation-requests')
+      .query({ subscriberId: otherId })
+      .set('Authorization', auth)
+      .expect(200);
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ subscriberId: userId }),
+      expect.anything(),
+    );
+    await http()
+      .get('/consultation-requests/assigned/me')
+      .set('Authorization', auth)
+      .expect(200);
+    expect(list).toHaveBeenLastCalledWith(
+      { assignedProviderId: userId },
+      expect.anything(),
+    );
+    await http()
+      .post('/consultation-requests')
+      .set('Authorization', auth)
+      .send({
+        consultationType: 'legal_advice',
+        subject: 'Contract',
+        description: 'Review a sample contract for ambiguity.',
+      })
+      .expect(201);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ subscriberId: userId }),
+    );
+  });
+
+  it.each([
+    ['litigation-cases', 'subscriber', 'case:read'],
+    ['legal-opinion-requests', 'client', 'opinion:read'],
+  ])(
+    'denies an unrelated reader on an unassigned %s record',
+    async (path, role, permission) => {
+      const auth = token({ [roleClaim]: [role], permissions: [permission] });
+      await http()
+        .get('/' + path + '/' + otherId)
+        .set('Authorization', auth)
+        .expect(403);
+    },
+  );
+
+  it('keeps the authenticated actor and route ID authoritative for case updates', async () => {
+    const auth = token({
+      [roleClaim]: ['subscriber'],
+      permissions: ['case:update'],
+    });
+    await http()
+      .put('/litigation-cases/' + otherId)
+      .set('Authorization', auth)
+      .send({ caseId: userId, userId: otherId })
+      .expect(200);
+    expect(updateCase).toHaveBeenCalledWith({ caseId: otherId, userId });
+  });
+
+  it('requires the owner session and explicit all-app confirmation for restoration', async () => {
+    const service = app.get(IdentityChallengeUseCase);
+    const list = jest.spyOn(service, 'listRevoked').mockResolvedValue([]);
+    const start = jest.spyOn(service, 'begin').mockResolvedValue({
+      browserSecret: 'bound',
+      response: {
+        id: 'request',
+        targetIdentityId: 'removed',
+        proofIdentityId: 'current',
+        operation: 'relink',
+        requestedProvider: 'apple',
+        status: 'pending',
+        expiresAt: new Date(),
+        authorizationUrl: issuer + 'authorize',
+      },
+    });
+    const confirm = jest.spyOn(service, 'confirmRelink').mockResolvedValue({
+      id: 'removed',
+      provider: 'apple',
+      isPrimary: false,
+    });
+    const path = '/users/me/identities/removed/relink';
+    const finish = '/users/me/identity-challenges/request/confirm-relink';
+    const revoked = '/users/me/identities/revoked';
+    try {
+      await http().get(revoked).expect(401);
+      await http().post(path).expect(401);
+      await http().post(finish).expect(401);
+      const auth = token();
+      await http()
+        .get(revoked)
+        .set('Authorization', auth)
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      await http()
+        .post(path)
+        .set('Authorization', auth)
+        .expect('Set-Cookie', /verification=bound/)
+        .expect(201);
+      const session = list.mock.calls[0][0];
+      expect(session.userId).toBe(userId);
+      expect(start).toHaveBeenCalledWith(session, 'removed', {
+        operation: 'relink',
+      });
+      for (const body of [
+        { intent: 'relink' },
+        { intent: 'link', sessionScope: 'all_apps' },
+        { intent: 'relink', sessionScope: true },
+      ]) {
+        await http()
+          .post(finish)
+          .set('Authorization', auth)
+          .send(body)
+          .expect(400);
+      }
+      expect(confirm).not.toHaveBeenCalled();
+      await http()
+        .post(finish)
+        .set('Authorization', auth)
+        .send({ intent: 'relink', sessionScope: 'all_apps' })
+        .expect(201);
+      expect(confirm).toHaveBeenCalledWith(session, 'request');
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('rejects a new signed token from an old session even with a recent login claim', async () => {
+    const adapter = app.get<IdentityResolver>(IDENTITY_RESOLVER);
+    jest
+      .spyOn(adapter, 'activeGrants')
+      .mockResolvedValue([{ name: 'user', permissions: [] }]);
+    const now = Math.floor(Date.now() / 1000);
+    const restoredAt = new Date((now - 40) * 1000);
+    links.mockResolvedValue([{ ...link(), linkedAt: restoredAt, restoredAt }]);
+    const login = 'https://exoln.com/login_at';
+    const session = 'https://exoln.com/session_started_at';
+    const fresh = { [login]: now - 10, [session]: now - 11, iat: now };
+    try {
+      for (const override of [
+        { [session]: undefined },
+        { [session]: now - 40 },
+        { [session]: now - 100 },
+        { [login]: now - 100 },
+        { iat: now - 100 },
+        { [session]: String(now) },
+      ]) {
+        await http()
+          .get('/users/me')
+          .set('Authorization', token({ ...fresh, ...override }))
+          .expect(403);
+      }
+      await http()
+        .get('/users/me')
+        .set('Authorization', token(fresh))
+        .expect(200);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('keeps the optional client disabled and exposes only public settings when enabled', async () => {
+    const previous = process.env;
+    process.env = {
+      ...previous,
+      AUTH0_SETTINGS_CLIENT_ID: '',
+      AUTH0_RELINK_CLIENT_ID: '',
+      AUTH0_CLIENT_ID: 'management',
+      AUTH0_REAUTH_CLIENT_ID: 'reauth',
+      AUTH0_REAUTH_CLIENT_SECRET: 'never-expose',
+      AUTH0_REAUTH_CALLBACK_URL: 'https://api.invalid/auth/identity/callback',
+      AUTH0_REAUTH_CONNECTIONS: '{"apple":"apple","unknown":"never-expose"}',
+    };
+    const path = '/account/login-methods';
+    try {
+      await http().get(path).expect(404);
+      process.env.AUTH0_SETTINGS_CLIENT_ID = 'reauth';
+      await http()
+        .get(path + '/config')
+        .expect(503);
+      process.env.AUTH0_SETTINGS_CLIENT_ID = 'public-spa';
+      const shell = await http()
+        .get(path)
+        .expect(200)
+        .expect('Content-Type', /text\/html/)
+        .expect('Cache-Control', 'no-store')
+        .expect('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+        .expect('Content-Security-Policy', /frame-ancestors 'none'/);
+      expect(shell.text).toContain('Login methods');
+      const config = await http()
+        .get(path + '/config')
+        .expect(200);
+      expect(config.body).toEqual({
+        domain: issuer.slice(0, -1),
+        clientId: 'public-spa',
+        audience: 'test-api',
+        origin: 'https://api.invalid',
+        providers: [{ id: 'apple', label: 'Apple' }],
+        relink: false,
+      });
+      await http()
+        .get(path + '/client.js')
+        .expect(200)
+        .expect('Content-Type', /javascript/);
+      await http()
+        .get(path + '/auth0.js')
+        .expect(200)
+        .expect('Content-Type', /javascript/);
+      await http()
+        .get(path + '/styles.css')
+        .expect(200)
+        .expect('Content-Type', /css/);
+    } finally {
+      process.env = previous;
+    }
+  });
+  it('returns current and sign-in flags without exposing internal subjects', async () => {
+    const store = app.get(IdentityStore);
+    const base = {
+      id: 'existing',
+      provider: 'apple' as const,
+      providerUserId: sub,
+      isPrimary: true,
+      displayName: null,
+      email: null,
+      createdAt: new Date(),
+      lastLoginAt: null,
+      linkedAt: null,
+    };
+    const stub = jest.spyOn(store, 'listActive').mockResolvedValue([
+      base,
+      {
+        ...base,
+        id: 'new',
+        providerUserId: 'apple|new',
+        isPrimary: false,
+        linkedAt: new Date(),
+      },
+    ]);
+    try {
+      const response = await http()
+        .get('/users/me/identities')
+        .set('Authorization', token())
+        .expect(200)
+        .expect('Cache-Control', 'no-store');
+      expect(response.body).toMatchObject({
+        identities: [
+          { isCurrent: true, requiresSignIn: false },
+          { isCurrent: false, requiresSignIn: true },
+        ],
+      });
+      expect(response.text).not.toContain(sub);
+      expect(response.text).not.toContain('apple|new');
+    } finally {
+      stub.mockRestore();
+    }
+  });
+  it('sends browser callbacks to a fixed clean page without forwarding credentials or disclosing proof status', async () => {
+    const service = app.get(IdentityChallengeUseCase);
+    const callback = jest
+      .spyOn(service, 'callback')
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new ForbiddenException());
+    try {
+      for (let i = 0; i < 2; i++) {
+        await http()
+          .get(
+            '/auth/identity/callback?code=private&state=secret&returnTo=https://untrusted.invalid/',
+          )
+          .set('Accept', 'text/html')
+          .expect(303)
+          .expect('Location', '/auth/identity/return')
+          .expect('Cache-Control', 'no-store');
+      }
+      const response = await http().get('/auth/identity/return').expect(200);
+      expect(response.text).toContain('original window');
+      expect(response.text).not.toContain('private');
+    } finally {
+      callback.mockRestore();
+    }
+  });
+});

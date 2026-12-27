@@ -13,11 +13,9 @@ import {
   Body,
   Param,
   Query,
-  UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 
 // Use Cases - Notifications
 import {
@@ -185,7 +183,6 @@ export class NotificationController {
    * Send a notification to a user
    */
   @Post()
-  @UseGuards(AuthGuard('jwt'))
   async sendNotification(@Body() dto: SendNotificationDto) {
     const notification = await this.sendNotificationUseCase.execute(dto);
     return {
@@ -198,7 +195,6 @@ export class NotificationController {
    * Send a templated notification
    */
   @Post('templated')
-  @UseGuards(AuthGuard('jwt'))
   async sendTemplatedNotification(@Body() dto: SendTemplatedNotificationDto) {
     const notification =
       await this.sendTemplatedNotificationUseCase.execute(dto);
@@ -212,7 +208,6 @@ export class NotificationController {
    * Get notification by ID
    */
   @Get(':id')
-  @UseGuards(AuthGuard('jwt'))
   async getNotification(@Param('id') id: string) {
     const notification = await this.getNotificationsUseCase.byId(id);
     return {
@@ -225,7 +220,6 @@ export class NotificationController {
    * List notifications
    */
   @Get()
-  @UseGuards(AuthGuard('jwt'))
   async listNotifications(@Query() query: ListNotificationsQueryDto) {
     const result = await this.getNotificationsUseCase.list({
       userId: query.userId,
@@ -261,7 +255,6 @@ export class NotificationController {
    */
   @Get('user/:userId')
   @Public()
-  // @UseGuards(AuthGuard('jwt'))
   async getUserNotifications(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
@@ -282,7 +275,6 @@ export class NotificationController {
    * Get unread notifications for a user
    */
   @Get('user/:userId/unread')
-  @UseGuards(AuthGuard('jwt'))
   async getUnreadNotifications(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
@@ -304,7 +296,6 @@ export class NotificationController {
    * Get unread count for a user
    */
   @Get('user/:userId/unread/count')
-  @UseGuards(AuthGuard('jwt'))
   async getUnreadCount(@Param('userId') userId: string) {
     const count = await this.getNotificationsUseCase.countUnread(userId);
     return {
@@ -317,7 +308,6 @@ export class NotificationController {
    * Get notification stats for a user
    */
   @Get('user/:userId/stats')
-  @UseGuards(AuthGuard('jwt'))
   async getUserStats(@Param('userId') userId: string) {
     const stats = await this.getNotificationsUseCase.getStats(userId);
     return {
@@ -330,7 +320,6 @@ export class NotificationController {
    * Mark notification as read
    */
   @Patch(':id/read')
-  @UseGuards(AuthGuard('jwt'))
   async markAsRead(@Param('id') id: string) {
     const notification = await this.markNotificationUseCase.asRead(id);
     return {
@@ -343,7 +332,6 @@ export class NotificationController {
    * Mark notification as unread
    */
   @Patch(':id/unread')
-  @UseGuards(AuthGuard('jwt'))
   async markAsUnread(@Param('id') id: string) {
     const notification = await this.markNotificationUseCase.asUnread(id);
     return {
@@ -356,7 +344,6 @@ export class NotificationController {
    * Mark all notifications as read for a user
    */
   @Post('user/:userId/read-all')
-  @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.OK)
   async markAllAsRead(@Param('userId') userId: string) {
     const count = await this.markNotificationUseCase.allAsRead(userId);
@@ -370,7 +357,6 @@ export class NotificationController {
    * Delete a notification
    */
   @Delete(':id')
-  @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteNotification(@Param('id') id: string) {
     await this.deleteNotificationUseCase.byId(id);
@@ -380,7 +366,6 @@ export class NotificationController {
    * Delete all notifications for a user
    */
   @Delete('user/:userId')
-  @UseGuards(AuthGuard('jwt'))
   async deleteUserNotifications(@Param('userId') userId: string) {
     const count = await this.deleteNotificationUseCase.allForUser(userId);
     return {
@@ -397,7 +382,6 @@ export class NotificationController {
    * Create a message template (Admin only)
    */
   @Post('templates')
-  @UseGuards(AuthGuard('jwt'))
   async createTemplate(@Body() dto: CreateTemplateDto) {
     const template = await this.createTemplateUseCase.execute(dto);
     return {
@@ -410,7 +394,6 @@ export class NotificationController {
    * Get template by ID
    */
   @Get('templates/:id')
-  @UseGuards(AuthGuard('jwt'))
   async getTemplate(@Param('id') id: string) {
     const template = await this.getTemplateUseCase.byId(id);
     return {
@@ -423,7 +406,6 @@ export class NotificationController {
    * Get template by code
    */
   @Get('templates/code/:code')
-  @UseGuards(AuthGuard('jwt'))
   async getTemplateByCode(@Param('code') code: string) {
     const template = await this.getTemplateUseCase.byCode(code);
     return {
@@ -436,7 +418,6 @@ export class NotificationController {
    * List templates
    */
   @Get('templates')
-  @UseGuards(AuthGuard('jwt'))
   async listTemplates(@Query() query: ListTemplatesQueryDto) {
     const result = await this.listTemplatesUseCase.execute({
       channel: query.channel,
@@ -468,7 +449,6 @@ export class NotificationController {
    * Update template
    */
   @Put('templates/:id')
-  @UseGuards(AuthGuard('jwt'))
   async updateTemplate(
     @Param('id') id: string,
     @Body() dto: UpdateTemplateDto,
@@ -484,7 +464,6 @@ export class NotificationController {
    * Activate template
    */
   @Patch('templates/:id/activate')
-  @UseGuards(AuthGuard('jwt'))
   async activateTemplate(@Param('id') id: string) {
     const template = await this.updateTemplateUseCase.activate(id);
     return {
@@ -497,7 +476,6 @@ export class NotificationController {
    * Deactivate template
    */
   @Patch('templates/:id/deactivate')
-  @UseGuards(AuthGuard('jwt'))
   async deactivateTemplate(@Param('id') id: string) {
     const template = await this.updateTemplateUseCase.deactivate(id);
     return {
@@ -510,7 +488,6 @@ export class NotificationController {
    * Delete template
    */
   @Delete('templates/:id')
-  @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteTemplate(@Param('id') id: string) {
     await this.deleteTemplateUseCase.execute(id);
@@ -520,7 +497,6 @@ export class NotificationController {
    * Render/preview a template
    */
   @Post('templates/:id/render')
-  @UseGuards(AuthGuard('jwt'))
   async renderTemplate(
     @Param('id') id: string,
     @Body() dto: RenderTemplateDto,
@@ -543,7 +519,6 @@ export class NotificationController {
    * Get user preferences
    */
   @Get('preferences/user/:userId')
-  @UseGuards(AuthGuard('jwt'))
   async getUserPreferences(@Param('userId') userId: string) {
     const result = await this.getPreferencesUseCase.forUser(userId);
     return {
@@ -556,7 +531,6 @@ export class NotificationController {
    * Get preferences by channel
    */
   @Get('preferences/user/:userId/channel/:channel')
-  @UseGuards(AuthGuard('jwt'))
   async getUserChannelPreferences(
     @Param('userId') userId: string,
     @Param('channel') channel: NotificationChannel,
@@ -580,7 +554,6 @@ export class NotificationController {
    * Check if notification is enabled
    */
   @Get('preferences/user/:userId/check')
-  @UseGuards(AuthGuard('jwt'))
   async checkPreference(
     @Param('userId') userId: string,
     @Query('channel') channel: NotificationChannel,
@@ -601,7 +574,6 @@ export class NotificationController {
    * Get enabled channels for an event type
    */
   @Get('preferences/user/:userId/channels-for-event')
-  @UseGuards(AuthGuard('jwt'))
   async getEnabledChannels(
     @Param('userId') userId: string,
     @Query('eventType') eventType: string,
@@ -621,7 +593,6 @@ export class NotificationController {
    * Set a single preference
    */
   @Post('preferences/user/:userId')
-  @UseGuards(AuthGuard('jwt'))
   async setPreference(
     @Param('userId') userId: string,
     @Body() dto: SetPreferenceDto,
@@ -647,7 +618,6 @@ export class NotificationController {
    * Bulk set preferences
    */
   @Put('preferences/user/:userId')
-  @UseGuards(AuthGuard('jwt'))
   async bulkSetPreferences(
     @Param('userId') userId: string,
     @Body() dto: BulkSetPreferencesDto,
@@ -671,7 +641,6 @@ export class NotificationController {
    * Enable all for a channel
    */
   @Post('preferences/user/:userId/channel/:channel/enable-all')
-  @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.OK)
   async enableAllForChannel(
     @Param('userId') userId: string,
@@ -685,7 +654,6 @@ export class NotificationController {
    * Disable all for a channel
    */
   @Post('preferences/user/:userId/channel/:channel/disable-all')
-  @UseGuards(AuthGuard('jwt'))
   @HttpCode(HttpStatus.OK)
   async disableAllForChannel(
     @Param('userId') userId: string,
@@ -699,7 +667,6 @@ export class NotificationController {
    * Initialize default preferences for user
    */
   @Post('preferences/user/:userId/initialize')
-  @UseGuards(AuthGuard('jwt'))
   async initializePreferences(@Param('userId') userId: string) {
     const prefs = await this.initPreferencesUseCase.forUser(userId);
     return {
@@ -717,7 +684,6 @@ export class NotificationController {
    * Reset preferences to defaults
    */
   @Post('preferences/user/:userId/reset')
-  @UseGuards(AuthGuard('jwt'))
   async resetPreferences(@Param('userId') userId: string) {
     const prefs = await this.initPreferencesUseCase.resetToDefaults(userId);
     return {
@@ -735,7 +701,6 @@ export class NotificationController {
    * Delete all preferences for user
    */
   @Delete('preferences/user/:userId')
-  @UseGuards(AuthGuard('jwt'))
   async deleteUserPreferences(@Param('userId') userId: string) {
     const count = await this.deletePreferencesUseCase.forUser(userId);
     return {

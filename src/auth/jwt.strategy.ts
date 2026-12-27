@@ -1,39 +1,58 @@
-// auth/jwt.strategy.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import * as jwksRsa from 'jwks-rsa';
-import {
+import { ResolveAuthenticatedUserUseCase } from '../core/application/auth/use-cases/resolve-authenticated-user.use-case';
+import type {
   JwtPayload,
-  AuthenticatedUser,
+  RequestPrincipal,
 } from './types/authenticated-user.types';
+
+function readStrings(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    !value.every((item) => typeof item === 'string')
+  ) {
+    throw new UnauthorizedException();
+  }
+  return value;
+}
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  private readonly logger = new Logger(JwtStrategy.name);
-
-  constructor() {
+  constructor(private readonly resolveUser: ResolveAuthenticatedUserUseCase) {
+    const domain = process.env.AUTH0_DOMAIN?.trim().replace(/\/+$/, '');
+    const audience = process.env.AUTH0_AUDIENCE?.trim();
+    if (!domain || !audience) {
+      throw new Error('AUTH0_DOMAIN and AUTH0_AUDIENCE are required');
+    }
     super({
       secretOrKeyProvider: jwksRsa.passportJwtSecret({
         cache: true,
         rateLimit: true,
-        jwksUri: `${process.env.AUTH0_DOMAIN}/.well-known/jwks.json`,
+        jwksUri: `${domain}/.well-known/jwks.json`,
       }),
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      audience: process.env.AUTH0_AUDIENCE,
-      issuer: `${process.env.AUTH0_DOMAIN}/`,
+      audience,
+      issuer: `${domain}/`,
       algorithms: ['RS256'],
     });
-    this.logger.log('JwtStrategy initialized');
   }
 
-  async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
-    this.logger.debug(`Validating JWT payload for user: ${payload.sub}`);
-    return {
+  validate(payload: JwtPayload): Promise<RequestPrincipal> {
+    if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
+      throw new UnauthorizedException();
+    }
+    return this.resolveUser.execute({
       sub: payload.sub,
-      email: payload.email,
-      roles: payload['https://exoln.com/roles'] ?? [],
-      permissions: payload.permissions ?? [],
-    };
+      issuedAt: payload.iat,
+      sessionStartedAt: payload['https://exoln.com/session_started_at'],
+      loginAt: payload['https://exoln.com/login_at'],
+      issuer: payload.iss,
+      email: typeof payload.email === 'string' ? payload.email : undefined,
+      roles: readStrings(payload['https://exoln.com/roles']),
+      permissions: readStrings(payload.permissions),
+    });
   }
 }

@@ -1,3 +1,18 @@
+import { LoginMethodsController } from '../../interface/http/login-methods.controller';
+import { Auth0SessionRevoker } from '../persistence/auth0/auth0-session-revoker';
+import { IdentityLinkNoticeWorker } from '../persistence/auth/identity-link-notice.worker';
+import { EmailNotificationSender } from '../../core/application/notification/email-notification.sender';
+import { IdentityChallengeController } from '../../interface/http/identity-challenge.controller';
+import { IdentityChallengeUseCase } from '../../core/application/auth/use-cases/identity-challenge.use-case';
+import {
+  IdentityChallengeStore,
+  IdentityProofVerifier,
+  IdentitySessionRevoker,
+} from '../../core/application/auth/ports/identity-challenge.port';
+import { PrismaIdentityChallengeStore } from '../persistence/auth/prisma-identity-challenge-store';
+import { Auth0IdentityProofVerifier } from '../persistence/auth0/auth0-identity-proof-verifier';
+import { IdentityStore } from '../../core/application/auth/ports/identity-store.port';
+import { PrismaIdentityStore } from '../persistence/auth/prisma-identity-store';
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PrismaUserRepository } from '../persistence/user/prisma-user.repository';
@@ -31,12 +46,18 @@ import {
   UnlinkIdentityUseCase,
 } from '../../core/application/use-cases/user-identities.use-case';
 @Module({
-  controllers: [UserController],
+  controllers: [
+    UserController,
+    IdentityChallengeController,
+    LoginMethodsController,
+  ],
   providers: [
     // Infrastructure dependencies
     PrismaService,
     Auth0Service,
-    { provide: 'IUserRepository', useClass: PrismaUserRepository },
+    PrismaUserRepository,
+    { provide: 'IUserRepository', useExisting: PrismaUserRepository },
+    { provide: IdentityStore, useClass: PrismaIdentityStore },
     { provide: 'IOtpRepository', useClass: PrismaOtpRepository },
     { provide: 'IWhatsAppService', useClass: WhatsAppService },
 
@@ -58,6 +79,12 @@ import {
     CheckEmailAvailabilityUseCase,
     CheckUsernameAvailabilityUseCase,
 
+    IdentityLinkNoticeWorker,
+    EmailNotificationSender,
+    IdentityChallengeUseCase,
+    { provide: IdentityChallengeStore, useClass: PrismaIdentityChallengeStore },
+    { provide: IdentitySessionRevoker, useClass: Auth0SessionRevoker },
+    { provide: IdentityProofVerifier, useClass: Auth0IdentityProofVerifier },
     // Identity Management Use Cases
     GetUserIdentitiesUseCase,
     SetPrimaryIdentityUseCase,

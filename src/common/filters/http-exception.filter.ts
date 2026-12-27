@@ -26,6 +26,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    const path = (request.originalUrl ?? request.url).split('?')[0];
     let status: number;
     let message: string;
     let error: string;
@@ -73,18 +74,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       message,
       error,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path,
     };
 
     // Log client errors at warn level, server errors at error level
     if (status >= 500) {
-      this.logger.error(
-        `${request.method} ${request.url} ${status} - ${message}`,
-      );
+      this.logger.error(`${request.method} ${path} ${status} - ${message}`);
     } else if (status >= 400) {
-      this.logger.warn(
-        `${request.method} ${request.url} ${status} - ${message}`,
-      );
+      this.logger.warn(`${request.method} ${path} ${status} - ${message}`);
     }
 
     response.status(status).json(errorResponse);

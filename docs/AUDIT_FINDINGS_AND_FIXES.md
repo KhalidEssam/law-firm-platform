@@ -1,0 +1,218 @@
+# Audit findings and proposed fixes
+
+**Baseline** `main` at `d0645f8` · **Review status** Open · **Release recommendation** Hold production rollout
+
+**1 of 53 findings closed locally. AUTH-02 remains open through Phase 3.** The detailed audit and HTTP inventory describe the original baseline. Check an item only after recording the change and the result of its verification in the [review log](#review-log). A temporary restriction can reduce risk while the permanent fix remains open.
+
+[Detailed findings and source references](NESTJS_FEATURE_AUDIT.md) · [All 381 application handlers](NESTJS_HTTP_INVENTORY.md) · [Verification baseline](NESTJS_FEATURE_AUDIT.md#verification-record)
+
+## First review
+
+If this revision is live, confirm the deployed commit and migration history. Preserve logs and backups. Review recent account links, permission changes, document deletions, payment records, refunds and membership grants against independent records. The audit established risks in the code. It did not establish a production incident.
+
+| Review first | Temporary containment | Permanent work |
+|---|---|---|
+| Client documents | Suspend bulk removal and permanent purge. Restrict reads and URL issuance to authorized matters. | DOC-01 to DOC-03 |
+| Accounts and private records | Suspend automatic email linking. Restrict profile writes and unscoped record access. | AUTH-01 to AUTH-04 |
+| Money and benefits | Pause unverified settlement, paid-plan activation, direct refund posting and public financial writes. | ACCESS-01, FIN-01 to FIN-05 |
+| Administration | Restrict routing, template changes and cross-user notification operations. | ACCESS-02, ACCESS-03 |
+| Test data | Keep the billing integration suite away from shared databases. | TEST-01 |
+
+**Order of work** — Resolve access controls before re-enabling blocked handlers. Isolate test data before exercising financial writes. Add regression tests alongside each change. Keep the existing domain objects, repository ports and transaction-scoped repositories where they enforce the intended behavior.
+
+## P0 · Immediate access and data protection
+
+### Identity and authorization
+
+[Evidence for identity and account linking](NESTJS_FEATURE_AUDIT.md#1-establish-a-single-authenticated-actor-and-account-linking-policy) · [Guard and ownership findings](NESTJS_FEATURE_AUDIT.md#2-restrict-public-writes-and-scope-private-resources)
+
+- [x] **AUTH-01 · Resolve one authenticated actor.** The [JWT strategy](../src/auth/jwt.strategy.ts) validates the configured issuer and audience. The [resolver](../src/core/application/auth/use-cases/resolve-authenticated-user.use-case.ts) looks up the full subject once per protected request. Controllers use the local `userId` and retain all token roles and permissions. Organization membership remains a separate authorization decision. The [guard](../src/auth/jwt-auth.guard.ts) requires an active account outside explicit onboarding routes. [Regression tests](../src/auth/authenticated-user.spec.ts) and [rollout notes](#auth-01-rollout) cover the exceptions.
+- [ ] **AUTH-02 · Protect linking and unlinking.** [Phase 1](#auth-02-phase-1), [Phase 2A](#auth-02-phase-2a), [Phase 2B](#auth-02-phase-2b), [Phase 2C](#auth-02-phase-2c), the [Phase 2D](#auth-02-phase-2d) browser client and [Phase 3](#auth-02-phase-3) review tooling are implemented and verified locally. Linking and restoration require two fresh proofs and original-session confirmation. Host application navigation, live staging, account review, production migration and final removal of the deprecated column and response field remain open.
+- [ ] **AUTH-03 · Protect profile writes.** Registration accepts an external identity and an unused password. Profile updates can override a resolved ID through an unchecked body. Use a decorated allowlist, derive identity exclusively from trusted context and remove unused inputs. **Verify** that foreign IDs and identity fields are rejected and no unrelated profile changes.
+- [ ] **AUTH-04 · Enforce resource ownership.** Membership, billing, consultation, opinion, litigation, call and ticket operations have inconsistent caller checks. Enforce ownership or assignment before reading, counting or mutating. Require both IDs to exist before comparing them. **Verify** the [access matrix](#access-regression-matrix), including unassigned matters, summaries, evidence, cancellations and ticket reopen.
+- [ ] **ACCESS-01 · Restrict financial and membership routes.** Remove public access from invoice creation, tier administration, membership creation and lookup, quota reads and consumption, and payment actions. Separate self-service, staff and provider permissions. **Verify** a reviewed public-route allowlist and denial without writes for unauthorized callers.
+- [ ] **ACCESS-02 · Protect routing administration.** All 14 routing handlers currently rely on JWT alone. Require explicit permissions for rule administration, workload access, assignment and reassignment. **Verify** that ordinary users cannot make changes and authorized staff actions record the actor.
+- [ ] **ACCESS-03 · Protect notifications.** User notification history is public and the other 32 handlers rely on JWT alone. Scope inbox and preferences to the actor, and reserve sending, template management and cross-user actions for authorized roles. **Verify** read, unread count, preferences, deletion and template actions across two accounts.
+- [ ] **ACCESS-04 · Enforce provider boundaries.** Scope team, profile, service, schedule, specialization and dashboard operations to a verified organization. Define an approved public projection for active providers. **Verify** isolation between two organizations and absence of private fields in public results.
+
+### Document safety
+
+[Document evidence](NESTJS_FEATURE_AUDIT.md#3-stop-document-operations-from-losing-their-scope-or-verification-record)
+
+- [ ] **DOC-01 · Prevent unbounded deletion.** An unknown request type becomes an empty selector. Validate type and parent, reject empty filters in the repository, authorize the parent and separate purge from routine removal. **Verify** using disposable fixtures that invalid input changes zero rows and a valid operation touches only the requested parent.
+- [ ] **DOC-02 · Protect downloads.** Detail reads include deleted records and download handling can return stored URLs. Enforce matter-level authorization on list, detail, statistics and download. Use private storage with bounded link expiry. **Verify** that unrelated users and deleted records receive no URL, and issued links expire.
+- [ ] **DOC-03 · Preserve document history.** The adapter drops storage identifiers, category, reviewer, status, timestamps, notes, metadata and checksum. Migrate and map these fields, preserve review events and retry failed storage cleanup. **Verify** upload, approve, reject, restore and purge with fresh reads and simulated storage failure.
+
+## P0 · Financial integrity
+
+[Financial evidence](NESTJS_FEATURE_AUDIT.md#4-separate-settlement-entitlements-and-accounting)
+
+- [ ] **FIN-01 · Verify settlement.** Payment creation ignores the membership path ID and completion trusts a supplied reference. Match payer, invoice, membership, amount and currency against independent provider confirmation. Store unique provider events and condition transitions on prior state. **Verify** that replay, mismatched amounts, wrong currency and duplicate callbacks cannot post twice.
+- [ ] **FIN-02 · Gate entitlements.** Creation activates immediately, renewal accepts a duration and quota initialization is separate. Define free, trial, paid and manual-grant rules. Apply activation, duration and quota changes atomically with the approved grant. **Verify** that failed payments grant no paid benefits and retries never extend twice.
+- [ ] **FIN-03 · Reconcile refunds.** Require a settled original, validate payer and remaining refundable balance, distinguish partial and full refunds, and reconcile case and transaction paths with billing. Derive reviewer identity from the actor. **Verify** concurrent partial refunds, missing originals, repeated requests and failure after each write.
+- [ ] **FIN-04 · Verify payment methods.** Choosing a default can mark a method verified without gateway proof. Require independent confirmation, use local owner IDs and transact default changes with a uniqueness constraint. **Verify** that failed verification preserves the previous default and concurrent changes leave one default.
+- [ ] **FIN-05 · Use exact money amounts.** Replace floating-point financial fields with constrained decimals or currency-aware minor units. Document rounding and reconcile existing totals before migration. **Verify** fractional amounts, discounts, partial refunds and totals by currency against approved fixtures.
+
+## P0 · Runtime and release checks
+
+[NestJS evidence](NESTJS_FEATURE_AUDIT.md#5-fix-nest-injection-and-validation-before-relying-on-endpoint-tests) · [Deployment evidence](NESTJS_FEATURE_AUDIT.md#6-make-deployment-reproducible-and-protect-test-data)
+
+- [ ] **NEST-01 · Repair consultation injection.** Eight providers had undefined dependencies. Register exported tokens and explicit injection metadata for create, get, list, statistics, SLA update, document upload, messaging and rating. **Verify** each invokes its expected adapter through a real Nest module, then exercise all 15 consultation handlers.
+- [ ] **NEST-02 · Validate request contracts.** Replace 44 whole-body Object parameters and four Object queries with runtime DTOs. Decorate the 11 body and four query inputs that rejected valid fields. Validate each SLA batch item and parse booleans explicitly. **Verify** accepted valid data, rejected unknown fields and correct handling of the string `false` with production pipes.
+- [ ] **NEST-03 · Fix route order.** Move tier and notification template listings ahead of generic ID routes. **Verify** the intended handler and guard policy for both literal paths and normal IDs.
+- [ ] **TEST-01 · Isolate integration tests.** [Billing setup](../test/billing.integration.spec.ts#L41) deletes entire tables and is outside both default suites. Require disposable PostgreSQL, refuse shared targets, use scoped fixtures and run this suite explicitly in CI. **Verify** the safety check with a mocked disallowed connection and rollback with a disposable database.
+- [ ] **TEST-02 · Restore test and type checks.** Use the exported billing symbol in both failing suites. Update outdated fixtures, matchers and transaction mocks. **Verify** all 21 previously failing tests reach assertions, the full unit suite passes and all 12 TypeScript diagnostics clear.
+- [ ] **TEST-03 · Exercise production HTTP behavior.** Share bootstrap pipes and filters with E2E tests, stub external senders and align the root test with its JWT guard. **Verify** authentication, validation and expected errors in CI before merging. Fail when an expected suite is missing.
+- [ ] **DEPLOY-01 · Align the production command.** Build output is `dist/src/main.js` while npm and Docker target `dist/main`. Align both entry points with the emitted artifact. **Verify** a clean build and container boot from the same revision.
+- [ ] **DEPLOY-02 · Close migration gaps.** [Migration 13](../prisma/migrations/20261227060000_align_prisma_schema/migration.sql) resolves the [original clean-install drift](AUTH_02_MIGRATION_REHEARSAL.md#clean-installation-and-remaining-drift). The fresh local database matches Prisma. **Before a populated upgrade**, check payment migration history, unsupported enum values, lock duration and historical SLA backfill requirements. Rehearse on a representative copy and verify pre-existing records and application queries.
+- [ ] **DEPLOY-03 · Correct readiness.** Return HTTP 503 when the database is unavailable and keep process liveness independent. **Verify** healthy, unavailable and recovered database states against the Kubernetes probe.
+
+## P1 · Resolve before enabling the affected features
+
+[Feature evidence](NESTJS_FEATURE_AUDIT.md#p1-feature-review) · [NestJS and persistence evidence](NESTJS_FEATURE_AUDIT.md#nestjs-patterns-and-code-quality)
+
+### Identity and membership
+
+- [ ] **ID-01 · Reconcile roles.** Select one authorization authority, normalize role names and track failed Auth0 synchronization. **Verify** role removal with an already-issued token and an unavailable identity provider.
+- [ ] **ID-02 · Bind mobile challenges.** Scope challenges to user, phone and purpose. Protect stored codes, limit attempts and consume each code atomically. **Verify** concurrent verification, expiry and a phone bound to a different account.
+- [ ] **ID-03 · Isolate WhatsApp delivery.** Separate startup and reconnect handling from API readiness, provide controlled session storage and exclude session files from image builds. **Verify** startup with a read-only root and a disconnected sender.
+- [ ] **MEM-01 · Preserve paused time.** Pause currently cancels the membership and resume can leave it inactive. Persist paused state, remaining time and renewal settings. **Verify** same-day and one-day pauses with both extension choices.
+- [ ] **MEM-02 · Make tier changes atomic.** Commit effective date, proration, actor, log and tier together. **Verify** upgrades, downgrades, deferred changes and a failed write.
+- [ ] **MEM-03 · Persist coupon value.** Save the calculated discount, redemption ID, timestamps and invoice relationship. **Verify** a fresh read matches the discount and only one claimant receives the last available redemption.
+- [ ] **MEM-04 · Define quota windows.** Distinguish excluded, zero and unlimited services. Enforce monthly windows on longer plans. **Verify** renewal, expiry and month boundaries.
+- [ ] **MEM-05 · Connect usage to actual workflows.** Resolve catalog codes to service IDs and use one command per covered request type. Commit a unique usage event and quota debit together. **Verify** retries, simultaneous last-unit requests and failure after request creation across consultations, calls, opinions and cases.
+
+### Legal and provider workflows
+
+- [ ] **CASE-01 · Preserve consultation state.** Correct the responded-to-cancelled round trip and use one SLA policy source. **Verify** assignment through response, completion, rating and dispute with reloads.
+- [ ] **CASE-02 · Preserve legal opinion state.** Six states change on reload. Store exact state, draft version, reviewer, estimate and final cost. **Verify** every status round trip and a full revision and approval cycle in both repository modes.
+- [ ] **CASE-03 · Correct litigation balances.** Distinguish partially paid from partially refunded. Record payment, refund, actor and history consistently. **Verify** expired quotes, partial settlement and repeated cancellation.
+- [ ] **CALL-01 · Prevent overlapping appointments.** Enforce provider time conflicts during scheduling and rescheduling at the database boundary. **Verify** two simultaneous requests for the same slot and adjacent nonoverlapping appointments.
+- [ ] **CALL-02 · Meter calls and bind completion notifications.** Forward actual duration, apply agreed rounding and bind the optional sender. **Verify** a 17-minute call consumes the expected minutes once and emits one completion event on retry.
+- [ ] **SUP-01 · Preserve ticket history.** Record who assigned, resolved or reopened a ticket and guard against stale updates. **Verify** concurrent agent actions preserve the latest valid state.
+- [ ] **PROV-01 · Unify assignment rules.** Apply provider eligibility, specialization, capacity, history and notification rules to manual and automatic assignment. Separate declared expertise from verified certification. **Verify** suspended providers, conflicting assignments and unsupported specializations.
+- [ ] **DOC-04 · Validate uploads and storage capabilities.** Set multipart limits before buffering, verify file content and advertise only working storage adapters. **Verify** rejected oversized and unsupported files, upload, signed read, expiry and deletion.
+
+### Operations and reporting
+
+- [ ] **SLA-01 · Count each breach once.** Separate current totals from new transitions and coordinate workers across replicas. **Verify** one new breach yields one count and one alert across two workers, with no duplicate on the next run.
+- [ ] **MSG-01 · Track delivery outcomes.** Persist delivery jobs, retries and channel results. Define preference overrides and make unavailable SMS or push channels explicit. **Verify** opt-out, missing recipient, provider failure and retry without duplicate delivery.
+- [ ] **AUDIT-01 · Connect audit logging.** Register the audit module and write actor, action, resource, outcome, time and correlation ID for sensitive actions. **Verify** representative events reach storage without confidential content.
+- [ ] **RPT-01 · Reconcile financial reporting.** Separate revenue, refunds, top-ups and payouts by currency and period. **Verify** against a known mixed-currency ledger. Keep financial close dependent on reconciled figures.
+- [ ] **RPT-02 · Remove placeholder metrics.** Compute or label unavailable compliance, performance and operational fields. State the population covered by SLA metrics. **Verify** zero, missing and known nonzero fixtures.
+- [ ] **OPS-01 · Share Prisma and configuration.** Remove duplicate PrismaService registrations, validate required production settings and eliminate the localhost production fallback. **Verify** a single provider instance, shutdown cleanup and rejected invalid configuration.
+- [ ] **OPS-02 · Make error reporting accurate.** Translate expected domain failures, capture final HTTP status, redact sensitive URLs and correlate errors with request IDs. **Verify** 400, 403, 404, 409 and 500 results against logs and metrics.
+- [ ] **DATA-01 · Correct payment method filters.** Use typed Prisma predicates for verification and last use stored in JSON, or migrate them to columns. Require explicit deleted-record access. **Verify** filtering, pagination, counts and deleted-record visibility.
+
+## P2 · Maintainability
+
+- [ ] **CODE-01 · Consolidate persistence.** Share mappers and repository implementations between ordinary and transaction clients. **Verify** the same contract suite in both modes.
+- [ ] **CODE-02 · Simplify Nest modules.** Split oversized controllers by workflow, consolidate current-user decorators, remove redundant guards and inject application ports. **Verify** existing public URLs and reviewed policy metadata remain stable.
+- [ ] **CODE-03 · Improve typing and CI.** Separate lint checking from auto-fix, normalize line endings, resolve the remaining lint errors and progressively replace unsafe types. **Verify** a clean checkout stays unchanged after checks and warning counts decline.
+- [ ] **CODE-04 · Bound query costs.** Batch tier and provider queries, limit pagination and avoid unused opinion relations. **Verify** query counts on small and large fixtures.
+
+## Access regression matrix
+
+Apply these checks to private reads, lists, counts, state transitions, downloads and deletion. For denied operations, verify that returned data, storage, balances and notifications are unchanged.
+
+| Actor | Expected result |
+|---|---|
+| Anonymous | Only explicitly approved public operations succeed. |
+| Active owner | Only permitted actions on their records succeed. |
+| Unrelated client | No records, totals, links or changes for another client. |
+| Assigned provider | Only permitted actions within the current assignment succeed. |
+| Unassigned or unrelated provider | No access through missing IDs, organization filters or stale assignments. |
+| Staff | Explicit permission and resource scope are required. Sensitive actions are recorded. |
+| Disabled or unlinked identity | Private access is denied even with a previously issued token. |
+
+## Decisions for review
+
+- Which plans allow activation before payment, and who can grant exceptions?
+- Which services consume quota at creation, completion or cancellation? How are minutes rounded?
+- Which public provider fields and certifications can be displayed?
+- Which authority governs roles and how quickly must revocation take effect?
+- Which documents may be purged, by whom and under which retention rules?
+
+## AUTH-01 rollout
+
+- Apply the [identity migration](../prisma/migrations/20261227000000_auth_identity_lookup/migration.sql) before deploying the guard. Check legacy text values in `User.profileStatus` and `User.gender` first. The migration maps `inactive` to `deactivated`, permits null gender and aborts on missing status or unsupported values. Allow for a table lock during conversion. It creates no account links.
+- Confirm `AUTH0_DOMAIN` and `AUTH0_AUDIENCE` for the single trusted issuer. Check that administrators and any service clients using protected business routes have active local accounts and valid `UserIdentity` links. A legacy `User.auth0Id` alone does not grant access.
+- Only `GET /users/me` can start the existing sync for an unlinked subject. It requires a token email and an allowed profile role. Linked profile reads skip sync and no longer update `lastLoginAt`. Pending users can only read or update their profile and request or verify a mobile OTP, subject to existing role checks. Revoked, ambiguous, deleted and disabled records are denied.
+- Ensure an active system administrator can activate pending accounts through `PATCH /users/:id/status`. Mobile verification alone only sets `mobileVerified`.
+- See [AUTH-02 Phase 1](#auth-02-phase-1) for the updated first-login and unlinking rules. AUTH-04 and ACCESS-04 still cover resource and organization authorization.
+
+## AUTH-02 Phase 1
+
+**Implemented locally · Parent finding open · No live migration or account changes**
+
+- [First sign-in](../src/core/application/use-cases/sync-auth0-user.use-case.ts) rejects revoked identities. A matching email, including a verified email, or a legacy-only subject cannot authorize an association. An unknown subject with a collision receives HTTP 409 and must use an existing linked login or contact support. A new account and its first primary identity are created in one nested write.
+- [Identity changes](../src/infrastructure/persistence/auth/prisma-identity-store.ts) lock the account before reading current links. Ownership checks, last-login protection, revocation and primary selection share a transaction. Phase 3 retires the old primary mirror. Phase 2A promotes the verified surviving method when removing the primary. At initiation, a foreign or revoked target returns 404 and removing the last login returns 409.
+- [Role synchronization](../src/core/application/use-cases/user-role-management.use-case.ts) uses current links. Imports recheck the primary after the remote call. Outbound operations recheck membership before dispatch. [Direct role assignment](../src/core/application/auth/role.service.ts) also checks the subject. Local revocation cannot cancel an Auth0 request already sent. Review prior external role grants separately.
+
+### Deployment checks
+
+1. Inventory legacy-only accounts, especially administrators, and confirm an approved recovery path before deploying. Review historical links independently. Phase 1 neither backfills them nor proves that prior links were authorized. Check the Auth0 tenant separately for any automatic linking rules.
+2. Apply the AUTH-01 migration first, then the [identity integrity migration](../prisma/migrations/20261227010000_auth_identity_integrity/migration.sql). Plan for write locks on `User` and `UserIdentity`. The migration aborts on duplicate or blank subjects, revoked primaries, conflicting legacy ownership, or groups of active links without exactly one primary. Investigate conflicts before retrying. The database reserves each full subject for the single trusted issuer and allows at most one active primary per user.
+3. Follow the [Phase 2A rollout instructions](AUTH_02_REAUTHENTICATION.md) before deploying the current API. Verify linked sign-in, collision handling and the surviving login after removal.
+
+**Repeat verification** with `npm run test:auth:postgres` and `npm test -- --runInBand --runTestsByPath src/auth/authenticated-user.spec.ts`. The [PostgreSQL tests](../test/auth-identity.postgres.ts) use a disposable loopback cluster with its own credentials. Put `initdb` and `pg_ctl` on PATH or set `PG_BIN` to the PostgreSQL binary directory. The [HTTP tests](../src/auth/authenticated-user.spec.ts) use signed test tokens. External Auth0 calls are simulated.
+
+## AUTH-02 Phase 2A
+
+**Reauthentication implemented locally · Parent finding open · No live deployment**
+
+- The [challenge flow](../src/core/application/auth/use-cases/identity-challenge.use-case.ts) binds each request to the original bearer credential, browser, local user, external subject, operation and target. A challenge lasts ten minutes. Proof lasts up to five minutes. Only one challenge may be open per user. Three failed exchanges or five starts within fifteen minutes block further starts for that window.
+- The [Auth0 verifier](../src/infrastructure/persistence/auth0/auth0-identity-proof-verifier.ts) uses authorization code flow with PKCE, one-time state, nonce and signed identity claims. Both mutations require fresh MFA. Unlinking requires proof from another connected login. Changing primary requires proof from the initiating login.
+- The callback only verifies the request. The original authenticated client must confirm through the existing DELETE or PATCH route with `X-Identity-Challenge`. The database consumes proof in the same transaction as the identity change. Unverified older clients receive 403.
+- **Before release**, apply the [migration](../prisma/migrations/20261227020000_identity_reauthentication/migration.sql), configure the dedicated Auth0 application and both Actions, and verify in staging using the [client contract and rollout checks](AUTH_02_REAUTHENTICATION.md). Local tests simulated the external endpoints.
+
+## AUTH-02 Phase 2B
+
+**Explicit linking implemented locally · Parent finding open · Staging required**
+
+- The [linking flow](AUTH_02_EXPLICIT_LINKING.md) verifies the current login and the requested provider independently with fresh MFA. The original session reviews a masked hint and explicitly confirms. Previously claimed, revoked and legacy-reserved subjects cannot be linked.
+- The database transaction preserves the original primary and local grants. It consumes both proofs, records a security audit event and creates an in-app alert. Verified account email notices are queued for retry. No Auth0 roles are copied during linking.
+- New logins require authentication after linking and receive only the intersection of active local and token grants. Confirm that the local and external `user` roles exist before rollout. Test sign-in through the new method before promoting it or relying on it for removal.
+- Apply the [migration](../prisma/migrations/20261227030000_explicit_identity_link/migration.sql), configure the [login-time Action](../scripts/auth0/linked-login-time.js), and follow the [staging checklist](AUTH_02_EXPLICIT_LINKING.md#staging-and-deployment).
+
+## AUTH-02 Phase 2C
+
+**Secure relinking implemented locally · Parent finding open · Tenant and client testing required**
+
+- The [restoration flow](AUTH_02_SECURE_RELINKING.md) requires fresh MFA for another active login and the exact removed subject. Only the original session can authorize the all-app sign-out. Ordinary linking and first login still reject revoked subjects.
+- Confirmation reserves both proofs once. It requests Auth0 session and refresh-token deletion, then rechecks ownership, the original removal, active account, primary and grant before restoring the same record as secondary. The local transaction includes the audit, alert and any verified email queue entry.
+- Every protected request through a restored login requires signed session, authentication and token issue times after the latest restoration plus five seconds. Refreshing an old session cannot satisfy that requirement. Restored logins retain the Phase 2B permission limits.
+- [Deployment and staging](AUTH_02_SECURE_RELINKING.md#deployment-and-staging-checklist) require a coordinated schema and worker rollout, supported Auth0 session evidence, the updated Action and dedicated Management API credentials. Production remains disabled without configuration. See Phase 2D for the client and staging checks.
+
+## AUTH-02 Phase 2D
+
+**Browser client implemented locally · Live staging and host navigation pending**
+
+- The [settings page](../src/interface/http/login-methods/index.html) provides interactive sign-in, both verification legs, status checks, confirmation, cancellation and recovery instructions. It supports connection, restoration, removal and primary changes. It keeps the initiating bearer token in memory and checks status after ambiguous writes.
+- The [configuration and recovery guide](AUTH_02_CLIENT_AND_STAGING.md) covers the separate public SPA client, role and permission checks, loss of login methods and verified support escalation. No separate application frontend is present in this repository. The page stays disabled until configured.
+- [Anonymous checks](AUTH_02_CLIENT_AND_STAGING.md#anonymous-staging-preflight) and the [authenticated checklist](AUTH_02_CLIENT_AND_STAGING.md#authenticated-staging-checklist) still require a real staging target. Local tests used simulated tenant responses. AUTH-02 stays open for live verification, host integration and account migration.
+
+## AUTH-02 Phase 3
+
+**Historical review and migration implemented locally · Keep traffic off the new API until review passes**
+
+- The [migration](../prisma/migrations/20261227050000_identity_history/migration.sql) freezes the old column and preserves subject reservations independently of the primary. It grants no access. Historical methods require individual review whenever either the timestamp or the corresponding explicit link or restoration event is missing. The new API denies historical and held logins, including for role synchronization. Switching before review risks a firm-wide lockout.
+- Public registration rejects `auth0Id`. Existing response fields derive from the eligible primary. No mirror writes or authentication fallback remain. Onboarding, provider verification and review use the same [provider mapping](../src/core/application/auth/identity-provider.ts).
+- The [operator tool](../scripts/auth0/identity-history.ts) provides read-only inventory, a release check, case planning and explicit single-account application. It rejects stale decisions, live challenges and conflicting subjects. Approval and recovery require external ownership and session-revocation attestations. A held method stays disconnected even after it is released for Phase 2C.
+- Follow the [migration and rollback guide](AUTH_02_IDENTITY_HISTORY.md). Inventory privileged accounts first, verify operator approvals and Auth0 evidence independently, and rehearse on staging. The [local rehearsal](AUTH_02_MIGRATION_REHEARSAL.md) found zero accounts in the configured database. A separate synthetic run blocked four of six test accounts. No production inventory or migration has run. Keep the frozen column and deprecated API response until their consumers and retention obligations have been reviewed.
+
+## Review log
+
+Add a row when an item is assigned, contained, changed, verified or explicitly deferred. Keep the item open while verification is pending.
+
+| Item ID | Owner | Decision or change | PR or commit | Verification result | Review date |
+|---|---|---|---|---|---|
+| AUTH-01 | Codex | Unified the authenticated actor, restricted onboarding and added the missing identity schema. | Local working tree | 25 HTTP regression tests and production TypeScript check passed. Isolated PGlite and Prisma checks passed for migration replay, legacy status conversion, first login, activation, suspension, multiple links and revocation. No live migration applied. | 2026-12-27 |
+| AUTH-02 · Phase 1 | Codex | Disabled automatic linking and legacy migration, made identity writes atomic and excluded revoked links from role synchronization. AUTH-02 stays open. | Local working tree | 16 PostgreSQL 16 tests and 27 HTTP tests passed. Prisma validation, client generation and production TypeScript passed. Full Jest run had 172 passes and the same 21 billing failures. All 12 project type errors remain in the billing tests tracked by TEST-02. | 2026-12-27 |
+| AUTH-02 · Phase 2A | Codex | Required single-use reauthentication for unlinking and primary changes. Kept AUTH-02 open for separate Phase 2B review. | Local working tree | 36 isolated PostgreSQL tests, 30 authentication HTTP tests and 3 Auth0 Action tests passed. Prisma validation, client generation and production TypeScript passed. Jest had 176 passes and 21 existing billing failures. TEST-02 still accounts for 12 TypeScript diagnostics. | 2026-12-27 |
+| AUTH-02 · Phase 2B | Codex | Added dual verification, explicit confirmation, authorization checks, audit and security notices. AUTH-02 remains open. | Local working tree | 45 isolated PostgreSQL tests, 33 authentication HTTP tests and 4 Action tests passed. Prisma validation, client generation and production TypeScript passed. Jest had 179 passes and the same 21 billing failures. The 12 billing type errors remain tracked by TEST-02. | 2026-12-27 |
+| AUTH-02 · Phase 2C | Codex | Added explicit restoration of an owned revoked identity, remote session and refresh-token invalidation, signed session checks, audit and repeatable notices. AUTH-02 remains open. | Local working tree | 55 isolated PostgreSQL tests, 35 HTTP tests, 6 Auth0 adapter tests and 5 Action tests passed. Prisma validation, client generation and production TypeScript passed. Full Jest had 187 passes and 21 existing billing failures. The same 12 billing type errors remain under TEST-02. No live tenant or database changes. | 2026-12-27 |
+| AUTH-02 · Phase 2D | Codex | Added opt-in same-origin browser settings, recovery guidance and anonymous staging checks. Aligned startup paths with Nest build output. AUTH-02 remains open. | Local working tree | 10 Chrome scenarios, 38 HTTP tests, 6 adapter tests, 55 PostgreSQL tests, 5 Action tests and 3 preflight tests passed. Production TypeScript and isolated Nest build passed. Full Jest had 190 passes and 21 existing billing failures. The same 12 billing type errors remain under TEST-02. Live staging unavailable. | 2026-12-27 |
+| AUTH-02 · Phase 3 | Codex | Retired runtime mirror access, reserved old subjects and added gated historical review, quarantine and recovery. AUTH-02 remains open pending real review and rollout. | Local working tree | 62 isolated PostgreSQL tests, 40 HTTP tests, 6 adapter tests, 10 Chrome scenarios, 5 Action tests and 3 staging checker tests passed. Prisma validation and generation, production TypeScript and isolated Nest build passed. Full Jest had 192 passes and 21 existing billing failures. All 12 remaining project type errors are in billing tests. | 2026-12-27 |
+| AUTH-02 · Phase 3 rehearsal / DEPLOY-02 | Codex | [Read-only inventory and disposable upgrade and clean-install rehearsals](AUTH_02_MIGRATION_REHEARSAL.md). Existing local source left unchanged. Owner will initialize the new database. | Local working tree | Zero source accounts. On the copy only, reconciled the already-present payment migration and applied all six identity migrations. Synthetic gate blocked 4 of 6 as expected. Both fresh installs applied 12 migrations. Schema comparison still reports drift including eight missing SLA columns. | 2026-12-27 |
+| DEPLOY-02 · Fresh local database | Codex | Created a separate local database and non-superuser login. Added [migration 13](../prisma/migrations/20261227060000_align_prisma_schema/migration.sql) for missing SLA columns, enum casts and indexes. The prior database is unchanged. | Local working tree | All 13 migrations applied. Prisma reported no schema differences. The project seed loaded 15 roles, 60 permissions, 239 mappings and 5 services. NestJS readiness passed and all 70 models were queried. All 63 disposable PostgreSQL tests passed, including invalid enum rollback. Populated upgrades still require review. | 2026-12-27 |

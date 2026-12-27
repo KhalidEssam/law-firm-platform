@@ -9,10 +9,21 @@ import { AuthRepository } from '../infrastructure/persistence/auth/auth.reposito
 import { ROLE_PROVIDER } from './role.provider';
 import { Auth0RoleProvider } from '../infrastructure/persistence/auth0/auth0-role.provider';
 
+import { IDENTITY_RESOLVER } from '../core/application/auth/ports/identity-resolver.port';
+import { ResolveAuthenticatedUserUseCase } from '../core/application/auth/use-cases/resolve-authenticated-user.use-case';
+import { PrismaIdentityResolver } from '../infrastructure/persistence/auth/prisma-identity-resolver';
+import { PrismaModule } from '../prisma/prisma.module';
+
 @Module({
-  imports: [PassportModule.register({ defaultStrategy: 'jwt' }), Auth0Module],
+  imports: [
+    PassportModule.register({ defaultStrategy: 'jwt' }),
+    Auth0Module,
+    PrismaModule,
+  ],
   providers: [
     JwtStrategy,
+    ResolveAuthenticatedUserUseCase,
+    { provide: IDENTITY_RESOLVER, useClass: PrismaIdentityResolver },
     AuthDomainService,
     AuthRoleService,
     { provide: 'IAuthRepository', useClass: AuthRepository },

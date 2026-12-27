@@ -17,14 +17,13 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
-  UnauthorizedException,
   ParseFilePipe,
   MaxFileSizeValidator,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
-import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { StrictRateLimit } from '../../common/decorators/throttle.decorator';
 
 // Use Cases
@@ -77,6 +76,7 @@ export class DocumentController {
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.CREATED)
   async upload(
+    @CurrentUser('userId') userId: string,
     @UploadedFile(
       new ParseFilePipe({
         validators: [
@@ -89,21 +89,13 @@ export class DocumentController {
     @Body('requestId') requestId?: string,
     @Body('category') category?: string,
     @Body('description') description?: string,
-    @CurrentUser() user?: { id: string },
   ) {
-    // Security: Require authentication for file uploads
-    if (!user?.id) {
-      throw new UnauthorizedException(
-        'Authentication required for file upload',
-      );
-    }
-
     if (!file) {
       throw new BadRequestException('File is required');
     }
 
     const result = await this.uploadDocument.execute({
-      uploadedBy: user.id,
+      uploadedBy: userId,
       file: {
         buffer: file.buffer,
         originalName: file.originalname,
@@ -135,6 +127,7 @@ export class DocumentController {
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.CREATED)
   async uploadToRequest(
+    @CurrentUser('userId') userId: string,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
     @UploadedFile(
@@ -147,21 +140,13 @@ export class DocumentController {
     file: Express.Multer.File,
     @Body('category') category?: string,
     @Body('description') description?: string,
-    @CurrentUser() user?: { id: string },
   ) {
-    // Security: Require authentication for file uploads
-    if (!user?.id) {
-      throw new UnauthorizedException(
-        'Authentication required for file upload',
-      );
-    }
-
     if (!file) {
       throw new BadRequestException('File is required');
     }
 
     const result = await this.uploadDocument.execute({
-      uploadedBy: user.id,
+      uploadedBy: userId,
       file: {
         buffer: file.buffer,
         originalName: file.originalname,
@@ -339,13 +324,13 @@ export class DocumentController {
   @Roles('admin', 'verifier')
   @Permissions('documents:verify')
   async verify(
+    @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Body('notes') notes?: string,
-    @CurrentUser() user?: { id: string },
   ) {
     const doc = await this.verifyDocument.verify({
       documentId: id,
-      verifiedBy: user?.id || 'system',
+      verifiedBy: userId,
       notes,
     });
 
@@ -362,9 +347,9 @@ export class DocumentController {
   @Roles('admin', 'verifier')
   @Permissions('documents:verify')
   async reject(
+    @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Body('reason') reason: string,
-    @CurrentUser() user?: { id: string },
   ) {
     if (!reason) {
       throw new BadRequestException('Rejection reason is required');
@@ -372,7 +357,7 @@ export class DocumentController {
 
     const doc = await this.verifyDocument.reject({
       documentId: id,
-      rejectedBy: user?.id || 'system',
+      rejectedBy: userId,
       reason,
     });
 
@@ -390,9 +375,9 @@ export class DocumentController {
   @Roles('admin', 'verifier')
   @Permissions('documents:verify')
   async verifyBulk(
+    @CurrentUser('userId') userId: string,
     @Body('documentIds') documentIds: string[],
     @Body('notes') notes?: string,
-    @CurrentUser() user?: { id: string },
   ) {
     if (!documentIds || documentIds.length === 0) {
       throw new BadRequestException('Document IDs are required');
@@ -400,7 +385,7 @@ export class DocumentController {
 
     const result = await this.verifyDocument.verifyMultiple({
       documentIds,
-      verifiedBy: user?.id || 'system',
+      verifiedBy: userId,
       notes,
     });
 
@@ -418,13 +403,13 @@ export class DocumentController {
   @Permissions('documents:delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
+    @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Query('hardDelete') hardDelete?: string,
-    @CurrentUser() user?: { id: string },
   ) {
     await this.deleteDocument.execute({
       documentId: id,
-      deletedBy: user?.id || 'system',
+      deletedBy: userId,
       hardDelete: hardDelete === 'true',
     });
   }
@@ -432,15 +417,15 @@ export class DocumentController {
   @Delete('request/:requestType/:requestId')
   @Permissions('documents:delete')
   async removeByRequest(
+    @CurrentUser('userId') userId: string,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
     @Query('hardDelete') hardDelete?: string,
-    @CurrentUser() user?: { id: string },
   ) {
     const count = await this.deleteDocument.deleteByRequest({
       requestType: requestType as DocumentRequestType,
       requestId,
-      deletedBy: user?.id || 'system',
+      deletedBy: userId,
       hardDelete: hardDelete === 'true',
     });
 
