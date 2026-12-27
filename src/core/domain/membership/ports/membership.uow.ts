@@ -3,9 +3,14 @@
 // src/core/domain/membership/ports/membership.uow.ts
 // ============================================
 
+import type { Membership } from '../entities/membership.entity';
 import { IBaseUnitOfWork } from '../../shared/ports/base-unit-of-work.interface';
 import {
   IMembershipRepository,
+  IServiceUsageRepository,
+  ITierServiceRepository,
+  IMembershipChangeLogRepository,
+  IMembershipPaymentRepository,
   IMembershipTierRepository,
   IMembershipCouponRepository,
   IMembershipCouponRedemptionRepository,
@@ -60,7 +65,7 @@ import {
  * ```
  */
 export interface IMembershipUnitOfWork
-  extends IBaseUnitOfWork<IMembershipUnitOfWork> {
+  extends IBaseUnitOfWork<MembershipTransaction> {
   /**
    * Repository for membership operations within the transaction.
    */
@@ -88,6 +93,33 @@ export interface IMembershipUnitOfWork
    * Critical for preventing race conditions in quota consumption.
    */
   readonly quotaUsage: IMembershipQuotaUsageRepository;
+}
+
+export interface MembershipTransaction extends IMembershipUnitOfWork {
+  readonly changes: IMembershipChangeLogRepository;
+  readonly usage: IServiceUsageRepository;
+  readonly tierServices: ITierServiceRepository;
+  readonly payments: IMembershipPaymentRepository;
+  lockMembership(
+    id: string,
+    ownerId: string | null,
+    write: boolean,
+  ): Promise<Membership | null>;
+  lockInvoice(
+    membershipId: string,
+    invoiceId: string,
+  ): Promise<{ amount: number; currency: string; status: string } | null>;
+  ownsUsageReferences(
+    userId: string,
+    refs: {
+      consultationId?: string;
+      legalOpinionId?: string;
+      serviceRequestId?: string;
+      litigationCaseId?: string;
+      callRequestId?: string;
+    },
+  ): Promise<boolean>;
+  audit(userId: string, operation: string, entityId: string): Promise<void>;
 }
 
 /**

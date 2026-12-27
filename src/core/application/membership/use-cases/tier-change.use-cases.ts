@@ -1,3 +1,9 @@
+import { Membership } from '../../../domain/membership/entities/membership.entity';
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import {
+  MembershipAccessPolicy,
+  requireMembershipStaff,
+} from '../policies/membership-access.policy';
 // ============================================
 // TIER CHANGE USE CASES (UPGRADE/DOWNGRADE)
 // core/application/membership/use-cases/tier-change.use-cases.ts
@@ -13,11 +19,7 @@ import {
   MembershipChangeLog,
   MembershipChangeReason,
 } from '../../../domain/membership/entities/membership-change-log.entity';
-import {
-  type IMembershipRepository,
-  type IMembershipTierRepository,
-  type IMembershipChangeLogRepository,
-} from '../ports/repository';
+import { type IMembershipChangeLogRepository } from '../ports/repository';
 
 // ============================================
 // DTOs
@@ -27,7 +29,6 @@ export interface ChangeTierDto {
   membershipId: string;
   newTierId: number;
   reason?: string;
-  changedBy?: string;
   applyImmediately?: boolean; // If false, applies at end of current billing period
 }
 
@@ -56,103 +57,106 @@ export interface MembershipChangeLogResponseDto {
 
 @Injectable()
 export class ChangeMembershipTierUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('IMembershipTierRepository')
-    private readonly tierRepo: IMembershipTierRepository,
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(dto: ChangeTierDto): Promise<TierChangeResult> {
-    // Get membership
-    const membership = await this.membershipRepo.findById(dto.membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
+  async execute(
+    actor: AuthorizationActor,
+    dto: ChangeTierDto,
+    direction?: 'upgrade' | 'downgrade',
+  ): Promise<TierChangeResult> {
+    return this.access.run(
+      actor,
+      dto.membershipId,
+      'changeTier',
+      async (tx, membership) => {
+        if (!membership.isActive) {
+          throw new BadRequestException(
+            'Cannot change tier on inactive membership',
+          );
+        }
 
-    if (!membership.isActive) {
-      throw new BadRequestException(
-        'Cannot change tier on inactive membership',
-      );
-    }
+        // Check if same tier
+        if (membership.tierId === dto.newTierId) {
+          throw new BadRequestException('New tier is the same as current tier');
+        }
 
-    // Check if same tier
-    if (membership.tierId === dto.newTierId) {
-      throw new BadRequestException('New tier is the same as current tier');
-    }
+        // Get old and new tiers
+        const oldTier = await tx.tiers.findById(membership.tierId);
+        const newTier = await tx.tiers.findById(dto.newTierId);
 
-    // Get old and new tiers
-    const oldTier = await this.tierRepo.findById(membership.tierId);
-    const newTier = await this.tierRepo.findById(dto.newTierId);
+        if (!newTier) {
+          throw new NotFoundException('New tier not found');
+        }
 
-    if (!newTier) {
-      throw new NotFoundException('New tier not found');
-    }
+        if (!newTier.canBeSubscribed()) {
+          throw new BadRequestException(
+            'New tier is not available for subscription',
+          );
+        }
 
-    if (!newTier.canBeSubscribed()) {
-      throw new BadRequestException(
-        'New tier is not available for subscription',
-      );
-    }
+        // Determine if upgrade or downgrade
+        if (
+          direction &&
+          (!oldTier ||
+            (direction === 'upgrade'
+              ? newTier.price.amount <= oldTier.price.amount
+              : newTier.price.amount >= oldTier.price.amount))
+        )
+          throw new BadRequestException('Invalid tier change direction');
+        const isUpgrade = newTier.price.amount > (oldTier?.price.amount || 0);
+        const changeReason = isUpgrade
+          ? MembershipChangeReason.UPGRADE
+          : MembershipChangeReason.DOWNGRADE;
 
-    // Determine if upgrade or downgrade
-    const isUpgrade = newTier.price.amount > (oldTier?.price.amount || 0);
-    const changeReason = isUpgrade
-      ? MembershipChangeReason.UPGRADE
-      : MembershipChangeReason.DOWNGRADE;
+        // Calculate prorated amount (simplified - in real world you'd want more complex logic)
+        let proratedAmount: number | undefined;
+        if (dto.applyImmediately !== false && oldTier && membership.endDate) {
+          const now = new Date();
+          const remainingDays = Math.ceil(
+            (membership.endDate.getTime() - now.getTime()) /
+              (1000 * 60 * 60 * 24),
+          );
+          const totalDays = Math.ceil(
+            (membership.endDate.getTime() - membership.startDate.getTime()) /
+              (1000 * 60 * 60 * 24),
+          );
 
-    // Calculate prorated amount (simplified - in real world you'd want more complex logic)
-    let proratedAmount: number | undefined;
-    if (dto.applyImmediately !== false && oldTier && membership.endDate) {
-      const now = new Date();
-      const remainingDays = Math.ceil(
-        (membership.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-      );
-      const totalDays = Math.ceil(
-        (membership.endDate.getTime() - membership.startDate.getTime()) /
-          (1000 * 60 * 60 * 24),
-      );
+          if (totalDays > 0 && remainingDays > 0) {
+            const priceDifference = newTier.price.amount - oldTier.price.amount;
+            proratedAmount = (priceDifference / totalDays) * remainingDays;
+          }
+        }
 
-      if (totalDays > 0 && remainingDays > 0) {
-        const priceDifference = newTier.price.amount - oldTier.price.amount;
-        proratedAmount = (priceDifference / totalDays) * remainingDays;
-      }
-    }
+        // Create change log
+        const changeLog = MembershipChangeLog.create({
+          membershipId: dto.membershipId,
+          oldTierId: membership.tierId,
+          newTierId: dto.newTierId,
+          reason: dto.reason || changeReason,
+          changedBy: actor.userId,
+          metadata: {
+            proratedAmount,
+            applyImmediately: dto.applyImmediately !== false,
+          },
+        });
 
-    // Create change log
-    const changeLog = MembershipChangeLog.create({
-      membershipId: dto.membershipId,
-      oldTierId: membership.tierId,
-      newTierId: dto.newTierId,
-      reason: dto.reason || changeReason,
-      changedBy: dto.changedBy,
-      metadata: {
-        proratedAmount,
-        applyImmediately: dto.applyImmediately !== false,
+        await tx.changes.create(changeLog);
+
+        await tx.memberships.update(
+          Membership.rehydrate({ ...membership, tierId: dto.newTierId }),
+        );
+
+        return {
+          membershipId: dto.membershipId,
+          oldTierId: membership.tierId,
+          newTierId: dto.newTierId,
+          effectiveDate: new Date(),
+          proratedAmount:
+            proratedAmount && proratedAmount > 0 ? proratedAmount : undefined,
+          changeLogId: changeLog.id,
+        };
       },
-    });
-
-    await this.changeLogRepo.create(changeLog);
-
-    // Update membership tier
-    // Note: In a real implementation, we'd update the Membership entity's tierId
-    // For now, we'll use a direct repo update
-    await this.membershipRepo.update({
-      ...membership,
-      tierId: dto.newTierId,
-    } as any);
-
-    return {
-      membershipId: dto.membershipId,
-      oldTierId: membership.tierId,
-      newTierId: dto.newTierId,
-      effectiveDate: new Date(),
-      proratedAmount:
-        proratedAmount && proratedAmount > 0 ? proratedAmount : undefined,
-      changeLogId: changeLog.id,
-    };
+    );
   }
 }
 
@@ -162,45 +166,23 @@ export class ChangeMembershipTierUseCase {
 
 @Injectable()
 export class UpgradeMembershipUseCase {
-  constructor(
-    private readonly changeTier: ChangeMembershipTierUseCase,
-    @Inject('IMembershipTierRepository')
-    private readonly tierRepo: IMembershipTierRepository,
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-  ) {}
+  constructor(private readonly changeTier: ChangeMembershipTierUseCase) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     newTierId: number,
-    changedBy?: string,
   ): Promise<TierChangeResult> {
-    // Verify it's actually an upgrade
-    const membership = await this.membershipRepo.findById(membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
-
-    const currentTier = await this.tierRepo.findById(membership.tierId);
-    const newTier = await this.tierRepo.findById(newTierId);
-
-    if (!newTier) {
-      throw new NotFoundException('New tier not found');
-    }
-
-    if (currentTier && newTier.price.amount <= currentTier.price.amount) {
-      throw new BadRequestException(
-        'New tier must have higher price for upgrade. Use downgrade instead.',
-      );
-    }
-
-    return await this.changeTier.execute({
-      membershipId,
-      newTierId,
-      reason: MembershipChangeReason.UPGRADE,
-      changedBy,
-      applyImmediately: true,
-    });
+    return this.changeTier.execute(
+      actor,
+      {
+        membershipId,
+        newTierId,
+        reason: MembershipChangeReason.UPGRADE,
+        applyImmediately: true,
+      },
+      'upgrade',
+    );
   }
 }
 
@@ -210,45 +192,23 @@ export class UpgradeMembershipUseCase {
 
 @Injectable()
 export class DowngradeMembershipUseCase {
-  constructor(
-    private readonly changeTier: ChangeMembershipTierUseCase,
-    @Inject('IMembershipTierRepository')
-    private readonly tierRepo: IMembershipTierRepository,
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-  ) {}
+  constructor(private readonly changeTier: ChangeMembershipTierUseCase) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     newTierId: number,
-    changedBy?: string,
   ): Promise<TierChangeResult> {
-    // Verify it's actually a downgrade
-    const membership = await this.membershipRepo.findById(membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
-
-    const currentTier = await this.tierRepo.findById(membership.tierId);
-    const newTier = await this.tierRepo.findById(newTierId);
-
-    if (!newTier) {
-      throw new NotFoundException('New tier not found');
-    }
-
-    if (currentTier && newTier.price.amount >= currentTier.price.amount) {
-      throw new BadRequestException(
-        'New tier must have lower price for downgrade. Use upgrade instead.',
-      );
-    }
-
-    return await this.changeTier.execute({
-      membershipId,
-      newTierId,
-      reason: MembershipChangeReason.DOWNGRADE,
-      changedBy,
-      applyImmediately: false, // Downgrades typically apply at end of billing period
-    });
+    return this.changeTier.execute(
+      actor,
+      {
+        membershipId,
+        newTierId,
+        reason: MembershipChangeReason.DOWNGRADE,
+        applyImmediately: true,
+      },
+      'downgrade',
+    );
   }
 }
 
@@ -258,16 +218,16 @@ export class DowngradeMembershipUseCase {
 
 @Injectable()
 export class GetMembershipChangeHistoryUseCase {
-  constructor(
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     options?: { limit?: number; offset?: number; orderBy?: 'asc' | 'desc' },
   ): Promise<MembershipChangeLog[]> {
-    return await this.changeLogRepo.findByMembershipId(membershipId, options);
+    return this.access.run(actor, membershipId, 'read', async (tx) => {
+      return await tx.changes.findByMembershipId(membershipId, options);
+    });
   }
 }
 
@@ -277,13 +237,15 @@ export class GetMembershipChangeHistoryUseCase {
 
 @Injectable()
 export class GetLatestMembershipChangeUseCase {
-  constructor(
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(membershipId: string): Promise<MembershipChangeLog | null> {
-    return await this.changeLogRepo.getLatestChange(membershipId);
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<MembershipChangeLog | null> {
+    return this.access.run(actor, membershipId, 'read', async (tx) => {
+      return await tx.changes.getLatestChange(membershipId);
+    });
   }
 }
 
@@ -299,6 +261,7 @@ export class GetTierChangeStatisticsUseCase {
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     startDate: Date,
     endDate: Date,
   ): Promise<{
@@ -308,6 +271,7 @@ export class GetTierChangeStatisticsUseCase {
     reactivations: number;
     total: number;
   }> {
+    requireMembershipStaff(actor, 'read:statistics');
     const stats = await this.changeLogRepo.getTierChangeStats(
       startDate,
       endDate,

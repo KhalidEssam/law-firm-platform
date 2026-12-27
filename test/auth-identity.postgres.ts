@@ -1,3 +1,24 @@
+import { MembershipAccessPolicy } from '../src/core/application/membership/policies/membership-access.policy';
+import { PrismaMembershipUnitOfWork } from '../src/infrastructure/persistence/membership/prisma-membership.uow';
+import {
+  CreateMembershipUseCase,
+  CancelMembershipUseCase,
+  ToggleAutoRenewUseCase,
+  CheckQuotaUseCase,
+  ConsumeQuotaUseCase,
+  CreatePaymentUseCase,
+  CompletePaymentUseCase,
+} from '../src/core/application/membership/use-cases/membership.use-cases';
+import {
+  ChangeMembershipTierUseCase,
+  GetMembershipChangeHistoryUseCase,
+} from '../src/core/application/membership/use-cases/tier-change.use-cases';
+import {
+  GetServiceUsageSummaryUseCase,
+  RecordServiceUsageUseCase,
+} from '../src/core/application/membership/use-cases/service-usage.use-cases';
+import { QuotaResource } from '../src/core/domain/membership/value-objects/quota-resource.vo';
+
 import { inventory, review } from '../scripts/auth0/identity-history';
 import { IdentityLinkNoticeWorker } from '../src/infrastructure/persistence/auth/identity-link-notice.worker';
 import assert from 'node:assert/strict';
@@ -2034,4 +2055,251 @@ test('AUTH-03 preserves a concurrent debit, status change, verification and unre
   assert.equal(row.emailVerified, true);
   assert.equal(row.mobileVerified, true);
   assert.equal(row.profileStatus, 'suspended');
+});
+
+function membershipActor(
+  userId: string,
+  roles = ['user'],
+  permissions: string[] = [],
+) {
+  return { userId, roles, permissions, status: 'active' as const };
+}
+
+test('AUTH-04 limits membership creation, reads, changes, usage and cancellation to the authorized scope', async () => {
+  const store = new PrismaMembershipUnitOfWork(prisma);
+  const policy = new MembershipAccessPolicy(store);
+  const owner = membershipActor((await account('membershipowner')).id);
+  const stranger = membershipActor(
+    (await account('membershipother')).id,
+    ['user'],
+    ['read:memberships', 'update:memberships'],
+  );
+  const admin = membershipActor((await account('membershipadmin')).id, [
+    'system admin',
+  ]);
+  const tier = await prisma.membershipTier.create({
+    data: { name: 'Scope', price: 100 },
+  });
+  const next = await prisma.membershipTier.create({
+    data: { name: 'Second', price: 200 },
+  });
+  const create = new CreateMembershipUseCase(store);
+  await assert.rejects(
+    create.execute(stranger, { userId: owner.userId, tierId: tier.id }),
+    ForbiddenException,
+  );
+  const membership = await create.execute(owner, { tierId: tier.id });
+  const id = membership.id;
+  const edit = new ToggleAutoRenewUseCase(policy);
+  const cancel = new CancelMembershipUseCase(policy);
+  const change = new ChangeMembershipTierUseCase(policy);
+  const history = new GetMembershipChangeHistoryUseCase(policy);
+  const usage = new GetServiceUsageSummaryUseCase(policy);
+  const record = new RecordServiceUsageUseCase(policy);
+  const data = () =>
+    Promise.all([
+      prisma.membership.findUniqueOrThrow({ where: { id } }),
+      prisma.membershipChangeLog.count({ where: { membershipId: id } }),
+      prisma.serviceUsage.count({ where: { membershipId: id } }),
+      prisma.auditLog.count({ where: { entityId: id } }),
+    ]);
+  const before = await data();
+  await assert.rejects(cancel.execute(stranger, id), NotFoundException);
+  await assert.rejects(cancel.execute(owner, 'missing'), NotFoundException);
+  await assert.rejects(cancel.execute(admin, id), ForbiddenException);
+  await assert.rejects(
+    edit.execute({ ...owner, userId: '' }, id, false),
+    ForbiddenException,
+  );
+  await assert.rejects(
+    change.execute(stranger, { membershipId: id, newTierId: next.id }),
+    NotFoundException,
+  );
+  await assert.rejects(history.execute(stranger, id), NotFoundException);
+  await assert.rejects(usage.execute(stranger, id), NotFoundException);
+  await assert.rejects(
+    record.execute(
+      { ...admin, permissions: ['create:service-usage'] },
+      { membershipId: id, serviceId: 'fixture', consultationId: 'unrelated' },
+    ),
+    NotFoundException,
+  );
+  assert.deepEqual(await data(), before);
+  assert.equal((await edit.execute(owner, id, false)).autoRenew, false);
+  await change.execute(owner, { membershipId: id, newTierId: next.id });
+  assert.equal((await history.execute(owner, id)).length, 1);
+  assert.deepEqual(await usage.execute(owner, id), []);
+  assert.equal((await data())[0].tierId, next.id);
+  const staff = { ...admin, permissions: ['update:memberships'] };
+  assert.equal((await cancel.execute(staff, id)).isActive, false);
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { userId: admin.userId, entityId: id },
+    }),
+    1,
+  );
+});
+
+test('AUTH-04 binds payment initiation to the owned invoice and gates quota consumption and payment completion', async () => {
+  const store = new PrismaMembershipUnitOfWork(prisma);
+  const policy = new MembershipAccessPolicy(store);
+  const owner = membershipActor((await account('quotaowner')).id);
+  const other = membershipActor((await account('quotaother')).id);
+  const operator = membershipActor(
+    (await account('quotaoperator')).id,
+    ['platform'],
+    ['update:quotas'],
+  );
+  const tier = await prisma.membershipTier.create({
+    data: { name: 'Quota', price: 83 },
+  });
+  const create = new CreateMembershipUseCase(store);
+  const { id } = await create.execute(owner, { tierId: tier.id });
+  const second = await create.execute(other, { tierId: tier.id });
+  const resource = QuotaResource.CONSULTATIONS;
+  const check = new CheckQuotaUseCase(policy);
+  const consume = new ConsumeQuotaUseCase(policy);
+  await assert.rejects(check.execute(other, id, resource), NotFoundException);
+  await assert.rejects(
+    consume.execute(owner, id, resource, 1),
+    ForbiddenException,
+  );
+  assert.equal((await check.execute(owner, id, resource)).used, 0);
+  await consume.execute(operator, id, resource, 1);
+  assert.equal((await check.execute(owner, id, resource)).used, 1);
+  const invoice = await prisma.membershipInvoice.create({
+    data: {
+      membershipId: id,
+      invoiceNumber: 'scope-only',
+      amount: 83,
+      dueDate: new Date(),
+    },
+  });
+  const start = new CreatePaymentUseCase(policy);
+  const complete = new CompletePaymentUseCase(store);
+  const dto = {
+    invoiceId: invoice.id,
+    amount: 83,
+    currency: 'SAR',
+    provider: 'stripe' as const,
+  };
+  await assert.rejects(start.execute(other, id, dto), NotFoundException);
+  await assert.rejects(start.execute(other, second.id, dto), NotFoundException);
+  await assert.rejects(
+    start.execute(owner, id, { ...dto, amount: 3 }),
+    BadRequestException,
+  );
+  assert.equal(
+    await prisma.membershipPayment.count({ where: { invoiceId: invoice.id } }),
+    0,
+  );
+  const pending = await start.execute(owner, id, dto);
+  assert.equal(pending.status, 'pending');
+  await assert.rejects(
+    complete.execute(owner, pending.id, 'test'),
+    ForbiddenException,
+  );
+  await assert.rejects(
+    complete.execute(operator, pending.id, 'test'),
+    ForbiddenException,
+  );
+  assert.equal(
+    (
+      await prisma.membershipPayment.findUniqueOrThrow({
+        where: { id: pending.id },
+      })
+    ).status,
+    'pending',
+  );
+  const paid = await complete.execute(
+    { ...operator, permissions: ['complete:membership-payments'] },
+    pending.id,
+    'fixture-only',
+  );
+  assert.equal(paid.status, 'completed');
+});
+
+test('AUTH-04 rejects stale ownership and rolls back a failed scoped write', async () => {
+  const store = new PrismaMembershipUnitOfWork(prisma);
+  const policy = new MembershipAccessPolicy(store);
+  const actor = membershipActor((await account('formerowner')).id);
+  const next = membershipActor((await account('newowner')).id);
+  const tier = await prisma.membershipTier.create({
+    data: { name: 'Transferred', price: 99 },
+  });
+  const { id } = await new CreateMembershipUseCase(store).execute(actor, {
+    tierId: tier.id,
+  });
+  const probe = new Error('intentional rollback');
+  await assert.rejects(
+    policy.run(actor, id, 'cancel', async (tx) => {
+      await tx.memberships.cancel(id);
+      throw probe;
+    }),
+    (e) => e === probe,
+  );
+  assert.equal(
+    (await prisma.membership.findUniqueOrThrow({ where: { id } })).isActive,
+    true,
+  );
+  await prisma.membership.update({
+    where: { id },
+    data: { userId: next.userId },
+  });
+  const cancel = new CancelMembershipUseCase(policy);
+  await assert.rejects(cancel.execute(actor, id), NotFoundException);
+  assert.equal((await cancel.execute(next, id)).isActive, false);
+});
+test('AUTH-04 a concurrent owner change cannot authorize a stale cancellation', async () => {
+  const policy = new MembershipAccessPolicy(
+    new PrismaMembershipUnitOfWork(prisma),
+  );
+  const former = membershipActor((await account('transfersource')).id);
+  const current = membershipActor((await account('transfertarget')).id);
+  const tier = await prisma.membershipTier.create({
+    data: { name: 'Owner race', price: 10 },
+  });
+  const { id } = await prisma.membership.create({
+    data: { userId: former.userId, tierId: tier.id },
+  });
+  await client.query('BEGIN');
+  let pending: Promise<unknown> | undefined;
+  try {
+    await client.query('UPDATE "Membership" SET "userId"=$1 WHERE id=$2', [
+      current.userId,
+      id,
+    ]);
+    pending = new CancelMembershipUseCase(policy)
+      .execute(former, id)
+      .catch((error: unknown) => error);
+    const deadline = Date.now() + 5000;
+    while (true) {
+      const { rows } = await client.query(
+        'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked',
+      );
+      if (rows[0].blocked) break;
+      assert.ok(
+        Date.now() < deadline,
+        'Cancellation should wait on the ownership lock',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    await pending;
+    throw error;
+  }
+  const outcome = await pending;
+  if (
+    !(
+      outcome instanceof ConflictException ||
+      outcome instanceof NotFoundException
+    )
+  )
+    throw outcome;
+  const saved = await prisma.membership.findUniqueOrThrow({ where: { id } });
+  assert.equal(saved.userId, current.userId);
+  assert.equal(saved.isActive, true);
+  assert.equal(await prisma.auditLog.count({ where: { entityId: id } }), 0);
 });

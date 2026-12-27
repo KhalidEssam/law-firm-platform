@@ -1,3 +1,12 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import {
+  MembershipAccessPolicy,
+  requireMembershipStaff,
+} from '../policies/membership-access.policy';
+import {
+  MEMBERSHIP_UNIT_OF_WORK,
+  type IMembershipUnitOfWork,
+} from '../../../domain/membership/ports/membership.uow';
 // ============================================
 // SERVICE USAGE USE CASES
 // core/application/membership/use-cases/service-usage.use-cases.ts
@@ -13,8 +22,6 @@ import { ServiceUsage } from '../../../domain/membership/entities/service-usage.
 import {
   type IServiceUsageRepository,
   ServiceUsageSummary,
-  type IMembershipRepository,
-  type ITierServiceRepository,
 } from '../ports/repository';
 
 // ============================================
@@ -61,73 +68,75 @@ export interface ServiceUsageResponseDto {
 
 @Injectable()
 export class RecordServiceUsageUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('ITierServiceRepository')
-    private readonly tierServiceRepo: ITierServiceRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(dto: RecordServiceUsageDto): Promise<ServiceUsage> {
-    // Verify membership exists and is active
-    const membership = await this.membershipRepo.findById(dto.membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
+  async execute(
+    actor: AuthorizationActor,
+    dto: RecordServiceUsageDto,
+  ): Promise<ServiceUsage> {
+    return this.access.run(
+      actor,
+      dto.membershipId,
+      'recordUsage',
+      async (tx, membership) => {
+        if (!(await tx.ownsUsageReferences(membership.userId, dto)))
+          throw new NotFoundException('Request not found');
+        // Verify membership exists and is active
 
-    if (!membership.isActive) {
-      throw new BadRequestException('Membership is not active');
-    }
+        if (!membership.isActive) {
+          throw new BadRequestException('Membership is not active');
+        }
 
-    // Get current billing period
-    const periodStart = membership.startDate;
-    const periodEnd =
-      membership.endDate || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+        // Get current billing period
+        const periodStart = membership.startDate;
+        const periodEnd =
+          membership.endDate ||
+          new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
-    // Check quota if tier service exists
-    const tierService = await this.tierServiceRepo.findByTierAndService(
-      membership.tierId,
-      dto.serviceId,
-    );
-    if (tierService && tierService.quotaPerMonth !== null) {
-      const currentMonthStart = new Date();
-      currentMonthStart.setDate(1);
-      currentMonthStart.setHours(0, 0, 0, 0);
-
-      const currentMonthEnd = new Date(currentMonthStart);
-      currentMonthEnd.setMonth(currentMonthEnd.getMonth() + 1);
-
-      const usageCount = await this.serviceUsageRepo.countUsageInPeriod(
-        dto.membershipId,
-        dto.serviceId,
-        currentMonthStart,
-        currentMonthEnd,
-      );
-
-      if (usageCount >= tierService.quotaPerMonth) {
-        throw new BadRequestException(
-          `Monthly quota exceeded for this service (${tierService.quotaPerMonth} per month)`,
+        // Check quota if tier service exists
+        const tierService = await tx.tierServices.findByTierAndService(
+          membership.tierId,
+          dto.serviceId,
         );
-      }
-    }
+        if (tierService && tierService.quotaPerMonth !== null) {
+          const currentMonthStart = new Date();
+          currentMonthStart.setDate(1);
+          currentMonthStart.setHours(0, 0, 0, 0);
 
-    const serviceUsage = ServiceUsage.create({
-      membershipId: dto.membershipId,
-      serviceId: dto.serviceId,
-      consultationId: dto.consultationId,
-      legalOpinionId: dto.legalOpinionId,
-      serviceRequestId: dto.serviceRequestId,
-      litigationCaseId: dto.litigationCaseId,
-      callRequestId: dto.callRequestId,
-      periodStart,
-      periodEnd,
-      chargedAmount: dto.chargedAmount,
-      currency: dto.currency,
-    });
+          const currentMonthEnd = new Date(currentMonthStart);
+          currentMonthEnd.setMonth(currentMonthEnd.getMonth() + 1);
 
-    return await this.serviceUsageRepo.create(serviceUsage);
+          const usageCount = await tx.usage.countUsageInPeriod(
+            dto.membershipId,
+            dto.serviceId,
+            currentMonthStart,
+            currentMonthEnd,
+          );
+
+          if (usageCount >= tierService.quotaPerMonth) {
+            throw new BadRequestException(
+              `Monthly quota exceeded for this service (${tierService.quotaPerMonth} per month)`,
+            );
+          }
+        }
+
+        const serviceUsage = ServiceUsage.create({
+          membershipId: dto.membershipId,
+          serviceId: dto.serviceId,
+          consultationId: dto.consultationId,
+          legalOpinionId: dto.legalOpinionId,
+          serviceRequestId: dto.serviceRequestId,
+          litigationCaseId: dto.litigationCaseId,
+          callRequestId: dto.callRequestId,
+          periodStart,
+          periodEnd,
+          chargedAmount: dto.chargedAmount,
+          currency: dto.currency,
+        });
+
+        return await tx.usage.create(serviceUsage);
+      },
+    );
   }
 }
 
@@ -137,21 +146,21 @@ export class RecordServiceUsageUseCase {
 
 @Injectable()
 export class GetServiceUsageHistoryUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     query: ServiceUsageHistoryQueryDto,
   ): Promise<ServiceUsage[]> {
-    return await this.serviceUsageRepo.findByMembershipId(membershipId, {
-      serviceId: query.serviceId,
-      periodStart: query.periodStart,
-      periodEnd: query.periodEnd,
-      limit: query.limit || 50,
-      offset: query.offset || 0,
+    return this.access.run(actor, membershipId, 'read', async (tx) => {
+      return await tx.usage.findByMembershipId(membershipId, {
+        serviceId: query.serviceId,
+        periodStart: query.periodStart,
+        periodEnd: query.periodEnd,
+        limit: query.limit || 50,
+        offset: query.offset || 0,
+      });
     });
   }
 }
@@ -167,7 +176,8 @@ export class GetServiceUsageByIdUseCase {
     private readonly serviceUsageRepo: IServiceUsageRepository,
   ) {}
 
-  async execute(id: string): Promise<ServiceUsage> {
+  async execute(actor: AuthorizationActor, id: string): Promise<ServiceUsage> {
+    requireMembershipStaff(actor, 'read:memberships');
     const usage = await this.serviceUsageRepo.findById(id);
     if (!usage) {
       throw new NotFoundException('Service usage not found');
@@ -182,21 +192,21 @@ export class GetServiceUsageByIdUseCase {
 
 @Injectable()
 export class GetServiceUsageSummaryUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     periodStart?: Date,
     periodEnd?: Date,
   ): Promise<ServiceUsageSummary[]> {
-    return await this.serviceUsageRepo.getUsageSummaryByService(
-      membershipId,
-      periodStart,
-      periodEnd,
-    );
+    return this.access.run(actor, membershipId, 'read', async (tx) => {
+      return await tx.usage.getUsageSummaryByService(
+        membershipId,
+        periodStart,
+        periodEnd,
+      );
+    });
   }
 }
 
@@ -206,21 +216,21 @@ export class GetServiceUsageSummaryUseCase {
 
 @Injectable()
 export class GetTotalUsageCountUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     periodStart: Date,
     periodEnd: Date,
   ): Promise<number> {
-    return await this.serviceUsageRepo.getTotalUsageCount(
-      membershipId,
-      periodStart,
-      periodEnd,
-    );
+    return this.access.run(actor, membershipId, 'read', async (tx) => {
+      return await tx.usage.getTotalUsageCount(
+        membershipId,
+        periodStart,
+        periodEnd,
+      );
+    });
   }
 }
 
@@ -231,25 +241,30 @@ export class GetTotalUsageCountUseCase {
 @Injectable()
 export class MarkUsageAsBilledUseCase {
   constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
+    @Inject(MEMBERSHIP_UNIT_OF_WORK)
+    private readonly store: IMembershipUnitOfWork,
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     id: string,
     amount: number,
     currency: string = 'SAR',
   ): Promise<ServiceUsage> {
-    const usage = await this.serviceUsageRepo.findById(id);
-    if (!usage) {
-      throw new NotFoundException('Service usage not found');
-    }
+    requireMembershipStaff(actor, 'update:service-usage');
+    return this.store.transaction(async (tx) => {
+      const usage = await tx.usage.findById(id);
+      if (!usage) {
+        throw new NotFoundException('Service usage not found');
+      }
 
-    if (usage.isBilled) {
-      throw new BadRequestException('Service usage already billed');
-    }
+      if (usage.isBilled) {
+        throw new BadRequestException('Service usage already billed');
+      }
 
-    return await this.serviceUsageRepo.markAsBilled(id, amount, currency);
+      await tx.audit(actor.userId, 'MarkUsageAsBilled', id);
+      return await tx.usage.markAsBilled(id, amount, currency);
+    });
   }
 }
 
@@ -259,13 +274,15 @@ export class MarkUsageAsBilledUseCase {
 
 @Injectable()
 export class GetUnbilledUsageUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(membershipId: string): Promise<ServiceUsage[]> {
-    return await this.serviceUsageRepo.getUnbilledUsage(membershipId);
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<ServiceUsage[]> {
+    return this.access.run(actor, membershipId, 'unbilled', async (tx) => {
+      return await tx.usage.getUnbilledUsage(membershipId);
+    });
   }
 }
 
@@ -275,16 +292,10 @@ export class GetUnbilledUsageUseCase {
 
 @Injectable()
 export class CheckRemainingServiceQuotaUseCase {
-  constructor(
-    @Inject('IServiceUsageRepository')
-    private readonly serviceUsageRepo: IServiceUsageRepository,
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('ITierServiceRepository')
-    private readonly tierServiceRepo: ITierServiceRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     serviceId: string,
   ): Promise<{
@@ -293,35 +304,37 @@ export class CheckRemainingServiceQuotaUseCase {
     remaining: number | null;
     isUnlimited: boolean;
   }> {
-    const membership = await this.membershipRepo.findById(membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
-
-    const tierService = await this.tierServiceRepo.findByTierAndService(
-      membership.tierId,
-      serviceId,
-    );
-
-    // Get current month usage
-    const currentMonthStart = new Date();
-    currentMonthStart.setDate(1);
-    currentMonthStart.setHours(0, 0, 0, 0);
-
-    const currentMonthEnd = new Date(currentMonthStart);
-    currentMonthEnd.setMonth(currentMonthEnd.getMonth() + 1);
-
-    const used = await this.serviceUsageRepo.countUsageInPeriod(
+    return this.access.run(
+      actor,
       membershipId,
-      serviceId,
-      currentMonthStart,
-      currentMonthEnd,
+      'read',
+      async (tx, membership) => {
+        const tierService = await tx.tierServices.findByTierAndService(
+          membership.tierId,
+          serviceId,
+        );
+
+        // Get current month usage
+        const currentMonthStart = new Date();
+        currentMonthStart.setDate(1);
+        currentMonthStart.setHours(0, 0, 0, 0);
+
+        const currentMonthEnd = new Date(currentMonthStart);
+        currentMonthEnd.setMonth(currentMonthEnd.getMonth() + 1);
+
+        const used = await tx.usage.countUsageInPeriod(
+          membershipId,
+          serviceId,
+          currentMonthStart,
+          currentMonthEnd,
+        );
+
+        const limit = tierService?.quotaPerMonth ?? null;
+        const isUnlimited = limit === null;
+        const remaining = isUnlimited ? null : Math.max(0, limit - used);
+
+        return { used, limit, remaining, isUnlimited };
+      },
     );
-
-    const limit = tierService?.quotaPerMonth ?? null;
-    const isUnlimited = limit === null;
-    const remaining = isUnlimited ? null : Math.max(0, limit - used);
-
-    return { used, limit, remaining, isUnlimited };
   }
 }

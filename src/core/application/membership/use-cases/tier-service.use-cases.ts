@@ -1,3 +1,5 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { requireMembershipStaff } from '../policies/membership-access.policy';
 // ============================================
 // TIER SERVICE USE CASES
 // core/application/membership/use-cases/tier-service.use-cases.ts
@@ -59,7 +61,11 @@ export class CreateTierServiceUseCase {
     private readonly tierServiceRepo: ITierServiceRepository,
   ) {}
 
-  async execute(dto: CreateTierServiceDto): Promise<TierService> {
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateTierServiceDto,
+  ): Promise<TierService> {
+    requireMembershipStaff(actor, 'create:tier-services', true);
     // Check if already exists
     const existing = await this.tierServiceRepo.findByTierAndService(
       dto.tierId,
@@ -116,11 +122,8 @@ export class GetTierServicesByTierIdUseCase {
     private readonly tierServiceRepo: ITierServiceRepository,
   ) {}
 
-  async execute(
-    tierId: number,
-    options?: { isActive?: boolean },
-  ): Promise<TierService[]> {
-    return await this.tierServiceRepo.findByTierId(tierId, options);
+  async execute(tierId: number): Promise<TierService[]> {
+    return await this.tierServiceRepo.findByTierId(tierId, { isActive: true });
   }
 }
 
@@ -154,7 +157,12 @@ export class UpdateTierServiceUseCase {
     private readonly tierServiceRepo: ITierServiceRepository,
   ) {}
 
-  async execute(id: string, dto: UpdateTierServiceDto): Promise<TierService> {
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: UpdateTierServiceDto,
+  ): Promise<TierService> {
+    requireMembershipStaff(actor, 'update:tier-services', true);
     const tierService = await this.tierServiceRepo.findById(id);
     if (!tierService) {
       throw new NotFoundException('Tier service not found');
@@ -197,7 +205,8 @@ export class DeleteTierServiceUseCase {
     private readonly tierServiceRepo: ITierServiceRepository,
   ) {}
 
-  async execute(id: string): Promise<void> {
+  async execute(actor: AuthorizationActor, id: string): Promise<void> {
+    requireMembershipStaff(actor, 'delete:tier-services', true);
     const tierService = await this.tierServiceRepo.findById(id);
     if (!tierService) {
       throw new NotFoundException('Tier service not found');
@@ -219,9 +228,11 @@ export class BulkCreateTierServicesUseCase {
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     tierId: number,
     services: Omit<CreateTierServiceDto, 'tierId'>[],
   ): Promise<TierService[]> {
+    requireMembershipStaff(actor, 'create:tier-services', true);
     const tierServices = services.map((s) =>
       TierService.create({
         tierId,

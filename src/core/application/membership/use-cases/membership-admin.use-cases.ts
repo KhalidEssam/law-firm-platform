@@ -1,3 +1,5 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { requireMembershipStaff } from '../policies/membership-access.policy';
 // ============================================
 // MEMBERSHIP ADMIN USE CASES
 // core/application/membership/use-cases/membership-admin.use-cases.ts
@@ -60,12 +62,16 @@ export class ListMembershipsUseCase {
     private readonly membershipRepo: IMembershipRepository,
   ) {}
 
-  async execute(query: ListMembershipsQueryDto): Promise<{
+  async execute(
+    actor: AuthorizationActor,
+    query: ListMembershipsQueryDto,
+  ): Promise<{
     memberships: Membership[];
     total: number;
     limit: number;
     offset: number;
   }> {
+    requireMembershipStaff(actor, 'read:memberships');
     const memberships = await this.membershipRepo.list({
       isActive: query.isActive,
       tierId: query.tierId,
@@ -104,7 +110,8 @@ export class GetMembershipStatisticsUseCase {
     private readonly changeLogRepo: IMembershipChangeLogRepository,
   ) {}
 
-  async execute(): Promise<MembershipStatisticsDto> {
+  async execute(actor: AuthorizationActor): Promise<MembershipStatisticsDto> {
+    requireMembershipStaff(actor, 'read:statistics');
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
@@ -194,6 +201,7 @@ export class GetMembershipActivitySummaryUseCase {
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     startDate: Date,
     endDate: Date,
   ): Promise<{
@@ -205,6 +213,7 @@ export class GetMembershipActivitySummaryUseCase {
     periodStart: Date;
     periodEnd: Date;
   }> {
+    requireMembershipStaff(actor, 'read:statistics');
     const stats = await this.changeLogRepo.getTierChangeStats(
       startDate,
       endDate,
@@ -239,7 +248,7 @@ export class GetTierDistributionUseCase {
     private readonly tierRepo: IMembershipTierRepository,
   ) {}
 
-  async execute(): Promise<
+  async execute(actor: AuthorizationActor): Promise<
     {
       tierId: number;
       tierName: string;
@@ -248,6 +257,7 @@ export class GetTierDistributionUseCase {
       percentage: number;
     }[]
   > {
+    requireMembershipStaff(actor, 'read:statistics');
     const tiers = await this.tierRepo.findAll({});
     const totalActive = await this.membershipRepo.count({ isActive: true });
 

@@ -5,6 +5,8 @@
 
 import {
   IsString,
+  IsNotEmpty,
+  ValidateIf,
   IsNumber,
   IsBoolean,
   IsOptional,
@@ -95,8 +97,10 @@ export class TierQuotaDto {
 // ============================================
 
 export class CreateMembershipDto {
+  // Older clients may echo their own ID. Identity always comes from the session.
+  @IsOptional()
   @IsString()
-  userId: string;
+  userId?: string;
 
   @IsInt()
   @IsPositive()
@@ -150,6 +154,117 @@ export class ApplyCouponDto {
 // ============================================
 // CONSUME QUOTA DTO
 // ============================================
+
+export class RecordMembershipUsageDto {
+  @IsString()
+  @IsNotEmpty()
+  serviceId: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  consultationId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  legalOpinionId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  serviceRequestId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  litigationCaseId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  callRequestId?: string;
+}
+
+export class TierSelectionDto {
+  @IsInt()
+  @IsPositive()
+  newTierId: number;
+}
+
+export class TierChangeRequestDto extends TierSelectionDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class PauseMembershipRequestDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+
+  @IsOptional()
+  @Type(() => Date)
+  @IsDate()
+  pauseUntil?: Date;
+}
+
+export class ResumeMembershipRequestDto {
+  @IsOptional()
+  @IsBoolean()
+  extendEndDate?: boolean;
+}
+
+export class ReactivateMembershipRequestDto {
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  durationInMonths: number;
+}
+
+export class BillMembershipUsageDto {
+  @IsNumber()
+  @Min(0)
+  amount: number;
+
+  @IsOptional()
+  @IsEnum(['SAR', 'USD', 'EUR'])
+  currency?: string;
+}
+
+export class TierServiceTermsDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  quotaPerMonth?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  quotaPerYear?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  rolloverUnused?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  discountPercent?: number;
+}
+
+export class AddTierServiceDto extends TierServiceTermsDto {
+  @IsString()
+  @IsNotEmpty()
+  serviceId: string;
+}
+
+export class EditTierServiceDto extends TierServiceTermsDto {
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
 
 export class ConsumeQuotaDto {
   @IsInt()

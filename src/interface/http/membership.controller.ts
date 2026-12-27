@@ -1,3 +1,4 @@
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 // ============================================
 // MEMBERSHIP CONTROLLER - COMPLETE
 // interface/http/MembershipController.ts
@@ -14,6 +15,7 @@ import {
   Param,
   Query,
   HttpCode,
+  ParseIntPipe,
   HttpStatus,
 } from '@nestjs/common';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -101,7 +103,15 @@ import {
   CreatePaymentDto,
   CompletePaymentDto,
   // ListMembershipsQueryDto,
-  ListTiersQueryDto,
+  RecordMembershipUsageDto,
+  AddTierServiceDto,
+  EditTierServiceDto,
+  BillMembershipUsageDto,
+  TierSelectionDto,
+  TierChangeRequestDto,
+  PauseMembershipRequestDto,
+  ResumeMembershipRequestDto,
+  ReactivateMembershipRequestDto,
   // ListCouponsQueryDto,
   MembershipResponseDto,
   MembershipTierResponseDto,
@@ -114,7 +124,6 @@ import {
 import { QuotaResource } from '../../core/domain/membership/value-objects/quota-resource.vo';
 
 @Controller('memberships')
-// @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class MembershipController {
   constructor(
     // Core membership use cases
@@ -180,13 +189,13 @@ export class MembershipController {
    * Accessible by: user, partner, platform, system admin
    */
   @Post()
-  @Public()
-  // @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles('user', 'partner', 'platform', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async create(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateMembershipDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.createMembership.execute(dto);
+    const membership = await this.createMembership.execute(actor, dto);
     return {
       membership: this.mapMembershipToResponse(membership),
     };
@@ -199,9 +208,9 @@ export class MembershipController {
   @Get('me')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getMyMembership(
-    @CurrentUser('userId') userId: string,
+    @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ membership: MembershipResponseDto | null }> {
-    const membership = await this.getActiveMembershipByUser.execute(userId);
+    const membership = await this.getActiveMembershipByUser.execute(actor);
     return {
       membership: membership ? this.mapMembershipToResponse(membership) : null,
     };
@@ -213,12 +222,15 @@ export class MembershipController {
    */
   @Get('user/:userId')
   @Roles('system admin', 'platform')
-  @Public()
-  // @Permissions('read:memberships')
+  @Permissions('read:memberships')
   async getByUserId(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ membership: MembershipResponseDto | null }> {
-    const membership = await this.getActiveMembershipByUser.execute(userId);
+    const membership = await this.getActiveMembershipByUser.execute(
+      actor,
+      userId,
+    );
     return {
       membership: membership ? this.mapMembershipToResponse(membership) : null,
     };
@@ -232,10 +244,11 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async cancel(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     // @Body() dto: CancelMembershipDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.cancelMembership.execute(id);
+    const membership = await this.cancelMembership.execute(actor, id);
     return {
       membership: this.mapMembershipToResponse(membership),
     };
@@ -249,10 +262,11 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async renew(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: RenewMembershipDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.renewMembership.execute({
+    const membership = await this.renewMembership.execute(actor, {
       membershipId: id,
       durationInMonths: dto.durationInMonths,
     });
@@ -268,26 +282,15 @@ export class MembershipController {
   @Patch(':id/auto-renew')
   @Roles('user', 'system admin')
   async toggleAutoRenewStatus(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ToggleAutoRenewDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.toggleAutoRenew.execute(id, dto.autoRenew);
-    return {
-      membership: this.mapMembershipToResponse(membership),
-    };
-  }
-
-  /**
-   * Get membership by ID
-   * Accessible by: system admin, platform
-   */
-  @Get(':id')
-  @Roles('system admin', 'platform')
-  @Permissions('read:memberships')
-  async getById(
-    @Param('id') id: string,
-  ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.getMembershipById.execute(id);
+    const membership = await this.toggleAutoRenew.execute(
+      actor,
+      id,
+      dto.autoRenew,
+    );
     return {
       membership: this.mapMembershipToResponse(membership),
     };
@@ -303,10 +306,8 @@ export class MembershipController {
    */
   @Public()
   @Get('tiers')
-  async listAllTiers(
-    @Query() query: ListTiersQueryDto,
-  ): Promise<{ tiers: MembershipTierResponseDto[] }> {
-    const tiers = await this.listTiers.execute(query);
+  async listAllTiers(): Promise<{ tiers: MembershipTierResponseDto[] }> {
+    const tiers = await this.listTiers.execute();
     return {
       tiers: tiers.map((tier) => this.mapTierToResponse(tier)),
     };
@@ -319,11 +320,28 @@ export class MembershipController {
   @Public()
   @Get('tiers/:id')
   async getTier(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
   ): Promise<{ tier: MembershipTierResponseDto }> {
-    const tier = await this.getTierById.execute(parseInt(id));
+    const tier = await this.getTierById.execute(id);
     return {
       tier: this.mapTierToResponse(tier),
+    };
+  }
+
+  /**
+   * Get membership by ID
+   * Accessible by: system admin, platform
+   */
+  @Get(':id')
+  @Roles('system admin', 'platform')
+  @Permissions('read:memberships')
+  async getById(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+  ): Promise<{ membership: MembershipResponseDto }> {
+    const membership = await this.getMembershipById.execute(actor, id);
+    return {
+      membership: this.mapMembershipToResponse(membership),
     };
   }
 
@@ -332,14 +350,14 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Post('tiers')
-  @Public()
-  // @Roles('system admin')
-  // @Permissions('create:tiers')
+  @Roles('system admin')
+  @Permissions('create:tiers')
   @HttpCode(HttpStatus.CREATED)
   async createNewTier(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateMembershipTierDto,
   ): Promise<{ tier: MembershipTierResponseDto }> {
-    const tier = await this.createTier.execute(dto);
+    const tier = await this.createTier.execute(actor, dto);
     return {
       tier: this.mapTierToResponse(tier),
     };
@@ -354,10 +372,11 @@ export class MembershipController {
   @Permissions('update:tiers')
   @HttpCode(HttpStatus.OK)
   async updateExistingTier(
-    @Param('id') id: string,
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateMembershipTierDto,
   ): Promise<{ tier: MembershipTierResponseDto }> {
-    const tier = await this.updateTier.execute(parseInt(id), dto);
+    const tier = await this.updateTier.execute(actor, id, dto);
     return {
       tier: this.mapTierToResponse(tier),
     };
@@ -371,8 +390,11 @@ export class MembershipController {
   @Roles('system admin')
   @Permissions('delete:tiers')
   @HttpCode(HttpStatus.OK)
-  async deleteTierById(@Param('id') id: string): Promise<{ message: string }> {
-    await this.deleteTier.execute(parseInt(id));
+  async deleteTierById(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<{ message: string }> {
+    await this.deleteTier.execute(actor, id);
     return {
       message: 'Tier deleted successfully',
     };
@@ -390,10 +412,11 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async applyCouponCode(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ApplyCouponDto,
   ): Promise<ApplyCouponResponseDto> {
-    const result = await this.applyCoupon.execute(id, dto.couponCode);
+    const result = await this.applyCoupon.execute(actor, id, dto.couponCode);
     return {
       discountAmount: result.discountAmount,
       message: 'Coupon applied successfully',
@@ -409,13 +432,13 @@ export class MembershipController {
    * Accessible by: owner, system admin, platform
    */
   @Get(':id/quota/:resource')
-  // @Roles('user', 'partner', 'platform', 'system admin')
-  @Public()
+  @Roles('user', 'partner', 'platform', 'system admin')
   async checkResourceQuota(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Param('resource') resource: QuotaResource,
   ): Promise<{ quota: QuotaResponseDto }> {
-    const quota = await this.checkQuota.execute(id, resource);
+    const quota = await this.checkQuota.execute(actor, id, resource);
     return { quota };
   }
 
@@ -424,16 +447,16 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Put(':id/quota/:resource/consume')
-  @Public()
-  // @Roles('platform', 'system admin')
-  // @Permissions('update:quotas')
+  @Roles('platform', 'system admin')
+  @Permissions('update:quotas')
   @HttpCode(HttpStatus.OK)
   async consumeResourceQuota(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Param('resource') resource: QuotaResource,
     @Body() dto: ConsumeQuotaDto,
   ): Promise<{ message: string }> {
-    await this.consumeQuota.execute(id, resource, dto.amount);
+    await this.consumeQuota.execute(actor, id, resource, dto.amount);
     return {
       message: `Successfully consumed ${dto.amount} ${resource}`,
     };
@@ -448,14 +471,14 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/payments')
-  // @Roles('user', 'system admin')
-  @Public()
+  @Roles('user', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async createMembershipPayment(
-    // @Param('id') id: string,
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') membershipId: string,
     @Body() dto: CreatePaymentDto,
   ): Promise<{ payment: PaymentResponseDto }> {
-    const payment = await this.createPayment.execute({
+    const payment = await this.createPayment.execute(actor, membershipId, {
       invoiceId: dto.invoiceId,
       provider: dto.provider,
       amount: dto.amount,
@@ -468,18 +491,20 @@ export class MembershipController {
   }
 
   /**
-   * Complete payment (webhook/callback)
+   * Record payment completion (privileged staff only)
    * Accessible by: system admin, platform
    */
   @Post('payments/:paymentId/complete')
-  // @Roles('platform', 'system admin')
-  @Public()
+  @Roles('platform', 'system admin')
+  @Permissions('complete:membership-payments')
   @HttpCode(HttpStatus.OK)
   async completePaymentTransaction(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('paymentId') paymentId: string,
     @Body() dto: CompletePaymentDto,
   ): Promise<{ payment: PaymentResponseDto }> {
     const payment = await this.completePayment.execute(
+      actor,
       paymentId,
       dto.providerTxnId,
     );
@@ -501,19 +526,13 @@ export class MembershipController {
   @Permissions('create:tier-services')
   @HttpCode(HttpStatus.CREATED)
   async createNewTierService(
-    @Param('tierId') tierId: string,
-    @Body()
-    dto: {
-      serviceId: string;
-      quotaPerMonth?: number;
-      quotaPerYear?: number;
-      rolloverUnused?: boolean;
-      discountPercent?: number;
-    },
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('tierId', ParseIntPipe) tierId: number,
+    @Body() dto: AddTierServiceDto,
   ): Promise<{ tierService: any }> {
-    const tierService = await this.createTierService.execute({
-      tierId: parseInt(tierId),
+    const tierService = await this.createTierService.execute(actor, {
       ...dto,
+      tierId,
     });
     return { tierService };
   }
@@ -525,11 +544,10 @@ export class MembershipController {
   @Public()
   @Get('tiers/:tierId/services')
   async getTierServices(
-    @Param('tierId') tierId: string,
+    @Param('tierId', ParseIntPipe) tierId: number,
   ): Promise<{ tierServices: any[] }> {
-    const tierServices = await this.getTierServicesByTierId.execute(
-      parseInt(tierId),
-    );
+    await this.getTierById.execute(tierId);
+    const tierServices = await this.getTierServicesByTierId.execute(tierId);
     return { tierServices };
   }
 
@@ -541,17 +559,11 @@ export class MembershipController {
   @Roles('system admin')
   @Permissions('update:tier-services')
   async updateTierServiceById(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Body()
-    dto: {
-      quotaPerMonth?: number;
-      quotaPerYear?: number;
-      rolloverUnused?: boolean;
-      discountPercent?: number;
-      isActive?: boolean;
-    },
+    @Body() dto: EditTierServiceDto,
   ): Promise<{ tierService: any }> {
-    const tierService = await this.updateTierService.execute(id, dto);
+    const tierService = await this.updateTierService.execute(actor, id, dto);
     return { tierService };
   }
 
@@ -564,9 +576,10 @@ export class MembershipController {
   @Permissions('delete:tier-services')
   @HttpCode(HttpStatus.OK)
   async deleteTierServiceById(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ message: string }> {
-    await this.deleteTierService.execute(id);
+    await this.deleteTierService.execute(actor, id);
     return { message: 'Tier service deleted successfully' };
   }
 
@@ -577,13 +590,11 @@ export class MembershipController {
   @Public()
   @Get('tiers/:tierId/services/:serviceId/quota')
   async checkTierServiceQuota(
-    @Param('tierId') tierId: string,
+    @Param('tierId', ParseIntPipe) tierId: number,
     @Param('serviceId') serviceId: string,
   ): Promise<{ quota: any }> {
-    const quota = await this.checkServiceQuota.execute(
-      parseInt(tierId),
-      serviceId,
-    );
+    await this.getTierById.execute(tierId);
+    const quota = await this.checkServiceQuota.execute(tierId, serviceId);
     return { quota };
   }
 
@@ -600,20 +611,13 @@ export class MembershipController {
   @Permissions('create:service-usage')
   @HttpCode(HttpStatus.CREATED)
   async recordUsage(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body()
-    dto: {
-      serviceId: string;
-      consultationId?: string;
-      legalOpinionId?: string;
-      serviceRequestId?: string;
-      litigationCaseId?: string;
-      callRequestId?: string;
-    },
+    @Body() dto: RecordMembershipUsageDto,
   ): Promise<{ usage: any }> {
-    const usage = await this.recordServiceUsage.execute({
-      membershipId,
+    const usage = await this.recordServiceUsage.execute(actor, {
       ...dto,
+      membershipId,
     });
     return { usage };
   }
@@ -625,16 +629,21 @@ export class MembershipController {
   @Get(':id/service-usage')
   @Roles('user', 'system admin')
   async getUsageHistory(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
     @Query('serviceId') serviceId?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<{ usage: any[] }> {
-    const usage = await this.getServiceUsageHistory.execute(membershipId, {
-      serviceId,
-      limit: limit ? parseInt(limit) : undefined,
-      offset: offset ? parseInt(offset) : undefined,
-    });
+    const usage = await this.getServiceUsageHistory.execute(
+      actor,
+      membershipId,
+      {
+        serviceId,
+        limit: limit ? parseInt(limit) : undefined,
+        offset: offset ? parseInt(offset) : undefined,
+      },
+    );
     return { usage };
   }
 
@@ -645,9 +654,13 @@ export class MembershipController {
   @Get(':id/service-usage/summary')
   @Roles('user', 'system admin')
   async getUsageSummary(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
   ): Promise<{ summary: any[] }> {
-    const summary = await this.getServiceUsageSummary.execute(membershipId);
+    const summary = await this.getServiceUsageSummary.execute(
+      actor,
+      membershipId,
+    );
     return { summary };
   }
 
@@ -658,10 +671,12 @@ export class MembershipController {
   @Get(':id/service-usage/:serviceId/remaining')
   @Roles('user', 'platform', 'system admin')
   async checkRemainingQuota(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
     @Param('serviceId') serviceId: string,
   ): Promise<{ quota: any }> {
     const quota = await this.checkRemainingServiceQuota.execute(
+      actor,
       membershipId,
       serviceId,
     );
@@ -674,10 +689,12 @@ export class MembershipController {
    */
   @Get(':id/service-usage/unbilled')
   @Roles('platform', 'system admin')
+  @Permissions('read:memberships')
   async getUnbilledServiceUsage(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
   ): Promise<{ usage: any[] }> {
-    const usage = await this.getUnbilledUsage.execute(membershipId);
+    const usage = await this.getUnbilledUsage.execute(actor, membershipId);
     return { usage };
   }
 
@@ -689,10 +706,12 @@ export class MembershipController {
   @Roles('platform', 'system admin')
   @Permissions('update:service-usage')
   async markAsBilled(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('usageId') usageId: string,
-    @Body() dto: { amount: number; currency?: string },
+    @Body() dto: BillMembershipUsageDto,
   ): Promise<{ usage: any }> {
     const usage = await this.markUsageAsBilled.execute(
+      actor,
       usageId,
       dto.amount,
       dto.currency || 'SAR',
@@ -712,15 +731,14 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async changeTier(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { newTierId: number; reason?: string },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: TierChangeRequestDto,
   ): Promise<{ result: any }> {
-    const result = await this.changeMembershipTier.execute({
+    const result = await this.changeMembershipTier.execute(actor, {
       membershipId,
       newTierId: dto.newTierId,
       reason: dto.reason,
-      changedBy: userId,
     });
     return { result };
   }
@@ -733,14 +751,14 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async upgrade(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { newTierId: number },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: TierSelectionDto,
   ): Promise<{ result: any }> {
     const result = await this.upgradeMembership.execute(
+      actor,
       membershipId,
       dto.newTierId,
-      userId,
     );
     return { result };
   }
@@ -753,14 +771,14 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async downgrade(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { newTierId: number },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: TierSelectionDto,
   ): Promise<{ result: any }> {
     const result = await this.downgradeMembership.execute(
+      actor,
       membershipId,
       dto.newTierId,
-      userId,
     );
     return { result };
   }
@@ -772,11 +790,13 @@ export class MembershipController {
   @Get(':id/change-history')
   @Roles('user', 'system admin')
   async getChangeHistory(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<{ history: any[] }> {
     const history = await this.getMembershipChangeHistory.execute(
+      actor,
       membershipId,
       {
         limit: limit ? parseInt(limit) : undefined,
@@ -798,15 +818,14 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async pause(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { reason?: string; pauseUntil?: Date },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: PauseMembershipRequestDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.pauseMembership.execute({
+    const membership = await this.pauseMembership.execute(actor, {
       membershipId,
       reason: dto.reason,
-      pausedBy: userId,
-      pauseUntil: dto.pauseUntil ? new Date(dto.pauseUntil) : undefined,
+      pauseUntil: dto.pauseUntil,
     });
     return { membership: this.mapMembershipToResponse(membership) };
   }
@@ -819,13 +838,12 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async resume(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { extendEndDate?: boolean },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: ResumeMembershipRequestDto,
   ): Promise<{ membership: MembershipResponseDto }> {
-    const membership = await this.resumeMembership.execute({
+    const membership = await this.resumeMembership.execute(actor, {
       membershipId,
-      resumedBy: userId,
       extendEndDate: dto.extendEndDate,
     });
     return { membership: this.mapMembershipToResponse(membership) };
@@ -839,14 +857,14 @@ export class MembershipController {
   @Roles('user', 'system admin')
   @HttpCode(HttpStatus.OK)
   async reactivate(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Body() dto: { durationInMonths: number },
-    @CurrentUser('userId') userId: string,
+    @Body() dto: ReactivateMembershipRequestDto,
   ): Promise<{ membership: MembershipResponseDto }> {
     const membership = await this.reactivateMembership.execute(
+      actor,
       membershipId,
       dto.durationInMonths,
-      userId,
     );
     return { membership: this.mapMembershipToResponse(membership) };
   }
@@ -858,9 +876,13 @@ export class MembershipController {
   @Get(':id/status')
   @Roles('user', 'system admin')
   async getMembershipStatus(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
   ): Promise<{ status: any }> {
-    const status = await this.checkMembershipStatus.execute(membershipId);
+    const status = await this.checkMembershipStatus.execute(
+      actor,
+      membershipId,
+    );
     return { status };
   }
 
@@ -876,12 +898,13 @@ export class MembershipController {
   @Roles('system admin', 'platform')
   @Permissions('read:memberships')
   async listAllMemberships(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('isActive') isActive?: string,
     @Query('tierId') tierId?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ): Promise<{ memberships: MembershipResponseDto[]; total: number }> {
-    const result = await this.listMemberships.execute({
+    const result = await this.listMemberships.execute(actor, {
       isActive: isActive !== undefined ? isActive === 'true' : undefined,
       tierId: tierId ? parseInt(tierId) : undefined,
       limit: limit ? parseInt(limit) : undefined,
@@ -902,8 +925,10 @@ export class MembershipController {
   @Get('admin/statistics')
   @Roles('system admin', 'platform')
   @Permissions('read:statistics')
-  async getStatistics(): Promise<{ statistics: any }> {
-    const statistics = await this.getMembershipStatistics.execute();
+  async getStatistics(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ statistics: any }> {
+    const statistics = await this.getMembershipStatistics.execute(actor);
     return { statistics };
   }
 
@@ -914,8 +939,10 @@ export class MembershipController {
   @Get('admin/tier-distribution')
   @Roles('system admin', 'platform')
   @Permissions('read:statistics')
-  async tierDistribution(): Promise<{ distribution: any[] }> {
-    const distribution = await this.getTierDistribution.execute();
+  async tierDistribution(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ distribution: any[] }> {
+    const distribution = await this.getTierDistribution.execute(actor);
     return { distribution };
   }
 
@@ -927,10 +954,12 @@ export class MembershipController {
   @Roles('system admin', 'platform')
   @Permissions('read:statistics')
   async tierChangeStats(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
   ): Promise<{ stats: any }> {
     const stats = await this.getTierChangeStatistics.execute(
+      actor,
       new Date(startDate),
       new Date(endDate),
     );
@@ -945,10 +974,11 @@ export class MembershipController {
   @Roles('system admin', 'platform')
   @Permissions('read:memberships')
   async getExpiring(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('days') days: string,
     @Query('includeAutoRenew') includeAutoRenew?: string,
   ): Promise<{ memberships: MembershipResponseDto[] }> {
-    const memberships = await this.getExpiringMemberships.execute({
+    const memberships = await this.getExpiringMemberships.execute(actor, {
       days: parseInt(days) || 30,
       includeAutoRenew: includeAutoRenew !== 'false',
     });

@@ -1,3 +1,8 @@
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { IS_PUBLIC_KEY } from './decorators/public.decorator';
+import { MembershipController } from '../interface/http/membership.controller';
+import { MEMBERSHIP_UNIT_OF_WORK } from '../core/domain/membership/ports/membership.uow';
 import { IdentityChallengeUseCase } from '../core/application/auth/use-cases/identity-challenge.use-case';
 import {
   IDENTITY_RESOLVER,
@@ -42,6 +47,14 @@ const userId = 'b3b4d5c1-6bde-409a-a458-ee7ab527892c';
 const otherId = '6a1fbc99-2dc6-4388-98b9-10742aa0ee3d';
 const roleClaim = 'https://exoln.com/roles';
 const links = jest.fn<Promise<IdentityRecord[]>, [unknown]>();
+const tiers = jest.fn().mockResolvedValue([]);
+const lockMembership = jest
+  .fn<Promise<null>, [string, string | null, boolean]>()
+  .mockResolvedValue(null);
+const transaction = jest.fn(
+  (work: (tx: { lockMembership: typeof lockMembership }) => Promise<unknown>) =>
+    work({ lockMembership }),
+);
 const membership = jest
   .fn<Promise<null>, [{ where: { userId: string } }]>()
   .mockResolvedValue(null);
@@ -112,7 +125,10 @@ describe('AUTH-01 authenticated requests', () => {
       .useValue({
         userIdentity: { findMany: links },
         membership: { findFirst: membership },
+        membershipTier: { findMany: tiers },
       })
+      .overrideProvider(MEMBERSHIP_UNIT_OF_WORK)
+      .useValue({ transaction })
       .overrideProvider('IWhatsAppService')
       .useValue({})
       .overrideProvider(ROLE_PROVIDER)
@@ -692,6 +708,206 @@ describe('AUTH-01 authenticated requests', () => {
     await http().get('/users/me').set('Authorization', token()).expect(200);
     expect(profile).toHaveBeenCalledWith(userId);
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  describe('AUTH-04 membership access', () => {
+    const root = '/memberships/';
+    const id = 'fixture-membership';
+    const route = root + id;
+
+    it('exposes only four catalog GET handlers and resolves the literal tiers route', async () => {
+      const publicRoutes = Object.getOwnPropertyNames(
+        MembershipController.prototype,
+      )
+        .map(
+          (name) =>
+            Object.getOwnPropertyDescriptor(
+              MembershipController.prototype,
+              name,
+            )?.value as object,
+        )
+        .filter((method) => Reflect.getMetadata(IS_PUBLIC_KEY, method))
+        .map((method) => [
+          Reflect.getMetadata(METHOD_METADATA, method),
+          Reflect.getMetadata(PATH_METADATA, method),
+        ]);
+      expect(publicRoutes).toEqual(
+        [
+          'tiers',
+          'tiers/:id',
+          'tiers/:tierId/services',
+          'tiers/:tierId/services/:serviceId/quota',
+        ].map((path) => [RequestMethod.GET, path]),
+      );
+      await http()
+        .get(root + 'tiers?isActive=false')
+        .expect(200, { tiers: [] });
+      expect(tiers).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isActive: true } }),
+      );
+    });
+
+    it('requires authentication on all previously public non-catalog routes', async () => {
+      for (const req of [
+        () => http().post('/memberships'),
+        () => http().get(root + 'user/' + userId),
+        () => http().post(root + 'tiers'),
+        () => http().get(route + '/quota/consultations'),
+        () => http().put(route + '/quota/consultations/consume'),
+        () => http().post(route + '/payments'),
+        () => http().post(root + 'payments/p/complete'),
+      ])
+        await req().expect(401);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a foreign create target and never trusts a role or permission in isolation', async () => {
+      await http()
+        .post('/memberships')
+        .set('Authorization', token())
+        .send({ tierId: 1, userId: otherId })
+        .expect(403);
+      for (const claims of [
+        { [roleClaim]: ['system admin'] },
+        {
+          permissions: [
+            'read:memberships',
+            'create:tiers',
+            'update:quotas',
+            'complete:membership-payments',
+          ],
+        },
+      ]) {
+        const auth = token(claims);
+        for (const req of [
+          () => http().get(root + 'user/' + otherId),
+          () => http().get(root + 'admin/list'),
+          () => http().post(root + 'tiers'),
+          () => http().put(route + '/quota/services/consume'),
+          () => http().post(root + 'payments/p/complete'),
+        ])
+          await req().set('Authorization', auth).expect(403);
+      }
+      await http()
+        .delete(route)
+        .set('Authorization', token({ [roleClaim]: ['system admin'] }))
+        .expect(403);
+      await http()
+        .get(root + 'user/' + otherId)
+        .set(
+          'Authorization',
+          token({
+            [roleClaim]: ['platform'],
+            permissions: ['read:memberships'],
+          }),
+        )
+        .expect(200);
+      expect(membership.mock.calls.at(-1)?.[0].where.userId).toBe(otherId);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('checks the authenticated owner before all private membership operations', async () => {
+      const auth = token({
+        permissions: ['update:memberships', 'read:memberships'],
+      });
+      const requests = [
+        () => http().delete(route),
+        () =>
+          http()
+            .post(route + '/renew')
+            .send({ durationInMonths: 1 }),
+        () =>
+          http()
+            .patch(route + '/auto-renew')
+            .send({ autoRenew: true }),
+        () =>
+          http()
+            .post(route + '/coupons/apply')
+            .send({ couponCode: 'test' }),
+        () => http().get(route + '/quota/consultations'),
+        () =>
+          http()
+            .post(route + '/payments')
+            .send({
+              invoiceId: 'inv',
+              provider: 'stripe',
+              amount: 20,
+              currency: 'SAR',
+            }),
+        () => http().get(route + '/service-usage'),
+        () => http().get(route + '/service-usage/summary'),
+        () => http().get(route + '/service-usage/s/remaining'),
+        () =>
+          http()
+            .post(route + '/change-tier')
+            .send({ newTierId: 2 }),
+        () =>
+          http()
+            .post(route + '/upgrade')
+            .send({ newTierId: 2 }),
+        () =>
+          http()
+            .post(route + '/downgrade')
+            .send({ newTierId: 1 }),
+        () => http().get(route + '/change-history'),
+        () =>
+          http()
+            .post(route + '/pause')
+            .send({}),
+        () =>
+          http()
+            .post(route + '/resume')
+            .send({}),
+        () =>
+          http()
+            .post(route + '/reactivate')
+            .send({ durationInMonths: 1 }),
+        () => http().get(route + '/status'),
+      ];
+      for (const req of requests)
+        await req().set('Authorization', auth).expect(404);
+      expect(lockMembership).toHaveBeenCalledTimes(requests.length);
+      for (const [target, owner] of lockMembership.mock.calls) {
+        expect(target).toBe(id);
+        expect(owner).toBe(userId);
+      }
+    });
+
+    it('does not let a usage body redirect the route to a different account', async () => {
+      await http()
+        .post(route + '/service-usage')
+        .set(
+          'Authorization',
+          token({
+            [roleClaim]: ['platform'],
+            permissions: ['create:service-usage'],
+          }),
+        )
+        .send({ membershipId: 'other', serviceId: 's' })
+        .expect(400);
+      await http()
+        .post(route + '/pause')
+        .set('Authorization', token())
+        .send({ pausedBy: otherId })
+        .expect(400);
+      await http()
+        .post(route + '/change-tier')
+        .set('Authorization', token())
+        .send({ membershipId: otherId, newTierId: 2 })
+        .expect(400);
+      await http()
+        .post(root + 'tiers/1/services')
+        .set(
+          'Authorization',
+          token({
+            [roleClaim]: ['system admin'],
+            permissions: ['create:tier-services'],
+          }),
+        )
+        .send({ tierId: 2, serviceId: 's' })
+        .expect(400);
+      expect(transaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('AUTH-03 profile writes', () => {

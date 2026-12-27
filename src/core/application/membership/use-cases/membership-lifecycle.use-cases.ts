@@ -1,14 +1,14 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import {
+  MembershipAccessPolicy,
+  requireMembershipStaff,
+} from '../policies/membership-access.policy';
 // ============================================
 // MEMBERSHIP LIFECYCLE USE CASES
 // core/application/membership/use-cases/membership-lifecycle.use-cases.ts
 // ============================================
 
-import {
-  Injectable,
-  Inject,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable, Inject, BadRequestException } from '@nestjs/common';
 import { Membership } from '../../../domain/membership/entities/membership.entity';
 import {
   MembershipChangeLog,
@@ -26,13 +26,11 @@ import {
 export interface PauseMembershipDto {
   membershipId: string;
   reason?: string;
-  pausedBy?: string;
   pauseUntil?: Date; // Optional: auto-resume date
 }
 
 export interface ResumeMembershipDto {
   membershipId: string;
-  resumedBy?: string;
   extendEndDate?: boolean; // Extend end date by paused duration
 }
 
@@ -47,42 +45,40 @@ export interface ExpiringMembershipsQueryDto {
 
 @Injectable()
 export class PauseMembershipUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(dto: PauseMembershipDto): Promise<Membership> {
-    const membership = await this.membershipRepo.findById(dto.membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
+  async execute(
+    actor: AuthorizationActor,
+    dto: PauseMembershipDto,
+  ): Promise<Membership> {
+    return this.access.run(
+      actor,
+      dto.membershipId,
+      'pause',
+      async (tx, membership) => {
+        if (!membership.isActive) {
+          throw new BadRequestException('Membership is already inactive');
+        }
 
-    if (!membership.isActive) {
-      throw new BadRequestException('Membership is already inactive');
-    }
+        // Create change log
+        const changeLog = MembershipChangeLog.create({
+          membershipId: dto.membershipId,
+          oldTierId: membership.tierId,
+          newTierId: membership.tierId, // Same tier, just paused
+          reason: MembershipChangeReason.PAUSE,
+          changedBy: actor.userId,
+          metadata: {
+            pauseUntil: dto.pauseUntil,
+            pauseReason: dto.reason,
+            pausedAt: new Date(),
+          },
+        });
+        await tx.changes.create(changeLog);
 
-    // Create change log
-    const changeLog = MembershipChangeLog.create({
-      membershipId: dto.membershipId,
-      oldTierId: membership.tierId,
-      newTierId: membership.tierId, // Same tier, just paused
-      reason: MembershipChangeReason.PAUSE,
-      changedBy: dto.pausedBy,
-      metadata: {
-        pauseUntil: dto.pauseUntil,
-        pauseReason: dto.reason,
-        pausedAt: new Date(),
+        // Deactivate membership (pause)
+        return tx.memberships.cancel(dto.membershipId);
       },
-    });
-    await this.changeLogRepo.create(changeLog);
-
-    // Deactivate membership (pause)
-    await this.membershipRepo.cancel(dto.membershipId);
-
-    return (await this.membershipRepo.findById(dto.membershipId))!;
+    );
   }
 }
 
@@ -92,64 +88,63 @@ export class PauseMembershipUseCase {
 
 @Injectable()
 export class ResumeMembershipUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(dto: ResumeMembershipDto): Promise<Membership> {
-    const membership = await this.membershipRepo.findById(dto.membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
-
-    if (membership.isActive) {
-      throw new BadRequestException('Membership is already active');
-    }
-
-    // Get last pause log to calculate extension
-    const lastChange = await this.changeLogRepo.getLatestChange(
+  async execute(
+    actor: AuthorizationActor,
+    dto: ResumeMembershipDto,
+  ): Promise<Membership> {
+    return this.access.run(
+      actor,
       dto.membershipId,
-    );
-    let extensionDays = 0;
+      'resume',
+      async (tx, membership) => {
+        if (membership.isActive) {
+          throw new BadRequestException('Membership is already active');
+        }
 
-    if (
-      dto.extendEndDate &&
-      lastChange?.reason === MembershipChangeReason.PAUSE
-    ) {
-      const pausedAt = lastChange.changedAt;
-      extensionDays = Math.ceil(
-        (Date.now() - pausedAt.getTime()) / (1000 * 60 * 60 * 24),
-      );
-    }
+        // Get last pause log to calculate extension
+        const lastChange = await tx.changes.getLatestChange(dto.membershipId);
+        let extensionDays = 0;
 
-    // Create change log
-    const changeLog = MembershipChangeLog.create({
-      membershipId: dto.membershipId,
-      oldTierId: membership.tierId,
-      newTierId: membership.tierId,
-      reason: MembershipChangeReason.RESUME,
-      changedBy: dto.resumedBy,
-      metadata: {
-        resumedAt: new Date(),
-        extensionDays,
+        if (
+          dto.extendEndDate &&
+          lastChange?.reason === MembershipChangeReason.PAUSE
+        ) {
+          const pausedAt = lastChange.changedAt;
+          extensionDays = Math.ceil(
+            (Date.now() - pausedAt.getTime()) / (1000 * 60 * 60 * 24),
+          );
+        }
+
+        // Create change log
+        const changeLog = MembershipChangeLog.create({
+          membershipId: dto.membershipId,
+          oldTierId: membership.tierId,
+          newTierId: membership.tierId,
+          reason: MembershipChangeReason.RESUME,
+          changedBy: actor.userId,
+          metadata: {
+            resumedAt: new Date(),
+            extensionDays,
+          },
+        });
+        await tx.changes.create(changeLog);
+
+        // Reactivate and optionally extend
+        const renewDuration =
+          extensionDays > 0 ? Math.ceil(extensionDays / 30) : 0;
+        if (renewDuration > 0) {
+          return await tx.memberships.renew(dto.membershipId, renewDuration);
+        } else {
+          // Just reactivate without extending
+          return await tx.memberships.toggleAutoRenew(
+            dto.membershipId,
+            membership.autoRenew,
+          );
+        }
       },
-    });
-    await this.changeLogRepo.create(changeLog);
-
-    // Reactivate and optionally extend
-    const renewDuration = extensionDays > 0 ? Math.ceil(extensionDays / 30) : 0;
-    if (renewDuration > 0) {
-      return await this.membershipRepo.renew(dto.membershipId, renewDuration);
-    } else {
-      // Just reactivate without extending
-      return await this.membershipRepo.toggleAutoRenew(
-        dto.membershipId,
-        membership.autoRenew,
-      );
-    }
+    );
   }
 }
 
@@ -206,7 +201,11 @@ export class GetExpiringMembershipsUseCase {
     private readonly membershipRepo: IMembershipRepository,
   ) {}
 
-  async execute(query: ExpiringMembershipsQueryDto): Promise<Membership[]> {
+  async execute(
+    actor: AuthorizationActor,
+    query: ExpiringMembershipsQueryDto,
+  ): Promise<Membership[]> {
+    requireMembershipStaff(actor, 'read:memberships');
     const memberships = await this.membershipRepo.findExpiringSoon(query.days);
 
     if (query.includeAutoRenew === false) {
@@ -223,45 +222,42 @@ export class GetExpiringMembershipsUseCase {
 
 @Injectable()
 export class ReactivateMembershipUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
   async execute(
+    actor: AuthorizationActor,
     membershipId: string,
     durationInMonths: number,
-    reactivatedBy?: string,
   ): Promise<Membership> {
-    const membership = await this.membershipRepo.findById(membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
-
-    if (membership.isActive) {
-      throw new BadRequestException(
-        'Membership is already active. Use renew instead.',
-      );
-    }
-
-    // Create change log
-    const changeLog = MembershipChangeLog.create({
+    return this.access.run(
+      actor,
       membershipId,
-      oldTierId: null,
-      newTierId: membership.tierId,
-      reason: MembershipChangeReason.REACTIVATION,
-      changedBy: reactivatedBy,
-      metadata: {
-        durationInMonths,
-        reactivatedAt: new Date(),
-      },
-    });
-    await this.changeLogRepo.create(changeLog);
+      'reactivate',
+      async (tx, membership) => {
+        if (membership.isActive) {
+          throw new BadRequestException(
+            'Membership is already active. Use renew instead.',
+          );
+        }
 
-    // Renew the membership
-    return await this.membershipRepo.renew(membershipId, durationInMonths);
+        // Create change log
+        const changeLog = MembershipChangeLog.create({
+          membershipId,
+          oldTierId: null,
+          newTierId: membership.tierId,
+          reason: MembershipChangeReason.REACTIVATION,
+          changedBy: actor.userId,
+          metadata: {
+            durationInMonths,
+            reactivatedAt: new Date(),
+          },
+        });
+        await tx.changes.create(changeLog);
+
+        // Renew the membership
+        return await tx.memberships.renew(membershipId, durationInMonths);
+      },
+    );
   }
 }
 
@@ -271,44 +267,46 @@ export class ReactivateMembershipUseCase {
 
 @Injectable()
 export class CheckMembershipStatusUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-  ) {}
+  constructor(private readonly access: MembershipAccessPolicy) {}
 
-  async execute(membershipId: string): Promise<{
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<{
     isActive: boolean;
     isExpired: boolean;
     isExpiringSoon: boolean;
     daysUntilExpiry: number | null;
     autoRenew: boolean;
   }> {
-    const membership = await this.membershipRepo.findById(membershipId);
-    if (!membership) {
-      throw new NotFoundException('Membership not found');
-    }
+    return this.access.run(
+      actor,
+      membershipId,
+      'read',
+      async (_tx, membership) => {
+        const now = new Date();
+        const endDate = membership.endDate;
 
-    const now = new Date();
-    const endDate = membership.endDate;
+        let isExpired = false;
+        let isExpiringSoon = false;
+        let daysUntilExpiry: number | null = null;
 
-    let isExpired = false;
-    let isExpiringSoon = false;
-    let daysUntilExpiry: number | null = null;
+        if (endDate) {
+          isExpired = endDate < now;
+          daysUntilExpiry = Math.ceil(
+            (endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
+          );
+          isExpiringSoon = daysUntilExpiry > 0 && daysUntilExpiry <= 30;
+        }
 
-    if (endDate) {
-      isExpired = endDate < now;
-      daysUntilExpiry = Math.ceil(
-        (endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-      );
-      isExpiringSoon = daysUntilExpiry > 0 && daysUntilExpiry <= 30;
-    }
-
-    return {
-      isActive: membership.isActive && !isExpired,
-      isExpired,
-      isExpiringSoon,
-      daysUntilExpiry,
-      autoRenew: membership.autoRenew,
-    };
+        return {
+          isActive: membership.isActive && !isExpired,
+          isExpired,
+          isExpiringSoon,
+          daysUntilExpiry,
+          autoRenew: membership.autoRenew,
+        };
+      },
+    );
   }
 }

@@ -3,7 +3,7 @@
 // infrastructure/persistence/repositories/membership/
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Membership } from '../../../core/domain/membership/entities/membership.entity';
 import {
@@ -419,7 +419,7 @@ export class PrismaMembershipTierRepository
   // Load quota from TierService table
   private async loadQuotaForTier(tierId: number): Promise<TierQuota> {
     const tierServices = await this.prisma.tierService.findMany({
-      where: { tierId, isActive: true },
+      where: { tierId, isActive: true, service: { isActive: true } },
       include: { service: { select: { code: true } } },
     });
 
@@ -688,7 +688,9 @@ export class PrismaMembershipTierRepository
 export class PrismaMembershipPaymentRepository
   implements IMembershipPaymentRepository
 {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   private mapToDomain(data: any): MembershipPayment {
     return MembershipPayment.rehydrate({
@@ -1367,7 +1369,9 @@ export class PrismaMembershipQuotaUsageRepository
 
 @Injectable()
 export class PrismaTierServiceRepository implements ITierServiceRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   private mapToDomain(data: any): TierService {
     return TierService.rehydrate({
@@ -1426,6 +1430,10 @@ export class PrismaTierServiceRepository implements ITierServiceRepository {
     options?: { isActive?: boolean },
   ): Promise<TierService[]> {
     const where: Prisma.TierServiceWhereInput = { tierId };
+    if (options?.isActive === true) {
+      where.tier = { isActive: true };
+      where.service = { isActive: true };
+    }
     if (options?.isActive !== undefined) {
       where.isActive = options.isActive;
     }
@@ -1519,8 +1527,16 @@ export class PrismaTierServiceRepository implements ITierServiceRepository {
     quotaPerYear: number | null;
     rolloverUnused: boolean;
   } | null> {
-    const tierService = await this.findByTierAndService(tierId, serviceId);
-    if (!tierService || !tierService.isActive) {
+    const tierService = await this.prisma.tierService.findFirst({
+      where: {
+        tierId,
+        serviceId,
+        isActive: true,
+        tier: { isActive: true },
+        service: { isActive: true },
+      },
+    });
+    if (!tierService) {
       return null;
     }
 
@@ -1538,7 +1554,9 @@ export class PrismaTierServiceRepository implements ITierServiceRepository {
 
 @Injectable()
 export class PrismaServiceUsageRepository implements IServiceUsageRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   private mapToDomain(data: any): ServiceUsage {
     return ServiceUsage.rehydrate({
@@ -1793,7 +1811,9 @@ export class PrismaServiceUsageRepository implements IServiceUsageRepository {
 export class PrismaMembershipChangeLogRepository
   implements IMembershipChangeLogRepository
 {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   private mapToDomain(data: any): MembershipChangeLog {
     return MembershipChangeLog.rehydrate({

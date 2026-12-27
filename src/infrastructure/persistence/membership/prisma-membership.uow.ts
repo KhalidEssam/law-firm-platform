@@ -3,7 +3,13 @@
 // src/infrastructure/persistence/membership/prisma-membership.uow.ts
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import {
+  PrismaMembershipChangeLogRepository,
+  PrismaTierServiceRepository,
+  PrismaMembershipPaymentRepository,
+  PrismaServiceUsageRepository,
+} from './prisma.repository';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   BillingCycle as PrismaBillingCycle,
@@ -13,6 +19,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   IMembershipUnitOfWork,
+  MembershipTransaction,
   MEMBERSHIP_UNIT_OF_WORK,
 } from '../../../core/domain/membership/ports/membership.uow';
 import {
@@ -90,6 +97,22 @@ class CurrencyMapper {
   }
 }
 
+// PostgreSQL lock conflicts on raw SQL arrive through the Prisma driver adapter.
+function isWriteConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code === 'P2034') return true;
+  if (error.code !== 'P2010') return false;
+  const adapter = error.meta?.driverAdapterError;
+  const cause = adapter instanceof Error ? adapter.cause : undefined;
+  return (
+    error.meta?.code === '40001' ||
+    (typeof cause === 'object' &&
+      cause !== null &&
+      'originalCode' in cause &&
+      cause.originalCode === '40001')
+  );
+}
+
 /**
  * Prisma implementation of the Membership Unit of Work.
  *
@@ -142,17 +165,25 @@ export class PrismaMembershipUnitOfWork implements IMembershipUnitOfWork {
    * Uses Serializable isolation for quota/coupon operations.
    */
   async transaction<R>(
-    work: (uow: IMembershipUnitOfWork) => Promise<R>,
+    work: (uow: MembershipTransaction) => Promise<R>,
     options?: TransactionOptions,
   ): Promise<R> {
     const prismaOptions = toPrismaTransactionOptions(
       options ?? FINANCIAL_TRANSACTION_OPTIONS,
     );
 
-    return await this.prisma.$transaction(async (tx) => {
-      const transactionalUow = this.createTransactionalUow(tx);
-      return await work(transactionalUow);
-    }, prismaOptions);
+    try {
+      return await this.prisma.$transaction(
+        (tx) => work(this.createTransactionalUow(tx)),
+        prismaOptions,
+      );
+    } catch (error) {
+      if (isWriteConflict(error))
+        throw new ConflictException(
+          'Membership changed. Reload before retrying.',
+        );
+      throw error;
+    }
   }
 
   /**
@@ -160,15 +191,80 @@ export class PrismaMembershipUnitOfWork implements IMembershipUnitOfWork {
    */
   private createTransactionalUow(
     tx: PrismaTransactionClient,
-  ): IMembershipUnitOfWork {
+  ): MembershipTransaction {
+    const memberships = new TransactionalMembershipRepository(tx);
     return {
-      memberships: new TransactionalMembershipRepository(tx),
+      memberships,
+      changes: new PrismaMembershipChangeLogRepository(tx),
+      usage: new PrismaServiceUsageRepository(tx),
+      tierServices: new PrismaTierServiceRepository(tx),
+      payments: new PrismaMembershipPaymentRepository(tx),
+      async lockMembership(id, ownerId, write) {
+        // Hold the scoped parent through the last child query or mutation.
+        const owner =
+          ownerId === null
+            ? Prisma.empty
+            : Prisma.sql`AND "userId" = ${ownerId}`;
+        const lock = write ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
+        const rows = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Membership" WHERE id = ${id} ${owner} ${lock}`;
+        return rows.length ? memberships.findById(id) : null;
+      },
+      async lockInvoice(membershipId, invoiceId) {
+        const rows = await tx.$queryRaw<
+          { amount: number; currency: string; status: string }[]
+        >`
+          SELECT amount,currency,status FROM "MembershipInvoice"
+          WHERE id = ${invoiceId} AND "membershipId" = ${membershipId} FOR UPDATE`;
+        return rows[0] ?? null;
+      },
+      async ownsUsageReferences(subscriberId, refs) {
+        const criteria = (id: string) => ({
+          where: { id, subscriberId, deletedAt: null },
+          select: { id: true },
+        });
+        if (
+          refs.consultationId !== undefined &&
+          !(await tx.consultationRequest.findUnique(
+            criteria(refs.consultationId),
+          ))
+        )
+          return false;
+        if (
+          refs.legalOpinionId !== undefined &&
+          !(await tx.legalOpinionRequest.findUnique(
+            criteria(refs.legalOpinionId),
+          ))
+        )
+          return false;
+        if (
+          refs.serviceRequestId !== undefined &&
+          !(await tx.serviceRequest.findUnique(criteria(refs.serviceRequestId)))
+        )
+          return false;
+        if (
+          refs.litigationCaseId !== undefined &&
+          !(await tx.litigationCase.findUnique(criteria(refs.litigationCaseId)))
+        )
+          return false;
+        if (
+          refs.callRequestId !== undefined &&
+          !(await tx.callRequest.findUnique(criteria(refs.callRequestId)))
+        )
+          return false;
+        return true;
+      },
+      async audit(userId, operation, entityId) {
+        await tx.auditLog.create({
+          data: { userId, action: 'membership.' + operation, entityId },
+        });
+      },
       tiers: new TransactionalMembershipTierRepository(tx),
       coupons: new TransactionalMembershipCouponRepository(tx),
       redemptions: new TransactionalMembershipCouponRedemptionRepository(tx),
       quotaUsage: new TransactionalMembershipQuotaUsageRepository(tx),
       transaction: async <R>(
-        work: (uow: IMembershipUnitOfWork) => Promise<R>,
+        work: (uow: MembershipTransaction) => Promise<R>,
       ): Promise<R> => {
         // Already in a transaction, just execute the work
         return await work(this.createTransactionalUow(tx));

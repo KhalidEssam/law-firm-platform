@@ -83,6 +83,15 @@ const permissions = [
     { name: 'case:delete', description: 'Delete litigation case', category: 'litigation' },
 
     // Membership Module
+    { name: 'update:memberships', description: 'Manage memberships for other users', category: 'membership' },
+    { name: 'create:membership-payments', description: 'Start payments for other memberships', category: 'membership' },
+    { name: 'complete:membership-payments', description: 'Record membership payment completion', category: 'membership' },
+    { name: 'create:service-usage', description: 'Record membership service usage', category: 'membership' },
+    { name: 'update:service-usage', description: 'Mark membership usage as billed', category: 'membership' },
+    { name: 'create:tier-services', description: 'Create tier services', category: 'membership' },
+    { name: 'update:tier-services', description: 'Update tier services', category: 'membership' },
+    { name: 'delete:tier-services', description: 'Delete tier services', category: 'membership' },
+    { name: 'read:statistics', description: 'Read membership statistics', category: 'membership' },
     { name: 'read:memberships', description: 'View memberships', category: 'membership' },
     { name: 'create:tiers', description: 'Create membership tiers', category: 'membership' },
     { name: 'update:tiers', description: 'Update membership tiers', category: 'membership' },

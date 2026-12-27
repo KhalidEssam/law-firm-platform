@@ -1,3 +1,4 @@
+import { MembershipAccessPolicy } from '../../core/application/membership/policies/membership-access.policy';
 // ============================================
 // MEMBERSHIP MODULE - COMPLETE
 // infrastructure/modules/MembershipModule.ts
@@ -108,6 +109,7 @@ import { MembershipIntegrationService } from '../../core/application/membership/
   ],
   controllers: [MembershipController],
   providers: [
+    MembershipAccessPolicy,
     // ============================================
     // REPOSITORIES
     // ============================================
