@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEmail, IsUrl, IsNotEmpty, MinLength, MaxLength, Matches, IsEnum } from 'class-validator';
+import { IsString, IsOptional, IsEmail, IsUrl, IsNotEmpty, MinLength, MaxLength, Matches, IsEnum, ValidateIf } from 'class-validator';
 
 export class CreateProviderProfileDtos {
     @IsString()
@@ -81,80 +81,45 @@ export class UpdateProviderProfileDto {
 import { Type } from 'class-transformer';
 
 // ============================================
-// CREATE USER DTO
-// ============================================
-
-export class CreateUserDto {
-    @IsEmail()
-    email: string;
-
-    @IsString()
-    @MinLength(3)
-    @MaxLength(30)
-    @Matches(/^[a-zA-Z0-9_-]+$/, {
-        message: 'Username can only contain letters, numbers, underscores, and hyphens',
-    })
-    username: string;
-
-    @IsOptional()
-    @IsString()
-    @MinLength(8)
-    password?: string;
-
-    @IsOptional()
-    @IsString()
-    @MaxLength(100)
-    fullName?: string;
-
-    @IsOptional()
-    @IsEnum(['male', 'female', 'other', 'prefer_not_to_say'])
-    gender?: string;
-
-    @IsOptional()
-    @IsString()
-    city?: string;
-}
-
-// ============================================
 // UPDATE USER PROFILE DTO
 // ============================================
 
 export class UpdateUserProfileDto {
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     @MaxLength(100)
     fullName?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsEnum(['male', 'female', 'other', 'prefer_not_to_say'])
     gender?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     city?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     @MaxLength(500)
     biography?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     profession?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     photo?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsEnum(['18-24', '25-34', '35-44', '45-54', '55-64', '65+'])
     ageGroup?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     nationality?: string;
 
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsEnum(['public', 'private', 'self_employed', 'unemployed', 'student', 'retired'])
     employmentSector?: string;
 }

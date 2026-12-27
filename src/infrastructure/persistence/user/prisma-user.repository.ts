@@ -9,7 +9,10 @@ import {
 
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { IUserRepository } from '../../../core/domain/user/ports/user.repository';
+import type {
+  IUserRepository,
+  UserProfileChanges,
+} from '../../../core/domain/user/ports/user.repository';
 import {
   User,
   ProfileStatus,
@@ -179,49 +182,6 @@ export class PrismaUserRepository implements IUserRepository {
     };
   }
 
-  /**
-   * Map Domain Entity to Prisma data for update
-   */
-  private mapToPrismaUpdate(user: User): Prisma.UserUpdateInput {
-    return {
-      email: user.email.getValue(),
-      username: user.username.getValue(),
-      nickname: user.nickname,
-      fullName: user.fullName,
-      gender: GenderMapper.toPrisma(user.gender),
-      city: user.city?.getValue(),
-      personalEmail: user.personalEmail,
-      emailVerified: user.emailVerified,
-      mobileVerified: user.mobileVerified,
-      biography: user.biography?.getValue(),
-      profession: user.profession?.getValue(),
-      photo: user.photo?.getUrl(),
-      ageGroup: user.ageGroup?.getValue(),
-      nationality: user.nationality?.getValue(),
-      employmentSector: user.employmentSector?.getValue(),
-      profileStatus: ProfileStatusMapper.toPrisma(user.profileStatus),
-      loyaltyTier: user.loyaltyTier,
-      subscriptionTier: user.subscriptionTier,
-      pointsBalance: user.pointsBalance,
-      walletBalance: user.walletBalance,
-      updatedAt: user.updatedAt,
-      deletedAt: user.deletedAt,
-    };
-  }
-
-  // ============================================
-  // CREATE
-  // ============================================
-
-  async create(user: User): Promise<User> {
-    const data = this.mapToPrismaCreate(user);
-    const created = await this.prisma.user.create({
-      data,
-      include: primaryProjection,
-    });
-    return this.mapToDomain(created);
-  }
-
   // ============================================
   // READ
   // ============================================
@@ -375,14 +335,36 @@ export class PrismaUserRepository implements IUserRepository {
   // UPDATE
   // ============================================
 
-  async update(user: User): Promise<User> {
-    const data = this.mapToPrismaUpdate(user);
-    const updated = await this.prisma.user.update({
-      include: primaryProjection,
-      where: { id: user.id },
-      data,
-    });
-    return this.mapToDomain(updated);
+  async updateProfile(
+    userId: string,
+    changes: UserProfileChanges,
+  ): Promise<User | null> {
+    // Prisma omits undefined fields. Never write a previously read account snapshot.
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id: userId, deletedAt: null },
+        include: primaryProjection,
+        data: {
+          fullName: changes.fullName,
+          gender: GenderMapper.toPrisma(changes.gender),
+          city: changes.city?.getValue(),
+          biography: changes.biography?.getValue(),
+          profession: changes.profession?.getValue(),
+          photo: changes.photo?.getUrl(),
+          ageGroup: changes.ageGroup?.getValue(),
+          nationality: changes.nationality?.getValue(),
+          employmentSector: changes.employmentSector?.getValue(),
+        },
+      });
+      return this.mapToDomain(updated);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2025'
+      )
+        return null;
+      throw error;
+    }
   }
 
   async verifyEmail(userId: string): Promise<User> {

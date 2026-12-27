@@ -25,7 +25,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SendMobileOtpUseCase } from '../core/application/use-cases/send-mobile-otp.use-case';
 import { GetUserByIdUseCase } from '../core/application/use-cases/get-user-by-id.use-case';
 import { SyncAuth0UserUseCase } from '../core/application/use-cases/sync-auth0-user.use-case';
-import { UpdateUserProfileUseCase } from '../core/application/use-cases/update-user-profile.usecase';
 import { AddPaymentMethodUseCase } from '../core/application/payment-method/use-cases/payment-method.use-cases';
 import { UploadDocumentUseCase } from '../core/application/document/use-cases';
 import {
@@ -132,8 +131,8 @@ describe('AUTH-01 authenticated requests', () => {
       .useValue({ execute: sync })
       .overrideProvider(GetUserByIdUseCase)
       .useValue({ execute: profile })
-      .overrideProvider(UpdateUserProfileUseCase)
-      .useValue({ execute: updateProfile })
+      .overrideProvider('IUserRepository')
+      .useValue({ updateProfile })
       .overrideProvider(AddPaymentMethodUseCase)
       .useValue({ execute: addMethod })
       .overrideProvider(UploadDocumentUseCase)
@@ -481,17 +480,21 @@ describe('AUTH-01 authenticated requests', () => {
       .expect(403);
   });
 
-  it('rejects a caller-supplied legacy subject on public registration', async () => {
-    await http()
-      .post('/users')
-      .send({
-        username: 'newuser',
-        email: 'new@example.org',
-        auth0Id: 'auth0|reserved',
-      })
-      .expect(400);
+  it('retires POST /users even for previously valid registration requests', async () => {
+    for (const extra of [
+      {},
+      { password: 'fixture-only' },
+      { auth0Id: 'auth0|reserved' },
+    ]) {
+      await http()
+        .post('/users')
+        .send({ username: 'newuser', email: 'new@example.org', ...extra })
+        .expect(404);
+    }
     expect(sync).not.toHaveBeenCalled();
+    expect(updateProfile).not.toHaveBeenCalled();
   });
+
   it('rejects historical and held subjects during sign-in and role assignment', async () => {
     for (const reviewState of ['historical', 'held'] as const) {
       const untrusted = { ...link(), reviewState };
@@ -645,9 +648,7 @@ describe('AUTH-01 authenticated requests', () => {
       .send({ fullName: 'Sample' })
       .expect(200);
     expect(profile).toHaveBeenCalledWith(userId);
-    expect(updateProfile).toHaveBeenCalledWith(
-      expect.objectContaining({ userId }),
-    );
+    expect(updateProfile).toHaveBeenCalledWith(userId, { fullName: 'Sample' });
     await http()
       .get('/memberships/me')
       .set('Authorization', token())
@@ -693,13 +694,107 @@ describe('AUTH-01 authenticated requests', () => {
     expect(sync).not.toHaveBeenCalled();
   });
 
-  it('rejects caller-selected profile IDs', async () => {
-    await http()
-      .patch('/users/me')
-      .set('Authorization', token())
-      .send({ userId: otherId })
-      .expect(400);
-    expect(updateProfile).not.toHaveBeenCalled();
+  describe('AUTH-03 profile writes', () => {
+    const admin = {
+      [roleClaim]: ['system admin'],
+      permissions: ['update:users'],
+    };
+    const target = '/users/' + otherId;
+
+    it('allows only the authenticated profile on the self-service route', async () => {
+      await http()
+        .patch('/users/me')
+        .set('Authorization', token())
+        .send({ fullName: 'Self' })
+        .expect(200);
+      expect(updateProfile).toHaveBeenCalledWith(userId, { fullName: 'Self' });
+    });
+
+    it('requires both admin role and permission to edit the route target', async () => {
+      const body = { fullName: 'Target' };
+      await http().patch(target).send(body).expect(401);
+      for (const claims of [
+        {},
+        { permissions: admin.permissions },
+        { [roleClaim]: admin[roleClaim] },
+      ]) {
+        await http()
+          .patch(target)
+          .set('Authorization', token(claims))
+          .send(body)
+          .expect(403);
+      }
+      expect(updateProfile).not.toHaveBeenCalled();
+      await http()
+        .patch(target)
+        .set('Authorization', token(admin))
+        .send(body)
+        .expect(200);
+      expect(updateProfile).toHaveBeenCalledWith(otherId, body);
+    });
+
+    it.each([
+      ['userId', otherId],
+      ['id', userId],
+      ['sub', sub],
+      ['auth0Id', 'auth0|foreign'],
+      ['email', 'other@example.org'],
+      ['password', 'fixture-only'],
+      ['roles', ['system admin']],
+      ['permissions', ['update:users']],
+      ['identities', []],
+      ['profileStatus', 'active'],
+      ['mobileVerified', true],
+      ['emailVerified', true],
+      ['walletBalance', 100],
+      ['pointsBalance', 42],
+      ['loyaltyTier', 'gold'],
+      ['subscriptionTier', 'pro'],
+      ['deletedAt', null],
+    ] as const)(
+      'rejects %s on both routes before any write',
+      async (key, value) => {
+        const body = { fullName: 'Unchanged', [key]: value };
+        await http()
+          .patch('/users/me')
+          .set('Authorization', token())
+          .send(body)
+          .expect(400);
+        await http()
+          .patch(target)
+          .set('Authorization', token(admin))
+          .send({ ...body, [key]: key === 'userId' ? userId : value })
+          .expect(400);
+        expect(updateProfile).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects malformed and empty patches before persistence', async () => {
+      for (const body of [
+        {},
+        { fullName: null },
+        { gender: 'unknown' },
+        { city: 'X' },
+        { biography: 'short' },
+        { photo: 'invalid' },
+      ]) {
+        await http()
+          .patch('/users/me')
+          .set('Authorization', token())
+          .send(body)
+          .expect(400);
+      }
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 if the target disappears before the write', async () => {
+      updateProfile.mockResolvedValueOnce(null);
+      await http()
+        .patch(target)
+        .set('Authorization', token(admin))
+        .send({ fullName: 'Gone' })
+        .expect(404);
+    });
   });
 
   it('checks roles and permissions and supplies the local payment method owner', async () => {

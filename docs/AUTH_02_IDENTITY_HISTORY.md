@@ -15,7 +15,7 @@ The [migration](../prisma/migrations/20261227050000_identity_history/migration.s
 | `reviewed` | A reviewed active method requires fresh signed session evidence and the existing local and token grant intersection. A reviewed removed method stays disconnected until Phase 2C succeeds. |
 | `held` | Quarantined and inactive. The subject remains reserved. It cannot be restored through self-service until a separate review permits fresh relinking. |
 
-The [identity policy](../src/core/application/auth/identity-policy.ts) supplies the active primary for deprecated `auth0Id` response fields. An absent eligible primary produces an absent or null value. Use local `user.id` for application references. Public registration rejects `auth0Id`. First-login synchronization receives the subject from the verified JWT. Unknown provider prefixes are rejected.
+The [identity policy](../src/core/application/auth/identity-policy.ts) supplies the active primary for deprecated `auth0Id` response fields. An absent eligible primary produces an absent or null value. Use local `user.id` for application references. [AUTH-03](AUDIT_FINDINGS_AND_FIXES.md#auth-03-rollout) retired public local registration. First-login synchronization receives the subject from the verified JWT. Unknown provider prefixes are rejected.
 
 ## Inventory before any production writes
 

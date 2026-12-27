@@ -3,23 +3,26 @@
 // domain/repositories/IUserRepository.ts
 // ============================================
 
-import { User } from '../entities/user.entity';
+import type { User, UserProps } from '../entities/user.entity';
+
+export type UserProfileChanges = Pick<
+  UserProps,
+  | 'fullName'
+  | 'gender'
+  | 'city'
+  | 'biography'
+  | 'profession'
+  | 'photo'
+  | 'ageGroup'
+  | 'nationality'
+  | 'employmentSector'
+>;
 
 /**
  * User Repository Interface
  * Defines all operations for user persistence
  */
 export interface IUserRepository {
-  // ============================================
-  // CREATE
-  // ============================================
-  /**
-   * Create a new user
-   * @param user - User entity to create
-   * @returns Created user entity
-   */
-  create(user: User): Promise<User>;
-
   // ============================================
   // READ
   // ============================================
@@ -100,12 +103,11 @@ export interface IUserRepository {
   // ============================================
   // UPDATE
   // ============================================
-  /**
-   * Update user profile
-   * @param user - User entity with updated data
-   * @returns Updated user entity
-   */
-  update(user: User): Promise<User>;
+  /** Patch only supplied profile fields on a non-deleted account. */
+  updateProfile(
+    userId: string,
+    changes: UserProfileChanges,
+  ): Promise<User | null>;
 
   /**
    * Verify user email

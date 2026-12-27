@@ -19,7 +19,6 @@ import { PrismaUserRepository } from '../persistence/user/prisma-user.repository
 import { PrismaOtpRepository } from '../persistence/user/prisma-otp.repository';
 import { Auth0Service } from '../persistence/auth0/auth0.service';
 import { WhatsAppService } from '../services/whatsapp/whatsapp.service';
-import { CreateUserUseCase } from '../../core/application/use-cases/create-user.use-case';
 import { SyncAuth0UserUseCase } from '../../core/application/use-cases/sync-auth0-user.use-case';
 import { UserController } from '../../interface/http/users.controller';
 import { UpdateUserProfileUseCase } from '../../core/application/use-cases/update-user-profile.usecase';
@@ -62,7 +61,6 @@ import {
     { provide: 'IWhatsAppService', useClass: WhatsAppService },
 
     // Use Cases
-    CreateUserUseCase,
     GetUserByIdUseCase,
     GetUserByEmailUseCase,
     GetUserByUsernameUseCase,

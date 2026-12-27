@@ -20,6 +20,7 @@ import { PrismaUserRepository } from '../src/infrastructure/persistence/user/pri
 import { PrismaIdentityStore } from '../src/infrastructure/persistence/auth/prisma-identity-store';
 import { PrismaIdentityResolver } from '../src/infrastructure/persistence/auth/prisma-identity-resolver';
 import { ResolveAuthenticatedUserUseCase } from '../src/core/application/auth/use-cases/resolve-authenticated-user.use-case';
+import { UpdateUserProfileUseCase } from '../src/core/application/use-cases/update-user-profile.usecase';
 import { SyncAuth0UserUseCase } from '../src/core/application/use-cases/sync-auth0-user.use-case';
 import {
   SetPrimaryIdentityUseCase,
@@ -242,10 +243,13 @@ test('schema alignment rolls back unsupported data and preserves valid enums and
     VALUES ('payment-schema-test','preflight','unknown_type')`);
   await assert.rejects(client.query(sql), /invalid input value for enum/);
   await client.query('ROLLBACK');
-  const original = await client.query(`SELECT type, pg_typeof(type)::text AS storage
+  const original =
+    await client.query(`SELECT type, pg_typeof(type)::text AS storage
     FROM "PaymentMethod" WHERE id='payment-schema-test'`);
   assert.deepEqual(original.rows, [{ type: 'unknown_type', storage: 'text' }]);
-  await client.query(`UPDATE "PaymentMethod" SET type='mada' WHERE id='payment-schema-test'`);
+  await client.query(
+    `UPDATE "PaymentMethod" SET type='mada' WHERE id='payment-schema-test'`,
+  );
   for (const migration of afterHistory.values()) await client.query(migration);
   const payment = await prisma.paymentMethod.findUniqueOrThrow({
     where: { id: 'payment-schema-test' },
@@ -1914,4 +1918,120 @@ test('quarantining a previously removed association preserves the original revoc
   assert.equal(held.reviewState, 'held');
   assert.deepEqual(held.deletedAt, removed);
   assert.equal((await store.listActive(id)).length, 1);
+});
+
+test('AUTH-03 updates all nine supported fields without changing another user or their logins', async () => {
+  const { id } = await account('profileowner');
+  const other = await account('profileother');
+  const profile = new UpdateUserProfileUseCase(
+    new PrismaUserRepository(prisma),
+  );
+  const read = (userId: string) =>
+    prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { identities: { orderBy: { id: 'asc' } } },
+    });
+  const original = await read(id);
+  const untouched = await read(other.id);
+  const changes = {
+    fullName: 'Profile Owner',
+    gender: 'female',
+    city: 'Riyadh',
+    biography: 'An example biography',
+    profession: 'Lawyer',
+    photo: 'https://example.org/profile.jpg',
+    ageGroup: '25-34',
+    nationality: 'Saudi',
+    employmentSector: 'private',
+  };
+  // Even an untyped internal caller cannot supply a different owner or protected columns.
+  const extra = {
+    ...changes,
+    userId: other.id,
+    email: 'other@example.org',
+    walletBalance: 1000,
+    emailVerified: true,
+    profileStatus: 'suspended',
+  };
+  const result = await profile.execute(id, extra);
+  assert.equal(result.id, id);
+  const updated = await read(id);
+  assert.deepEqual(updated, {
+    ...original,
+    ...changes,
+    updatedAt: updated.updatedAt,
+  });
+  assert.deepEqual(await read(other.id), untouched);
+});
+
+test('AUTH-03 missing and soft-deleted targets stay untouched', async () => {
+  const { id } = await account('deletedprofile');
+  const profile = new UpdateUserProfileUseCase(
+    new PrismaUserRepository(prisma),
+  );
+  const removed = await prisma.user.update({
+    where: { id },
+    data: { deletedAt: new Date() },
+  });
+  for (const target of [id, 'missing-profile']) {
+    await assert.rejects(
+      profile.execute(target, { fullName: 'Never applied' }),
+      NotFoundException,
+    );
+  }
+  assert.deepEqual(
+    await prisma.user.findUniqueOrThrow({ where: { id } }),
+    removed,
+  );
+});
+
+test('AUTH-03 preserves a concurrent debit, status change, verification and unrelated profile edits', async () => {
+  const { id } = await account('concurrentprofile');
+  const profile = new UpdateUserProfileUseCase(
+    new PrismaUserRepository(prisma),
+  );
+  await prisma.user.update({ where: { id }, data: { walletBalance: 1000 } });
+  await client.query('BEGIN');
+  try {
+    await client.query(
+      `UPDATE "User" SET "walletBalance" = "walletBalance" - 200,
+      "pointsBalance" = 9, "loyaltyTier" = 'gold', "subscriptionTier" = 'paid',
+      "emailVerified" = true, "mobileVerified" = true, "profileStatus" = 'suspended',
+      "city" = 'Riyadh' WHERE id = $1`,
+      [id],
+    );
+    const write = profile.execute(id, { fullName: 'Edited' });
+    // Observe contention instead of relying on timing or a fixed order of promises.
+    try {
+      const deadline = Date.now() + 5000;
+      while (true) {
+        const { rows } = await client.query(`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS blocked`);
+        if (rows[0].blocked) break;
+        assert.ok(
+          Date.now() < deadline,
+          'Profile write never waited on the account row',
+        );
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      await client.query('COMMIT');
+      await write;
+    }
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+  const row = await prisma.user.findUniqueOrThrow({ where: { id } });
+  assert.equal(row.fullName, 'Edited');
+  assert.equal(row.city, 'Riyadh');
+  assert.equal(row.walletBalance, 800);
+  assert.equal(row.pointsBalance, 9);
+  assert.equal(row.loyaltyTier, 'gold');
+  assert.equal(row.subscriptionTier, 'paid');
+  assert.equal(row.emailVerified, true);
+  assert.equal(row.mobileVerified, true);
+  assert.equal(row.profileStatus, 'suspended');
 });

@@ -17,7 +17,6 @@ import {
   HttpStatus,
   ForbiddenException,
 } from '@nestjs/common';
-import { CreateUserUseCase } from '../../core/application/use-cases/create-user.use-case';
 import { SyncAuth0UserUseCase } from '../../core/application/use-cases/sync-auth0-user.use-case';
 import { UpdateUserProfileUseCase } from '../../core/application/use-cases/update-user-profile.usecase';
 import { GetUserByIdUseCase } from '../../core/application/use-cases/get-user-by-id.use-case';
@@ -50,7 +49,6 @@ import {
   AvailabilityResponseDto,
   CheckEmailDto,
   CheckUsernameDto,
-  CreateUserDto,
   UpdateUserProfileDto,
   UserResponseDto,
   ListUsersResponseDto,
@@ -72,10 +70,23 @@ import { Public } from '../../auth/decorators/public.decorator';
 // presentation/http/controllers/UserController.ts
 // ============================================
 
+function profileChanges(dto: UpdateUserProfileDto) {
+  return {
+    fullName: dto.fullName,
+    gender: dto.gender,
+    city: dto.city,
+    biography: dto.biography,
+    profession: dto.profession,
+    photo: dto.photo,
+    ageGroup: dto.ageGroup,
+    nationality: dto.nationality,
+    employmentSector: dto.employmentSector,
+  };
+}
+
 @Controller('users')
 export class UserController {
   constructor(
-    private readonly createUser: CreateUserUseCase,
     private readonly getUserById: GetUserByIdUseCase,
     private readonly getUserByEmail: GetUserByEmailUseCase,
     private readonly getUserByUsername: GetUserByUsernameUseCase,
@@ -100,22 +111,8 @@ export class UserController {
   ) {}
 
   // ============================================
-  // PUBLIC / REGISTRATION ENDPOINTS
+  // PUBLIC AVAILABILITY CHECKS
   // ============================================
-
-  /**
-   * Create a new user (Registration)
-   * Accessible by: Anyone (public endpoint - remove guards if needed)
-   */
-  @Public()
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() dto: CreateUserDto): Promise<{ user: UserResponseDto }> {
-    const user = await this.createUser.execute(dto);
-    return {
-      user: this.mapToResponse(user),
-    };
-  }
 
   /**
    * Check if email is available
@@ -190,7 +187,10 @@ export class UserController {
     @CurrentUser('userId') userId: string,
     @Body() dto: UpdateUserProfileDto,
   ): Promise<{ user: UserResponseDto }> {
-    const user = await this.updateUserProfile.execute({ ...dto, userId });
+    const user = await this.updateUserProfile.execute(
+      userId,
+      profileChanges(dto),
+    );
     return { user: this.mapToResponse(user) };
   }
 
@@ -372,10 +372,10 @@ export class UserController {
     @Param('id') id: string,
     @Body() dto: UpdateUserProfileDto,
   ): Promise<{ user: UserResponseDto }> {
-    const updated = await this.updateUserProfile.execute({
-      userId: id,
-      ...dto,
-    });
+    const updated = await this.updateUserProfile.execute(
+      id,
+      profileChanges(dto),
+    );
     return {
       user: this.mapToResponse(updated),
     };

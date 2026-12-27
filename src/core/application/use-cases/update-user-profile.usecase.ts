@@ -1,4 +1,7 @@
-import { type IUserRepository } from '../../domain/user/ports/user.repository';
+import type {
+  IUserRepository,
+  UserProfileChanges,
+} from '../../domain/user/ports/user.repository';
 import { City } from '../../../core/domain/user/value-objects/city.vo';
 import { Biography } from '../../../core/domain/user/value-objects/biography.vo';
 import { Profession } from '../../../core/domain/user/value-objects/profession.vo';
@@ -7,10 +10,14 @@ import { UserAgeGroup } from '../../../core/domain/user/value-objects/age-group.
 import { Nationality } from '../../../core/domain/user/value-objects/nationality.vo';
 import { UserEmploymentSector } from '../../../core/domain/user/value-objects/employment-sector.vo';
 import { User } from '../../../core/domain/user/entities/user.entity';
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Inject,
+  NotFoundException,
+} from '@nestjs/common';
 
 export interface UpdateUserProfileCommand {
-  userId: string;
   fullName?: string;
   gender?: string;
   city?: string;
@@ -29,34 +36,41 @@ export class UpdateUserProfileUseCase {
     private readonly userRepository: IUserRepository,
   ) {}
 
-  async execute(command: UpdateUserProfileCommand): Promise<User> {
-    const user = await this.userRepository.findById(command.userId);
-    if (!user) {
-      throw new NotFoundException(`User with ID ${command.userId} not found`);
+  async execute(
+    userId: string,
+    command: UpdateUserProfileCommand,
+  ): Promise<User> {
+    const changes = this.toChanges(command);
+    const updated = await this.userRepository.updateProfile(userId, changes);
+    if (!updated) throw new NotFoundException('User not found');
+    return updated;
+  }
+
+  private toChanges(command: UpdateUserProfileCommand): UserProfileChanges {
+    const changes: UserProfileChanges = {};
+    try {
+      if (command.fullName !== undefined) changes.fullName = command.fullName;
+      if (command.gender !== undefined) changes.gender = command.gender;
+      if (command.city !== undefined) changes.city = City.create(command.city);
+      if (command.biography !== undefined)
+        changes.biography = Biography.create(command.biography);
+      if (command.profession !== undefined)
+        changes.profession = Profession.create(command.profession);
+      if (command.photo !== undefined)
+        changes.photo = UserPhoto.create(command.photo);
+      if (command.ageGroup !== undefined)
+        changes.ageGroup = UserAgeGroup.create(command.ageGroup);
+      if (command.nationality !== undefined)
+        changes.nationality = Nationality.create(command.nationality);
+      if (command.employmentSector !== undefined)
+        changes.employmentSector = UserEmploymentSector.create(
+          command.employmentSector,
+        );
+    } catch {
+      throw new BadRequestException('Invalid profile field');
     }
-
-    const updatedUser = user.updateProfile({
-      fullName: command.fullName,
-      gender: command.gender,
-      city: command.city ? City.create(command.city) : undefined,
-      biography: command.biography
-        ? Biography.create(command.biography)
-        : undefined,
-      profession: command.profession
-        ? Profession.create(command.profession)
-        : undefined,
-      photo: command.photo ? UserPhoto.create(command.photo) : undefined,
-      ageGroup: command.ageGroup
-        ? UserAgeGroup.create(command.ageGroup)
-        : undefined,
-      nationality: command.nationality
-        ? Nationality.create(command.nationality)
-        : undefined,
-      employmentSector: command.employmentSector
-        ? UserEmploymentSector.create(command.employmentSector)
-        : undefined,
-    });
-
-    return await this.userRepository.update(updatedUser);
+    if (!Object.keys(changes).length)
+      throw new BadRequestException('Provide at least one profile field');
+    return changes;
   }
 }
