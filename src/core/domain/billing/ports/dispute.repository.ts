@@ -67,7 +67,7 @@ export interface IDisputeRepository {
   // ============================================
   // READ
   // ============================================
-  findById(id: string): Promise<Dispute | null>;
+  findById(id: string, ownerId?: string): Promise<Dispute | null>;
   findByUserId(userId: string): Promise<Dispute[]>;
   findByConsultationId(consultationId: string): Promise<Dispute[]>;
   findByLegalOpinionId(legalOpinionId: string): Promise<Dispute[]>;

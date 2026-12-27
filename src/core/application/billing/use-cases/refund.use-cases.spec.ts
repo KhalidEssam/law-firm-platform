@@ -1,409 +1,182 @@
-// ============================================
-// REFUND USE CASES - UNIT TESTS
-// src/core/application/billing/use-cases/refund.use-cases.spec.ts
-// ============================================
-
-import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Refund } from '../../../domain/billing/entities/refund.entity';
+import { TransactionLog } from '../../../domain/billing/entities/transaction-log.entity';
+import { Money } from '../../../domain/billing/value-objects/money.vo';
+import {
+  billingFixture,
+  owner,
+  staff,
+} from '../../../../../test/support/billing.fixture';
 import {
   RequestRefundUseCase,
   GetRefundByIdUseCase,
+  GetUserRefundsUseCase,
+  ListRefundsUseCase,
   ApproveRefundUseCase,
   RejectRefundUseCase,
   ProcessRefundUseCase,
-  ListRefundsUseCase,
-  GetUserRefundsUseCase,
 } from './refund.use-cases';
-import { Refund } from '../../../domain/billing/entities/refund.entity';
-import {
-  Money,
-  CurrencyEnum,
-} from '../../../domain/billing/value-objects/money.vo';
-import { RefundStatusEnum } from '../../../domain/billing/value-objects/refund-status.vo';
-import { IBillingUnitOfWork } from '../../../domain/billing/ports/billing.uow';
-import { IRefundRepository } from '../../../domain/billing/ports/refund.repository';
-import { TransactionLog } from '../../../domain/billing/entities/transaction-log.entity';
 
-describe('Refund Use Cases', () => {
-  let module: TestingModule;
-  let requestRefundUseCase: RequestRefundUseCase;
-  let getRefundUseCase: GetRefundByIdUseCase;
-  let approveRefundUseCase: ApproveRefundUseCase;
-  let rejectRefundUseCase: RejectRefundUseCase;
-  let processRefundUseCase: ProcessRefundUseCase;
-  let listRefundsUseCase: ListRefundsUseCase;
-  let mockRefundRepository: jest.Mocked<IRefundRepository>;
-  let mockBillingUow: jest.Mocked<IBillingUnitOfWork>;
+const dto = {
+  amount: 100,
+  reason: 'Incorrect charge',
+  transactionLogId: 'original',
+};
+const amount = Money.create({ amount: 100, currency: 'SAR' });
+const refund = Refund.create({ ...dto, userId: owner.userId, amount });
+const approved = refund.approve({ reviewedBy: staff.userId });
+const processDto = { refundReference: 'ref' };
 
-  beforeEach(async () => {
-    // Mock repositories
-    mockRefundRepository = {
-      create: jest.fn(),
-      findById: jest.fn(),
-      update: jest.fn(),
-      delete: jest.fn(),
-      findByUserId: jest.fn(),
-      list: jest.fn(),
-      count: jest.fn(),
-      getStatistics: jest.fn(),
-      hasActiveRefund: jest.fn(),
-    } as any;
-
-    mockBillingUow = {
-      refunds: mockRefundRepository,
-      disputes: {} as any,
-      transactionLogs: {} as any,
-      invoices: {} as any,
-      transaction: jest.fn(async (work) => work(mockBillingUow)),
-      begin: jest.fn(),
-      commit: jest.fn(),
-      rollback: jest.fn(),
-    } as any;
-
-    module = await Test.createTestingModule({
-      providers: [
-        RequestRefundUseCase,
-        GetRefundByIdUseCase,
-        ApproveRefundUseCase,
-        RejectRefundUseCase,
-        ProcessRefundUseCase,
-        ListRefundsUseCase,
-        GetUserRefundsUseCase,
-        {
-          provide: 'IRefundRepository',
-          useValue: mockRefundRepository,
-        },
-        {
-          provide: Symbol.for('IBillingUnitOfWork'),
-          useValue: mockBillingUow,
-        },
-      ],
-    }).compile();
-
-    requestRefundUseCase = module.get(RequestRefundUseCase);
-    getRefundUseCase = module.get(GetRefundByIdUseCase);
-    approveRefundUseCase = module.get(ApproveRefundUseCase);
-    rejectRefundUseCase = module.get(RejectRefundUseCase);
-    processRefundUseCase = module.get(ProcessRefundUseCase);
-    listRefundsUseCase = module.get(ListRefundsUseCase);
+describe('Refund authorization and workflow', () => {
+  it('verifies payer before creating a request and logs the actor', async () => {
+    const { access, tx } = billingFixture();
+    const result = await new RequestRefundUseCase(access).execute(owner, dto);
+    expect(result.userId).toBe(owner.userId);
+    expect(tx.lockPayment).toHaveBeenCalledWith(
+      'transaction',
+      'original',
+      owner.userId,
+    );
+    expect(tx.audit).toHaveBeenCalledWith(
+      owner.userId,
+      'billing.refund.request',
+      result.id,
+    );
   });
-
-  describe('RequestRefundUseCase', () => {
-    it('should create a new refund request', async () => {
-      const dto = {
-        userId: 'user-123',
-        amount: 100,
-        currency: CurrencyEnum.SAR,
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-        paymentId: 'payment-789',
-      };
-
-      const createdRefund = Refund.create({
-        userId: dto.userId,
-        amount: Money.create({
-          amount: dto.amount,
-          currency: dto.currency,
-        }),
-        reason: dto.reason,
-        transactionLogId: dto.transactionLogId,
-        paymentId: dto.paymentId,
-      });
-
-      mockRefundRepository.create.mockResolvedValue(createdRefund);
-
-      const result = await requestRefundUseCase.execute(dto);
-
-      expect(result).toBeDefined();
-      expect(result.userId).toBe(dto.userId);
-      expect(mockRefundRepository.create).toHaveBeenCalled();
-    });
+  it.each([
+    { transactionLogId: undefined },
+    { paymentId: 'also' },
+    { transactionLogId: '' },
+  ])('rejects unprovable sources %j', async (fields) => {
+    const { access, repo } = billingFixture();
+    await expect(
+      new RequestRefundUseCase(access).execute(owner, { ...dto, ...fields }),
+    ).rejects.toThrow(BadRequestException);
+    expect(repo.create).not.toHaveBeenCalled();
   });
-
-  describe('GetRefundByIdUseCase', () => {
-    it('should return refund when found', async () => {
-      const refundId = 'refund-123';
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-
-      const result = await getRefundUseCase.execute(refundId);
-
-      expect(result).toBeDefined();
-      expect(result.userId).toBe('user-123');
-      expect(mockRefundRepository.findById).toHaveBeenCalledWith(refundId);
-    });
-
-    it('should throw NotFoundException when refund not found', async () => {
-      const refundId = 'non-existent';
-      mockRefundRepository.findById.mockResolvedValue(null);
-
-      await expect(getRefundUseCase.execute(refundId)).rejects.toThrow(
-        NotFoundException,
+  it('rejects mismatched payer claims before reading the source', async () => {
+    const { access, tx } = billingFixture();
+    await expect(
+      new RequestRefundUseCase(access).execute(owner, {
+        ...dto,
+        userId: 'another',
+      }),
+    ).rejects.toThrow(NotFoundException);
+    expect(tx.lockPayment).not.toHaveBeenCalled();
+  });
+  it('scopes refund lookup to the caller', async () => {
+    const { access, repo } = billingFixture();
+    repo.findById.mockResolvedValue(refund);
+    expect(
+      await new GetRefundByIdUseCase(access).execute(owner, refund.id),
+    ).toBe(refund);
+    expect(repo.findById).toHaveBeenCalledWith(refund.id, owner.userId);
+  });
+  it('hides absent records and other users histories', async () => {
+    const { access, repo } = billingFixture();
+    await expect(
+      new GetRefundByIdUseCase(access).execute(owner, 'missing'),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      new GetUserRefundsUseCase(access).execute(owner, 'another'),
+    ).rejects.toThrow(NotFoundException);
+    expect(repo.findByUserId).not.toHaveBeenCalled();
+  });
+  it.each([ApproveRefundUseCase, RejectRefundUseCase])(
+    '%p derives reviewer and audits after update',
+    async (UseCase) => {
+      const { access, tx, repo, transaction } = billingFixture();
+      repo.findById.mockResolvedValue(refund);
+      const forged = { reviewedBy: 'other', reviewNotes: 'review' };
+      const result = await new UseCase(access).execute(
+        staff,
+        refund.id,
+        forged,
       );
-    });
+      expect(result.reviewedBy).toBe(staff.userId);
+      expect(result.status.getValue()).toBe(
+        UseCase === ApproveRefundUseCase ? 'approved' : 'rejected',
+      );
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(repo.update.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.audit.mock.invocationCallOrder[0],
+      );
+    },
+  );
+  it('rejects a second approval', async () => {
+    const { access, repo } = billingFixture();
+    repo.findById.mockResolvedValue(approved);
+    await expect(
+      new ApproveRefundUseCase(access).execute(staff, refund.id, {}),
+    ).rejects.toThrow(ConflictException);
   });
-
-  describe('ApproveRefundUseCase', () => {
-    it('should approve a pending refund atomically', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        reviewedBy: 'admin-456',
-        reviewNotes: 'Approved - valid claim',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-      const approvedRefund = refund.approve({
-        reviewedBy: dto.reviewedBy,
-        reviewNotes: dto.reviewNotes,
-      });
-      mockRefundRepository.update.mockResolvedValue(approvedRefund);
-
-      const result = await approveRefundUseCase.execute(refundId, dto);
-
-      expect(result).toBeDefined();
-      expect(mockBillingUow.transaction).toHaveBeenCalled();
-      expect(mockRefundRepository.findById).toHaveBeenCalledWith(refundId);
-      expect(mockRefundRepository.update).toHaveBeenCalled();
-    });
-
-    it('should throw error when refund cannot be reviewed', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        reviewedBy: 'admin-456',
-        reviewNotes: 'Approved',
-      };
-
-      // Create a refund in PROCESSED state that cannot be reviewed
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-      // Simulate processed state
-      refund['props'].status = RefundStatusEnum.PROCESSED;
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-
+  it('propagates an approval failure without a successful audit', async () => {
+    const { access, repo, tx } = billingFixture();
+    repo.findById.mockResolvedValue(refund);
+    repo.update.mockRejectedValueOnce(new Error('write failed'));
+    await expect(
+      new ApproveRefundUseCase(access).execute(staff, refund.id, {}),
+    ).rejects.toThrow('write failed');
+    expect(tx.audit).not.toHaveBeenCalled();
+  });
+  it('processes, logs and updates the verified original in one transaction', async () => {
+    const { access, repo, tx, transaction } = billingFixture();
+    repo.findById.mockResolvedValue(approved);
+    tx.transactionLogs.findById.mockResolvedValue(
+      TransactionLog.createServicePayment({
+        userId: owner.userId,
+        amount,
+      }).markAsPaid(),
+    );
+    const result = await new ProcessRefundUseCase(access).execute(
+      staff,
+      refund.id,
+      processDto,
+    );
+    expect(result.isProcessed()).toBe(true);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(tx.transactionLogs.findById).toHaveBeenCalledWith(
+      'original',
+      owner.userId,
+    );
+    expect(tx.transactionLogs.create).toHaveBeenCalledTimes(1);
+    expect(tx.transactionLogs.update).toHaveBeenCalledTimes(2);
+  });
+  it('refuses to process a pending refund', async () => {
+    const { access, repo } = billingFixture();
+    repo.findById.mockResolvedValue(refund);
+    await expect(
+      new ProcessRefundUseCase(access).execute(staff, refund.id, processDto),
+    ).rejects.toThrow(ConflictException);
+  });
+  it.each([null, 'pending', 'refunded'])(
+    'rechecks source at processing time (%s)',
+    async (status) => {
+      const { access, repo, tx } = billingFixture();
+      repo.findById.mockResolvedValue(approved);
+      tx.lockPayment.mockResolvedValue(status);
       await expect(
-        approveRefundUseCase.execute(refundId, dto),
-      ).rejects.toThrow(BadRequestException);
+        new ProcessRefundUseCase(access).execute(staff, refund.id, processDto),
+      ).rejects.toThrow(status ? ConflictException : NotFoundException);
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(tx.transactionLogs.create).not.toHaveBeenCalled();
+    },
+  );
+  it('paginates only for authorized staff', async () => {
+    const { access, repo } = billingFixture();
+    repo.list.mockResolvedValue([refund]);
+    repo.count.mockResolvedValue(5);
+    const list = new ListRefundsUseCase(access);
+    await expect(list.execute(owner, {})).rejects.toThrow(ForbiddenException);
+    expect(await list.execute(staff, { limit: 1 })).toEqual({
+      refunds: [refund],
+      total: 5,
     });
-  });
-
-  describe('RejectRefundUseCase', () => {
-    it('should reject a pending refund atomically', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        reviewedBy: 'admin-456',
-        reviewNotes: 'Rejected - insufficient evidence',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Invalid claim',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-      const rejectedRefund = refund.reject({
-        reviewedBy: dto.reviewedBy,
-        reviewNotes: dto.reviewNotes,
-      });
-      mockRefundRepository.update.mockResolvedValue(rejectedRefund);
-
-      const result = await rejectRefundUseCase.execute(refundId, dto);
-
-      expect(result).toBeDefined();
-      expect(mockBillingUow.transaction).toHaveBeenCalled();
-      expect(mockRefundRepository.update).toHaveBeenCalled();
-    });
-  });
-
-  describe('ProcessRefundUseCase', () => {
-    it('should process an approved refund atomically with transaction log', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        refundReference: 'REF-2024-001',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-      const processedRefund = refund.process(dto.refundReference);
-      mockRefundRepository.update.mockResolvedValue(processedRefund);
-
-      const result = await processRefundUseCase.execute(refundId, dto);
-
-      expect(result).toBeDefined();
-      // Verify UoW transaction was called - ensures atomicity
-      expect(mockBillingUow.transaction).toHaveBeenCalled();
-      expect(mockRefundRepository.findById).toHaveBeenCalledWith(refundId);
-      expect(mockRefundRepository.update).toHaveBeenCalled();
-    });
-
-    it('should throw error when processing non-approved refund', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        refundReference: 'REF-2024-001',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      // Simulate pending state (not approved)
-      mockRefundRepository.findById.mockResolvedValue(refund);
-
-      await expect(processRefundUseCase.execute(refundId, dto)).rejects.toThrow(
-        BadRequestException,
-      );
-    });
-  });
-
-  describe('ListRefundsUseCase', () => {
-    it('should list refunds with pagination', async () => {
-      const query = {
-        limit: 10,
-        offset: 0,
-      };
-
-      const refunds = Array(5)
-        .fill(null)
-        .map((_, i) =>
-          Refund.create({
-            userId: `user-${i}`,
-            amount: Money.create({
-              amount: 100 + i,
-              currency: CurrencyEnum.SAR,
-            }),
-            reason: `Reason ${i}`,
-            transactionLogId: `txn-${i}`,
-          }),
-        );
-
-      mockRefundRepository.list.mockResolvedValue(refunds);
-      mockRefundRepository.count.mockResolvedValue(5);
-
-      const result = await listRefundsUseCase.execute(query);
-
-      expect(result.refunds).toHaveLength(5);
-      expect(result.total).toBe(5);
-      expect(mockRefundRepository.list).toHaveBeenCalled();
-      expect(mockRefundRepository.count).toHaveBeenCalled();
-    });
-  });
-
-  describe('Transaction Safety - UoW Pattern', () => {
-    it('should guarantee atomic operation for approve + audit trail', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        reviewedBy: 'admin-456',
-        reviewNotes: 'Approved',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-      mockRefundRepository.update.mockResolvedValue(refund.approve(dto));
-
-      await approveRefundUseCase.execute(refundId, dto);
-
-      // Verify that transaction was called - ensures atomicity
-      expect(mockBillingUow.transaction).toHaveBeenCalled();
-
-      // Verify correct sequence: find -> approve -> update
-      expect(mockRefundRepository.findById).toHaveBeenCalledBefore(
-        mockRefundRepository.update as any,
-      );
-    });
-
-    it('should rollback changes on error during approval', async () => {
-      const refundId = 'refund-123';
-      const dto = {
-        reviewedBy: 'admin-456',
-        reviewNotes: 'Approved',
-      };
-
-      const refund = Refund.create({
-        userId: 'user-123',
-        amount: Money.create({
-          amount: 100,
-          currency: CurrencyEnum.SAR,
-        }),
-        reason: 'Quality issue',
-        transactionLogId: 'txn-456',
-      });
-
-      mockRefundRepository.findById.mockResolvedValue(refund);
-      mockRefundRepository.update.mockRejectedValue(
-        new Error('Database error'),
-      );
-
-      // Simulate UoW rollback behavior
-      mockBillingUow.transaction.mockImplementationOnce(async (work) => {
-        try {
-          return await work(mockBillingUow);
-        } catch (e) {
-          await mockBillingUow.rollback();
-          throw e;
-        }
-      });
-
-      await expect(approveRefundUseCase.execute(refundId, dto)).rejects.toThrow(
-        'Database error',
-      );
-
-      // Verify rollback was called
-      expect(mockBillingUow.rollback).toHaveBeenCalled();
-    });
+    expect(repo.count).toHaveBeenCalledTimes(1);
   });
 });

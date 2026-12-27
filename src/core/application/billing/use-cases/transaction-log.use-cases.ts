@@ -1,3 +1,6 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { BillingAccessPolicy, selfId } from '../policies/billing-access.policy';
+import { requireSource } from '../policies/billing-ownership.policy';
 // ============================================
 // TRANSACTION LOG USE CASES
 // src/core/application/billing/use-cases/transaction-log.use-cases.ts
@@ -5,8 +8,8 @@
 
 import {
   Injectable,
-  Inject,
   NotFoundException,
+  ConflictException,
   BadRequestException,
 } from '@nestjs/common';
 import { TransactionLog } from '../../../domain/billing/entities/transaction-log.entity';
@@ -14,16 +17,9 @@ import {
   Money,
   CurrencyEnum,
 } from '../../../domain/billing/value-objects/money.vo';
+import { TransactionTypeEnum } from '../../../domain/billing/value-objects/transaction-type.vo';
+import { PaymentStatusEnum } from '../../../domain/billing/value-objects/payment-status.vo';
 import {
-  TransactionType,
-  TransactionTypeEnum,
-} from '../../../domain/billing/value-objects/transaction-type.vo';
-import {
-  PaymentStatus,
-  PaymentStatusEnum,
-} from '../../../domain/billing/value-objects/payment-status.vo';
-import {
-  type ITransactionLogRepository,
   TransactionLogListOptions,
   TransactionSummary,
 } from '../../../domain/billing/ports/transaction-log.repository';
@@ -39,54 +35,31 @@ import {
 // CREATE TRANSACTION
 // ============================================
 @Injectable()
-export class CreateTransactionLogUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(dto: CreateTransactionLogDto): Promise<TransactionLog> {
-    const transaction = TransactionLog.create({
-      userId: dto.userId,
-      type: TransactionType.create(dto.type),
-      amount: Money.create({
-        amount: dto.amount,
-        currency: dto.currency ?? CurrencyEnum.SAR,
-      }),
-      status: PaymentStatus.pending(),
-      reference: dto.reference,
-      metadata: dto.metadata,
-    });
-
-    return await this.transactionRepository.create(transaction);
-  }
-}
-
-// ============================================
-// CREATE SUBSCRIPTION PAYMENT
-// ============================================
-@Injectable()
 export class CreateSubscriptionPaymentUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateSubscriptionPaymentDto,
+  ): Promise<TransactionLog> {
+    return this.access.write(actor, 'transaction.subscription', async (db) => {
+      const userId = dto.userId;
+      if (!userId) throw new NotFoundException();
+      await requireSource(db, 'membership', dto.membershipId, userId);
+      const transaction = TransactionLog.createSubscriptionPayment({
+        userId,
+        amount: Money.create({
+          amount: dto.amount,
+          currency: dto.currency ?? CurrencyEnum.SAR,
+        }),
+        reference: dto.membershipId,
+        metadata: {
+          ...paymentMetadata(dto.metadata),
+          membershipId: dto.membershipId,
+        },
+      });
 
-  async execute(dto: CreateSubscriptionPaymentDto): Promise<TransactionLog> {
-    const transaction = TransactionLog.createSubscriptionPayment({
-      userId: dto.userId,
-      amount: Money.create({
-        amount: dto.amount,
-        currency: dto.currency ?? CurrencyEnum.SAR,
-      }),
-      reference: dto.membershipId,
-      metadata: {
-        ...dto.metadata,
-        membershipId: dto.membershipId,
-      },
+      return await db.transactionLogs.create(transaction);
     });
-
-    return await this.transactionRepository.create(transaction);
   }
 }
 
@@ -95,26 +68,29 @@ export class CreateSubscriptionPaymentUseCase {
 // ============================================
 @Injectable()
 export class CreateWalletTopupUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateWalletTopupDto,
+  ): Promise<TransactionLog> {
+    return this.access.write(actor, 'transaction.topup', async (db) => {
+      const userId = selfId(actor, dto.userId);
+      await requireSource(db, 'payment_method', dto.paymentMethodId, userId);
+      const transaction = TransactionLog.createWalletTopup({
+        userId,
+        amount: Money.create({
+          amount: dto.amount,
+          currency: dto.currency ?? CurrencyEnum.SAR,
+        }),
+        reference: dto.paymentMethodId,
+        metadata: {
+          ...paymentMetadata(dto.metadata),
+          paymentMethodId: dto.paymentMethodId,
+        },
+      });
 
-  async execute(dto: CreateWalletTopupDto): Promise<TransactionLog> {
-    const transaction = TransactionLog.createWalletTopup({
-      userId: dto.userId,
-      amount: Money.create({
-        amount: dto.amount,
-        currency: dto.currency ?? CurrencyEnum.SAR,
-      }),
-      reference: dto.paymentMethodId,
-      metadata: {
-        ...dto.metadata,
-        paymentMethodId: dto.paymentMethodId,
-      },
+      return await db.transactionLogs.create(transaction);
     });
-
-    return await this.transactionRepository.create(transaction);
   }
 }
 
@@ -123,26 +99,29 @@ export class CreateWalletTopupUseCase {
 // ============================================
 @Injectable()
 export class CreateServicePaymentUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateServicePaymentDto,
+  ): Promise<TransactionLog> {
+    return this.access.write(actor, 'transaction.service', async (db) => {
+      const userId = selfId(actor, dto.userId);
+      await requireSource(db, 'service_request', dto.serviceRequestId, userId);
+      const transaction = TransactionLog.createServicePayment({
+        userId,
+        amount: Money.create({
+          amount: dto.amount,
+          currency: dto.currency ?? CurrencyEnum.SAR,
+        }),
+        reference: dto.serviceRequestId,
+        metadata: {
+          ...paymentMetadata(dto.metadata),
+          serviceRequestId: dto.serviceRequestId,
+        },
+      });
 
-  async execute(dto: CreateServicePaymentDto): Promise<TransactionLog> {
-    const transaction = TransactionLog.createServicePayment({
-      userId: dto.userId,
-      amount: Money.create({
-        amount: dto.amount,
-        currency: dto.currency ?? CurrencyEnum.SAR,
-      }),
-      reference: dto.serviceRequestId,
-      metadata: {
-        ...dto.metadata,
-        serviceRequestId: dto.serviceRequestId,
-      },
+      return await db.transactionLogs.create(transaction);
     });
-
-    return await this.transactionRepository.create(transaction);
   }
 }
 
@@ -151,15 +130,15 @@ export class CreateServicePaymentUseCase {
 // ============================================
 @Injectable()
 export class GetTransactionLogByIdUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(id: string): Promise<TransactionLog> {
-    const transaction = await this.transactionRepository.findById(id);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<TransactionLog> {
+    const { db, ownerId } = this.access.read(actor, 'transactions');
+    const transaction = await db.transactionLogs.findById(id, ownerId);
     if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
+      throw new NotFoundException();
     }
     return transaction;
   }
@@ -170,14 +149,13 @@ export class GetTransactionLogByIdUseCase {
 // ============================================
 @Injectable()
 export class GetTransactionByReferenceUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(reference: string): Promise<TransactionLog> {
-    const transaction =
-      await this.transactionRepository.findByReference(reference);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    reference: string,
+  ): Promise<TransactionLog> {
+    const db = this.access.staffRead(actor, 'transactions');
+    const transaction = await db.transactionLogs.findByReference(reference);
     if (!transaction) {
       throw new NotFoundException(
         `Transaction with reference ${reference} not found`,
@@ -192,15 +170,15 @@ export class GetTransactionByReferenceUseCase {
 // ============================================
 @Injectable()
 export class ListTransactionLogsUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(query: ListTransactionLogsQueryDto): Promise<{
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    query: ListTransactionLogsQueryDto,
+  ): Promise<{
     transactions: TransactionLog[];
     total: number;
   }> {
+    const db = this.access.staffRead(actor, 'transactions');
     const options: TransactionLogListOptions = {
       userId: query.userId,
       type: query.type as TransactionTypeEnum,
@@ -214,14 +192,8 @@ export class ListTransactionLogsUseCase {
     };
 
     const [transactions, total] = await Promise.all([
-      this.transactionRepository.list(options),
-      this.transactionRepository.count({
-        userId: query.userId,
-        type: query.type as TransactionTypeEnum,
-        status: query.status as PaymentStatusEnum,
-        fromDate: query.fromDate ? new Date(query.fromDate) : undefined,
-        toDate: query.toDate ? new Date(query.toDate) : undefined,
-      }),
+      db.transactionLogs.list(options),
+      db.transactionLogs.count(options),
     ]);
 
     return { transactions, total };
@@ -233,13 +205,13 @@ export class ListTransactionLogsUseCase {
 // ============================================
 @Injectable()
 export class GetUserTransactionsUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(userId: string): Promise<TransactionLog[]> {
-    return await this.transactionRepository.findByUserId(userId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    userId: string,
+  ): Promise<TransactionLog[]> {
+    const db = this.access.userRead(actor, 'transactions', userId);
+    return await db.transactionLogs.findByUserId(userId);
   }
 }
 
@@ -248,29 +220,46 @@ export class GetUserTransactionsUseCase {
 // ============================================
 @Injectable()
 export class MarkTransactionPaidUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    reference?: string,
+  ): Promise<TransactionLog> {
+    return this.access.write(actor, 'transaction.pay', async (db) => {
+      const transaction = await db.transactionLogs.findById(id);
+      if (!transaction) {
+        throw new NotFoundException(`Transaction with ID ${id} not found`);
+      }
 
-  async execute(id: string, reference?: string): Promise<TransactionLog> {
-    const transaction = await this.transactionRepository.findById(id);
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+      if (!transaction.status.canBeRetried()) {
+        throw new ConflictException(
+          `Cannot mark transaction as paid. Current status: ${transaction.status.getValue()}`,
+        );
+      }
 
-    if (!transaction.status.canBeRetried()) {
-      throw new BadRequestException(
-        `Cannot mark transaction as paid. Current status: ${transaction.status.getValue()}`,
+      // A pending transaction can outlive the relationship verified at creation.
+      const type = transaction.type.getValue();
+      if (type === TransactionTypeEnum.REFUND || !transaction.reference)
+        throw new ConflictException('Transaction requires source review');
+      const sources = {
+        [TransactionTypeEnum.SERVICE_PAYMENT]: 'service_request',
+        [TransactionTypeEnum.SUBSCRIPTION]: 'membership',
+        [TransactionTypeEnum.WALLET_TOPUP]: 'payment_method',
+      } as const;
+      await requireSource(
+        db,
+        sources[type],
+        transaction.reference,
+        transaction.userId,
       );
-    }
+      let updatedTransaction = transaction.markAsPaid();
+      if (reference) {
+        updatedTransaction = updatedTransaction.withReference(reference);
+      }
 
-    let updatedTransaction = transaction.markAsPaid();
-    if (reference) {
-      updatedTransaction = updatedTransaction.withReference(reference);
-    }
-
-    return await this.transactionRepository.update(updatedTransaction);
+      return await db.transactionLogs.update(updatedTransaction);
+    });
   }
 }
 
@@ -279,34 +268,33 @@ export class MarkTransactionPaidUseCase {
 // ============================================
 @Injectable()
 export class MarkTransactionFailedUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
+  constructor(private readonly access: BillingAccessPolicy) {}
   async execute(
+    actor: AuthorizationActor,
     id: string,
     errorDetails?: Record<string, unknown>,
   ): Promise<TransactionLog> {
-    const transaction = await this.transactionRepository.findById(id);
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+    return this.access.write(actor, 'transaction.fail', async (db) => {
+      const transaction = await db.transactionLogs.findById(id);
+      if (!transaction) {
+        throw new NotFoundException(`Transaction with ID ${id} not found`);
+      }
 
-    if (transaction.status.isFinal()) {
-      throw new BadRequestException(
-        `Cannot mark transaction as failed. Current status: ${transaction.status.getValue()}`,
-      );
-    }
+      if (transaction.status.isFinal()) {
+        throw new ConflictException(
+          `Cannot mark transaction as failed. Current status: ${transaction.status.getValue()}`,
+        );
+      }
 
-    let updatedTransaction = transaction.markAsFailed();
-    if (errorDetails) {
-      updatedTransaction = updatedTransaction.withMetadata({
-        error: errorDetails,
-      });
-    }
+      let updatedTransaction = transaction.markAsFailed();
+      if (errorDetails) {
+        updatedTransaction = updatedTransaction.withMetadata({
+          error: errorDetails,
+        });
+      }
 
-    return await this.transactionRepository.update(updatedTransaction);
+      return await db.transactionLogs.update(updatedTransaction);
+    });
   }
 }
 
@@ -315,29 +303,33 @@ export class MarkTransactionFailedUseCase {
 // ============================================
 @Injectable()
 export class MarkTransactionRefundedUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    refundReference?: string,
+  ): Promise<TransactionLog> {
+    return this.access.write(actor, 'transaction.refund', async (db) => {
+      const transaction = await db.transactionLogs.findById(id);
+      if (!transaction) {
+        throw new NotFoundException(`Transaction with ID ${id} not found`);
+      }
 
-  async execute(id: string, refundReference?: string): Promise<TransactionLog> {
-    const transaction = await this.transactionRepository.findById(id);
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${id} not found`);
-    }
+      if (!transaction.status.canBeRefunded()) {
+        throw new ConflictException(
+          `Cannot mark transaction as refunded. Current status: ${transaction.status.getValue()}`,
+        );
+      }
 
-    if (!transaction.status.canBeRefunded()) {
-      throw new BadRequestException(
-        `Cannot mark transaction as refunded. Current status: ${transaction.status.getValue()}`,
-      );
-    }
+      let updatedTransaction = transaction.markAsRefunded();
+      if (refundReference) {
+        updatedTransaction = updatedTransaction.withMetadata({
+          refundReference,
+        });
+      }
 
-    let updatedTransaction = transaction.markAsRefunded();
-    if (refundReference) {
-      updatedTransaction = updatedTransaction.withMetadata({ refundReference });
-    }
-
-    return await this.transactionRepository.update(updatedTransaction);
+      return await db.transactionLogs.update(updatedTransaction);
+    });
   }
 }
 
@@ -346,17 +338,15 @@ export class MarkTransactionRefundedUseCase {
 // ============================================
 @Injectable()
 export class GetUserTransactionSummaryUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
+  constructor(private readonly access: BillingAccessPolicy) {}
   async execute(
+    actor: AuthorizationActor,
     userId: string,
     fromDate?: Date,
     toDate?: Date,
   ): Promise<TransactionSummary> {
-    return await this.transactionRepository.getUserTransactionSummary(
+    const db = this.access.userRead(actor, 'transactions', userId);
+    return await db.transactionLogs.getUserTransactionSummary(
       userId,
       fromDate,
       toDate,
@@ -369,13 +359,13 @@ export class GetUserTransactionSummaryUseCase {
 // ============================================
 @Injectable()
 export class GetPendingTransactionsUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(userId?: string): Promise<TransactionLog[]> {
-    return await this.transactionRepository.findPendingTransactions(userId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    userId?: string,
+  ): Promise<TransactionLog[]> {
+    const db = this.access.staffRead(actor, 'transactions');
+    return await db.transactionLogs.findPendingTransactions(userId);
   }
 }
 
@@ -384,13 +374,13 @@ export class GetPendingTransactionsUseCase {
 // ============================================
 @Injectable()
 export class GetFailedTransactionsUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
-  async execute(userId?: string): Promise<TransactionLog[]> {
-    return await this.transactionRepository.findFailedTransactions(userId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    userId?: string,
+  ): Promise<TransactionLog[]> {
+    const db = this.access.staffRead(actor, 'transactions');
+    return await db.transactionLogs.findFailedTransactions(userId);
   }
 }
 
@@ -399,20 +389,70 @@ export class GetFailedTransactionsUseCase {
 // ============================================
 @Injectable()
 export class GetTotalSpentUseCase {
-  constructor(
-    @Inject('ITransactionLogRepository')
-    private readonly transactionRepository: ITransactionLogRepository,
-  ) {}
-
+  constructor(private readonly access: BillingAccessPolicy) {}
   async execute(
+    actor: AuthorizationActor,
     userId: string,
     fromDate?: Date,
     toDate?: Date,
   ): Promise<number> {
-    return await this.transactionRepository.getTotalSpent(
-      userId,
-      fromDate,
-      toDate,
-    );
+    const db = this.access.userRead(actor, 'transactions', userId);
+    return await db.transactionLogs.getTotalSpent(userId, fromDate, toDate);
   }
+}
+
+@Injectable()
+export class CreateTransactionLogUseCase {
+  constructor(
+    private readonly subscription: CreateSubscriptionPaymentUseCase,
+    private readonly topup: CreateWalletTopupUseCase,
+    private readonly service: CreateServicePaymentUseCase,
+  ) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateTransactionLogDto,
+  ): Promise<TransactionLog> {
+    if (!dto.reference)
+      throw new BadRequestException('A payment reference is required');
+    switch (dto.type) {
+      case 'subscription':
+        return this.subscription.execute(actor, {
+          ...dto,
+          membershipId: dto.reference,
+        });
+      case 'wallet_topup':
+        return this.topup.execute(actor, {
+          ...dto,
+          paymentMethodId: dto.reference,
+        });
+      case 'service_payment':
+        return this.service.execute(actor, {
+          ...dto,
+          serviceRequestId: dto.reference,
+        });
+      default:
+        throw new BadRequestException(
+          'Use the refund processing workflow for refunds',
+        );
+    }
+  }
+}
+
+function paymentMetadata(metadata?: Record<string, unknown>) {
+  // Resource references are populated only from the verified source.
+  return Object.fromEntries(
+    Object.entries(metadata ?? {}).filter(
+      ([key]) =>
+        ![
+          'userId',
+          'membershipId',
+          'serviceRequestId',
+          'paymentMethodId',
+          'paymentId',
+          'transactionLogId',
+          'originalTransactionId',
+          'refundId',
+        ].includes(key),
+    ),
+  );
 }

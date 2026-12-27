@@ -3,7 +3,8 @@
 // src/infrastructure/persistence/billing/prisma-membership-invoice.repository.ts
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MembershipInvoice } from '../../../core/domain/billing/entities/membership-invoice.entity';
 import { InvoiceStatusEnum } from '../../../core/domain/billing/value-objects/invoice-status.vo';
@@ -18,7 +19,9 @@ import { InvoiceStatusMapper, CurrencyMapper } from './billing-enum.mapper';
 export class PrismaMembershipInvoiceRepository
   implements IMembershipInvoiceRepository
 {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   // ============================================
   // CREATE
@@ -43,25 +46,41 @@ export class PrismaMembershipInvoiceRepository
   // ============================================
   // READ
   // ============================================
-  async findById(id: string): Promise<MembershipInvoice | null> {
+  async findById(
+    id: string,
+    ownerId?: string,
+  ): Promise<MembershipInvoice | null> {
     const found = await this.prisma.membershipInvoice.findUnique({
-      where: { id },
+      where: {
+        membership: ownerId === undefined ? undefined : { userId: ownerId },
+        id,
+      },
     });
     return found ? this.toDomain(found) : null;
   }
 
   async findByInvoiceNumber(
     invoiceNumber: string,
+    ownerId?: string,
   ): Promise<MembershipInvoice | null> {
     const found = await this.prisma.membershipInvoice.findUnique({
-      where: { invoiceNumber },
+      where: {
+        membership: ownerId === undefined ? undefined : { userId: ownerId },
+        invoiceNumber,
+      },
     });
     return found ? this.toDomain(found) : null;
   }
 
-  async findByMembershipId(membershipId: string): Promise<MembershipInvoice[]> {
+  async findByMembershipId(
+    membershipId: string,
+    ownerId?: string,
+  ): Promise<MembershipInvoice[]> {
     const found = await this.prisma.membershipInvoice.findMany({
-      where: { membershipId },
+      where: {
+        membership: ownerId === undefined ? undefined : { userId: ownerId },
+        membershipId,
+      },
       orderBy: { createdAt: 'desc' },
     });
     return found.map((record) => this.toDomain(record));
@@ -176,9 +195,11 @@ export class PrismaMembershipInvoiceRepository
 
   async findUnpaidByMembershipId(
     membershipId: string,
+    ownerId?: string,
   ): Promise<MembershipInvoice[]> {
     const found = await this.prisma.membershipInvoice.findMany({
       where: {
+        membership: ownerId === undefined ? undefined : { userId: ownerId },
         membershipId,
         status: {
           in: [
@@ -192,9 +213,13 @@ export class PrismaMembershipInvoiceRepository
     return found.map((record) => this.toDomain(record));
   }
 
-  async getTotalUnpaidAmount(membershipId: string): Promise<number> {
+  async getTotalUnpaidAmount(
+    membershipId: string,
+    ownerId?: string,
+  ): Promise<number> {
     const result = await this.prisma.membershipInvoice.aggregate({
       where: {
+        membership: ownerId === undefined ? undefined : { userId: ownerId },
         membershipId,
         status: {
           in: [

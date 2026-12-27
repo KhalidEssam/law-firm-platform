@@ -1,64 +1,42 @@
-// ============================================
-// BILLING UNIT OF WORK INTERFACE
-// src/core/domain/billing/ports/billing.uow.ts
-// ============================================
+import type { IBaseUnitOfWork } from '../../shared/ports/base-unit-of-work.interface';
+import type { IRefundRepository } from './refund.repository';
+import type { IDisputeRepository } from './dispute.repository';
+import type { ITransactionLogRepository } from './transaction-log.repository';
+import type { IMembershipInvoiceRepository } from './membership-invoice.repository';
+import type { IServiceUsageRepository } from '../../membership/repositories/service-usage.repository';
 
-import { IBaseUnitOfWork } from '../../shared/ports/base-unit-of-work.interface';
-import { IRefundRepository } from './refund.repository';
-import { IDisputeRepository } from './dispute.repository';
-import { ITransactionLogRepository } from './transaction-log.repository';
-import { IMembershipInvoiceRepository } from './membership-invoice.repository';
+export type Matter =
+  | 'consultation'
+  | 'legal_opinion'
+  | 'service_request'
+  | 'litigation_case';
+export type BillingSource = Matter | 'membership' | 'payment_method';
 
-/**
- * Unit of Work interface for Billing domain.
- *
- * Provides atomic transaction support for billing operations that involve
- * multiple entities, such as:
- * - Processing refunds (Refund + TransactionLog)
- * - Resolving disputes (Dispute + TransactionLog + potential Refund)
- * - Invoice payments (Invoice + TransactionLog)
- *
- * @example
- * ```typescript
- * // Processing a refund atomically
- * await billingUow.transaction(async (uow) => {
- *   const refund = await uow.refunds.findById(refundId);
- *   refund.process(reference);
- *   await uow.refunds.update(refund);
- *
- *   const log = TransactionLog.create({
- *     type: TransactionType.REFUND,
- *     amount: refund.amount,
- *     userId: refund.userId,
- *   });
- *   await uow.transactionLogs.create(log);
- * });
- * ```
- */
-export interface IBillingUnitOfWork
-  extends IBaseUnitOfWork<IBillingUnitOfWork> {
-  /**
-   * Repository for refund operations within the transaction.
-   */
+export interface BillingRepositories {
   readonly refunds: IRefundRepository;
-
-  /**
-   * Repository for dispute operations within the transaction.
-   */
   readonly disputes: IDisputeRepository;
-
-  /**
-   * Repository for transaction log operations within the transaction.
-   */
   readonly transactionLogs: ITransactionLogRepository;
-
-  /**
-   * Repository for membership invoice operations within the transaction.
-   */
   readonly invoices: IMembershipInvoiceRepository;
 }
-
-/**
- * DI token for IBillingUnitOfWork injection.
- */
+export interface BillingTransaction extends BillingRepositories {
+  readonly usage: Pick<
+    IServiceUsageRepository,
+    'getUnbilledUsage' | 'markAsBilled'
+  >;
+  // Keep the source stable until the write and audit entry commit together.
+  lockSource(
+    kind: BillingSource,
+    id: string,
+    ownerId?: string,
+  ): Promise<boolean>;
+  lockPayment(
+    kind: 'transaction' | 'payment',
+    id: string,
+    ownerId: string,
+  ): Promise<string | null>;
+  audit(userId: string, action: string, entityId: string): Promise<void>;
+}
+export interface IBillingUnitOfWork
+  extends BillingRepositories,
+    IBaseUnitOfWork<BillingTransaction> {}
 export const BILLING_UNIT_OF_WORK = Symbol('IBillingUnitOfWork');

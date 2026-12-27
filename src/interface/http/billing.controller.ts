@@ -1,3 +1,9 @@
+import type {
+  MembershipInvoice,
+  TransactionLog,
+  Refund,
+  Dispute,
+} from '../../core/domain/billing/entities';
 // ============================================
 // BILLING CONTROLLER
 // src/interface/http/billing.controller.ts
@@ -144,7 +150,8 @@ import {
   DisputeListResponseDto,
   DisputeStatisticsResponseDto,
 } from '../../core/application/billing/dto/dispute.dto';
-import { Public } from '../../auth/decorators/public.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 
 @Controller('billing')
 export class BillingController {
@@ -214,14 +221,14 @@ export class BillingController {
   // ============================================
 
   @Post('invoices')
-  @Public()
-  // @Roles('system admin', 'platform')
-  // @Permissions('create:invoices')
+  @Roles('system admin', 'platform')
+  @Permissions('create:invoices')
   @HttpCode(HttpStatus.CREATED)
   async createMembershipInvoice(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateMembershipInvoiceDto,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.createInvoiceUseCase.execute(dto);
+    const invoice = await this.createInvoiceUseCase.execute(actor, dto);
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
@@ -229,9 +236,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:invoices')
   async listMembershipInvoices(
+    @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListMembershipInvoicesQueryDto,
   ): Promise<MembershipInvoiceListResponseDto> {
-    const result = await this.listInvoicesUseCase.execute(query);
+    const result = await this.listInvoicesUseCase.execute(actor, query);
     return {
       invoices: result.invoices.map((inv) => this.mapInvoiceToResponse(inv)),
       total: result.total,
@@ -243,10 +251,12 @@ export class BillingController {
   @Get('invoices/overdue')
   @Roles('system admin', 'platform')
   @Permissions('read:invoices')
-  async getOverdueInvoicesList(): Promise<{
+  async getOverdueInvoicesList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     invoices: MembershipInvoiceResponseDto[];
   }> {
-    const invoices = await this.getOverdueInvoicesUseCase.execute();
+    const invoices = await this.getOverdueInvoicesUseCase.execute(actor);
     return { invoices: invoices.map((inv) => this.mapInvoiceToResponse(inv)) };
   }
 
@@ -254,42 +264,54 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:invoices')
   async getInvoicesDueSoonList(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('days') days?: number,
   ): Promise<{ invoices: MembershipInvoiceResponseDto[] }> {
-    const invoices = await this.getInvoicesDueSoonUseCase.execute(days ?? 7);
+    const invoices = await this.getInvoicesDueSoonUseCase.execute(
+      actor,
+      days ?? 7,
+    );
     return { invoices: invoices.map((inv) => this.mapInvoiceToResponse(inv)) };
   }
 
   @Get('invoices/number/:invoiceNumber')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getInvoiceByInvoiceNumber(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('invoiceNumber') invoiceNumber: string,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.getInvoiceByNumberUseCase.execute(invoiceNumber);
+    const invoice = await this.getInvoiceByNumberUseCase.execute(
+      actor,
+      invoiceNumber,
+    );
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
   @Get('invoices/membership/:membershipId')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getInvoicesForMembership(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('membershipId') membershipId: string,
   ): Promise<{ invoices: MembershipInvoiceResponseDto[] }> {
-    const invoices =
-      await this.getInvoicesByMembershipUseCase.execute(membershipId);
+    const invoices = await this.getInvoicesByMembershipUseCase.execute(
+      actor,
+      membershipId,
+    );
     return { invoices: invoices.map((inv) => this.mapInvoiceToResponse(inv)) };
   }
 
   @Get('invoices/membership/:membershipId/unpaid')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUnpaidInvoicesForMembership(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('membershipId') membershipId: string,
   ): Promise<{
     invoices: MembershipInvoiceResponseDto[];
     totalUnpaid: number;
   }> {
     const [invoices, total] = await Promise.all([
-      this.getUnpaidInvoicesByMembershipUseCase.execute(membershipId),
-      this.getTotalUnpaidAmountUseCase.execute(membershipId),
+      this.getUnpaidInvoicesByMembershipUseCase.execute(actor, membershipId),
+      this.getTotalUnpaidAmountUseCase.execute(actor, membershipId),
     ]);
     return {
       invoices: invoices.map((inv) => this.mapInvoiceToResponse(inv)),
@@ -300,9 +322,10 @@ export class BillingController {
   @Get('invoices/:id')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getInvoiceById(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.getInvoiceByIdUseCase.execute(id);
+    const invoice = await this.getInvoiceByIdUseCase.execute(actor, id);
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
@@ -310,9 +333,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:invoices')
   async markInvoiceAsPaid(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.markInvoicePaidUseCase.execute(id);
+    const invoice = await this.markInvoicePaidUseCase.execute(actor, id);
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
@@ -320,9 +344,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:invoices')
   async markInvoiceAsOverdue(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.markInvoiceOverdueUseCase.execute(id);
+    const invoice = await this.markInvoiceOverdueUseCase.execute(actor, id);
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
@@ -330,9 +355,10 @@ export class BillingController {
   @Roles('system admin')
   @Permissions('delete:invoices')
   async cancelMembershipInvoice(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ invoice: MembershipInvoiceResponseDto }> {
-    const invoice = await this.cancelInvoiceUseCase.execute(id);
+    const invoice = await this.cancelInvoiceUseCase.execute(actor, id);
     return { invoice: this.mapInvoiceToResponse(invoice) };
   }
 
@@ -345,10 +371,13 @@ export class BillingController {
   @Permissions('create:transactions')
   @HttpCode(HttpStatus.CREATED)
   async createSubscription(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateSubscriptionPaymentDto,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction =
-      await this.createSubscriptionPaymentUseCase.execute(dto);
+    const transaction = await this.createSubscriptionPaymentUseCase.execute(
+      actor,
+      dto,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -356,9 +385,10 @@ export class BillingController {
   @Roles('user', 'partner', 'platform', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async createTopup(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateWalletTopupDto,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.createWalletTopupUseCase.execute(dto);
+    const transaction = await this.createWalletTopupUseCase.execute(actor, dto);
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -366,9 +396,13 @@ export class BillingController {
   @Roles('user', 'partner', 'platform', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async createServicePmt(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateServicePaymentDto,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.createServicePaymentUseCase.execute(dto);
+    const transaction = await this.createServicePaymentUseCase.execute(
+      actor,
+      dto,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -376,9 +410,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:transactions')
   async listAllTransactions(
+    @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListTransactionLogsQueryDto,
   ): Promise<TransactionLogListResponseDto> {
-    const result = await this.listTransactionsUseCase.execute(query);
+    const result = await this.listTransactionsUseCase.execute(actor, query);
     return {
       transactions: result.transactions.map((txn) =>
         this.mapTransactionToResponse(txn),
@@ -392,10 +427,13 @@ export class BillingController {
   @Get('transactions/pending')
   @Roles('system admin', 'platform')
   @Permissions('read:transactions')
-  async getPendingTransactionsList(): Promise<{
+  async getPendingTransactionsList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     transactions: TransactionLogResponseDto[];
   }> {
-    const transactions = await this.getPendingTransactionsUseCase.execute();
+    const transactions =
+      await this.getPendingTransactionsUseCase.execute(actor);
     return {
       transactions: transactions.map((txn) =>
         this.mapTransactionToResponse(txn),
@@ -406,10 +444,12 @@ export class BillingController {
   @Get('transactions/failed')
   @Roles('system admin', 'platform')
   @Permissions('read:transactions')
-  async getFailedTransactionsList(): Promise<{
+  async getFailedTransactionsList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     transactions: TransactionLogResponseDto[];
   }> {
-    const transactions = await this.getFailedTransactionsUseCase.execute();
+    const transactions = await this.getFailedTransactionsUseCase.execute(actor);
     return {
       transactions: transactions.map((txn) =>
         this.mapTransactionToResponse(txn),
@@ -421,19 +461,26 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:transactions')
   async getTransactionByRef(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('reference') reference: string,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction =
-      await this.getTransactionByReferenceUseCase.execute(reference);
+    const transaction = await this.getTransactionByReferenceUseCase.execute(
+      actor,
+      reference,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
   @Get('transactions/user/:userId')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUserTransactionsList(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ transactions: TransactionLogResponseDto[] }> {
-    const transactions = await this.getUserTransactionsUseCase.execute(userId);
+    const transactions = await this.getUserTransactionsUseCase.execute(
+      actor,
+      userId,
+    );
     return {
       transactions: transactions.map((txn) =>
         this.mapTransactionToResponse(txn),
@@ -444,27 +491,33 @@ export class BillingController {
   @Get('transactions/user/:userId/summary')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUserSummary(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ summary: TransactionSummaryResponseDto }> {
-    const summary = await this.getUserTransactionSummaryUseCase.execute(userId);
+    const summary = await this.getUserTransactionSummaryUseCase.execute(
+      actor,
+      userId,
+    );
     return { summary };
   }
 
   @Get('transactions/user/:userId/total-spent')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUserTotalSpent(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ totalSpent: number }> {
-    const totalSpent = await this.getTotalSpentUseCase.execute(userId);
+    const totalSpent = await this.getTotalSpentUseCase.execute(actor, userId);
     return { totalSpent };
   }
 
   @Get('transactions/:id')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getTransaction(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.getTransactionByIdUseCase.execute(id);
+    const transaction = await this.getTransactionByIdUseCase.execute(actor, id);
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -472,9 +525,13 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:transactions')
   async markTransactionAsPaid(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.markTransactionPaidUseCase.execute(id);
+    const transaction = await this.markTransactionPaidUseCase.execute(
+      actor,
+      id,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -482,9 +539,13 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:transactions')
   async markTransactionAsFailed(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.markTransactionFailedUseCase.execute(id);
+    const transaction = await this.markTransactionFailedUseCase.execute(
+      actor,
+      id,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -492,9 +553,13 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:transactions')
   async markTransactionAsRefunded(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ transaction: TransactionLogResponseDto }> {
-    const transaction = await this.markTransactionRefundedUseCase.execute(id);
+    const transaction = await this.markTransactionRefundedUseCase.execute(
+      actor,
+      id,
+    );
     return { transaction: this.mapTransactionToResponse(transaction) };
   }
 
@@ -506,9 +571,10 @@ export class BillingController {
   @Roles('user', 'partner', 'platform', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async requestNewRefund(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: RequestRefundDto,
   ): Promise<{ refund: RefundResponseDto }> {
-    const refund = await this.requestRefundUseCase.execute(dto);
+    const refund = await this.requestRefundUseCase.execute(actor, dto);
     return { refund: this.mapRefundToResponse(refund) };
   }
 
@@ -516,9 +582,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
   async listAllRefunds(
+    @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListRefundsQueryDto,
   ): Promise<RefundListResponseDto> {
-    const result = await this.listRefundsUseCase.execute(query);
+    const result = await this.listRefundsUseCase.execute(actor, query);
     return {
       refunds: result.refunds.map((r) => this.mapRefundToResponse(r)),
       total: result.total,
@@ -530,16 +597,20 @@ export class BillingController {
   @Get('refunds/pending')
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
-  async getPendingRefundsList(): Promise<{ refunds: RefundResponseDto[] }> {
-    const refunds = await this.getPendingRefundsUseCase.execute();
+  async getPendingRefundsList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ refunds: RefundResponseDto[] }> {
+    const refunds = await this.getPendingRefundsUseCase.execute(actor);
     return { refunds: refunds.map((r) => this.mapRefundToResponse(r)) };
   }
 
   @Get('refunds/approved')
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
-  async getApprovedRefundsList(): Promise<{ refunds: RefundResponseDto[] }> {
-    const refunds = await this.getApprovedRefundsUseCase.execute();
+  async getApprovedRefundsList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ refunds: RefundResponseDto[] }> {
+    const refunds = await this.getApprovedRefundsUseCase.execute(actor);
     return { refunds: refunds.map((r) => this.mapRefundToResponse(r)) };
   }
 
@@ -547,10 +618,12 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
   async getRefundStats(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ): Promise<{ statistics: RefundStatisticsResponseDto }> {
     const statistics = await this.getRefundStatisticsUseCase.execute(
+      actor,
       fromDate ? new Date(fromDate) : undefined,
       toDate ? new Date(toDate) : undefined,
     );
@@ -560,34 +633,42 @@ export class BillingController {
   @Get('refunds/total-refunded')
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
-  async getTotalRefunded(): Promise<{ totalRefunded: number }> {
-    const totalRefunded = await this.getTotalRefundedAmountUseCase.execute();
+  async getTotalRefunded(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ totalRefunded: number }> {
+    const totalRefunded =
+      await this.getTotalRefundedAmountUseCase.execute(actor);
     return { totalRefunded };
   }
 
   @Get('refunds/pending-amount')
   @Roles('system admin', 'platform')
   @Permissions('read:refunds')
-  async getPendingAmount(): Promise<{ pendingAmount: number }> {
-    const pendingAmount = await this.getPendingRefundAmountUseCase.execute();
+  async getPendingAmount(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ pendingAmount: number }> {
+    const pendingAmount =
+      await this.getPendingRefundAmountUseCase.execute(actor);
     return { pendingAmount };
   }
 
   @Get('refunds/user/:userId')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUserRefundsList(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ refunds: RefundResponseDto[] }> {
-    const refunds = await this.getUserRefundsUseCase.execute(userId);
+    const refunds = await this.getUserRefundsUseCase.execute(actor, userId);
     return { refunds: refunds.map((r) => this.mapRefundToResponse(r)) };
   }
 
   @Get('refunds/:id')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getRefund(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ refund: RefundResponseDto }> {
-    const refund = await this.getRefundByIdUseCase.execute(id);
+    const refund = await this.getRefundByIdUseCase.execute(actor, id);
     return { refund: this.mapRefundToResponse(refund) };
   }
 
@@ -595,10 +676,11 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:refunds')
   async approveRefundRequest(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ReviewRefundDto,
   ): Promise<{ refund: RefundResponseDto }> {
-    const refund = await this.approveRefundUseCase.execute(id, dto);
+    const refund = await this.approveRefundUseCase.execute(actor, id, dto);
     return { refund: this.mapRefundToResponse(refund) };
   }
 
@@ -606,10 +688,11 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:refunds')
   async rejectRefundRequest(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ReviewRefundDto,
   ): Promise<{ refund: RefundResponseDto }> {
-    const refund = await this.rejectRefundUseCase.execute(id, dto);
+    const refund = await this.rejectRefundUseCase.execute(actor, id, dto);
     return { refund: this.mapRefundToResponse(refund) };
   }
 
@@ -617,10 +700,11 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:refunds')
   async processRefundRequest(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ProcessRefundDto,
   ): Promise<{ refund: RefundResponseDto }> {
-    const refund = await this.processRefundUseCase.execute(id, dto);
+    const refund = await this.processRefundUseCase.execute(actor, id, dto);
     return { refund: this.mapRefundToResponse(refund) };
   }
 
@@ -632,9 +716,10 @@ export class BillingController {
   @Roles('user', 'partner', 'platform', 'system admin')
   @HttpCode(HttpStatus.CREATED)
   async createNewDispute(
+    @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateDisputeDto,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.createDisputeUseCase.execute(dto);
+    const dispute = await this.createDisputeUseCase.execute(actor, dto);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -642,9 +727,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
   async listAllDisputes(
+    @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListDisputesQueryDto,
   ): Promise<DisputeListResponseDto> {
-    const result = await this.listDisputesUseCase.execute(query);
+    const result = await this.listDisputesUseCase.execute(actor, query);
     return {
       disputes: result.disputes.map((d) => this.mapDisputeToResponse(d)),
       total: result.total,
@@ -656,46 +742,57 @@ export class BillingController {
   @Get('disputes/open')
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
-  async getOpenDisputesList(): Promise<{ disputes: DisputeResponseDto[] }> {
-    const disputes = await this.getOpenDisputesUseCase.execute();
+  async getOpenDisputesList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ disputes: DisputeResponseDto[] }> {
+    const disputes = await this.getOpenDisputesUseCase.execute(actor);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
   @Get('disputes/active')
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
-  async getActiveDisputesList(): Promise<{ disputes: DisputeResponseDto[] }> {
-    const disputes = await this.getActiveDisputesUseCase.execute();
+  async getActiveDisputesList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{ disputes: DisputeResponseDto[] }> {
+    const disputes = await this.getActiveDisputesUseCase.execute(actor);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
   @Get('disputes/escalated')
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
-  async getEscalatedDisputesList(): Promise<{
+  async getEscalatedDisputesList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     disputes: DisputeResponseDto[];
   }> {
-    const disputes = await this.getEscalatedDisputesUseCase.execute();
+    const disputes = await this.getEscalatedDisputesUseCase.execute(actor);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
   @Get('disputes/high-priority')
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
-  async getHighPriorityDisputesList(): Promise<{
+  async getHighPriorityDisputesList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     disputes: DisputeResponseDto[];
   }> {
-    const disputes = await this.getHighPriorityDisputesUseCase.execute();
+    const disputes = await this.getHighPriorityDisputesUseCase.execute(actor);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
   @Get('disputes/requiring-attention')
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
-  async getDisputesRequiringAttentionList(): Promise<{
+  async getDisputesRequiringAttentionList(
+    @CurrentUser() actor: AuthorizationActor,
+  ): Promise<{
     disputes: DisputeResponseDto[];
   }> {
-    const disputes = await this.getDisputesRequiringAttentionUseCase.execute();
+    const disputes =
+      await this.getDisputesRequiringAttentionUseCase.execute(actor);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
@@ -703,10 +800,12 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('read:disputes')
   async getDisputeStats(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ): Promise<{ statistics: DisputeStatisticsResponseDto }> {
     const statistics = await this.getDisputeStatisticsUseCase.execute(
+      actor,
       fromDate ? new Date(fromDate) : undefined,
       toDate ? new Date(toDate) : undefined,
     );
@@ -716,18 +815,20 @@ export class BillingController {
   @Get('disputes/user/:userId')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getUserDisputesList(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<{ disputes: DisputeResponseDto[] }> {
-    const disputes = await this.getUserDisputesUseCase.execute(userId);
+    const disputes = await this.getUserDisputesUseCase.execute(actor, userId);
     return { disputes: disputes.map((d) => this.mapDisputeToResponse(d)) };
   }
 
   @Get('disputes/:id')
   @Roles('user', 'partner', 'platform', 'system admin')
   async getDispute(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.getDisputeByIdUseCase.execute(id);
+    const dispute = await this.getDisputeByIdUseCase.execute(actor, id);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -735,9 +836,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:disputes')
   async startReview(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.startDisputeReviewUseCase.execute(id);
+    const dispute = await this.startDisputeReviewUseCase.execute(actor, id);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -745,10 +847,11 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:disputes')
   async escalate(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: EscalateDisputeDto,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.escalateDisputeUseCase.execute(id, dto);
+    const dispute = await this.escalateDisputeUseCase.execute(actor, id, dto);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -756,10 +859,11 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:disputes')
   async resolve(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: ResolveDisputeDto,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.resolveDisputeUseCase.execute(id, dto);
+    const dispute = await this.resolveDisputeUseCase.execute(actor, id, dto);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -767,9 +871,10 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:disputes')
   async close(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.closeDisputeUseCase.execute(id);
+    const dispute = await this.closeDisputeUseCase.execute(actor, id);
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -777,20 +882,30 @@ export class BillingController {
   @Roles('system admin', 'platform')
   @Permissions('update:disputes')
   async updatePriority(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: UpdateDisputePriorityDto,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.updateDisputePriorityUseCase.execute(id, dto);
+    const dispute = await this.updateDisputePriorityUseCase.execute(
+      actor,
+      id,
+      dto,
+    );
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
   @Patch('disputes/:id/evidence')
   @Roles('user', 'partner', 'platform', 'system admin')
   async addEvidence(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Body() dto: AddDisputeEvidenceDto,
   ): Promise<{ dispute: DisputeResponseDto }> {
-    const dispute = await this.addDisputeEvidenceUseCase.execute(id, dto);
+    const dispute = await this.addDisputeEvidenceUseCase.execute(
+      actor,
+      id,
+      dto,
+    );
     return { dispute: this.mapDisputeToResponse(dispute) };
   }
 
@@ -798,7 +913,9 @@ export class BillingController {
   // HELPER METHODS
   // ============================================
 
-  private mapInvoiceToResponse(invoice: any): MembershipInvoiceResponseDto {
+  private mapInvoiceToResponse(
+    invoice: MembershipInvoice,
+  ): MembershipInvoiceResponseDto {
     return {
       id: invoice.id,
       membershipId: invoice.membershipId,
@@ -807,15 +924,15 @@ export class BillingController {
       currency: invoice.amount.currency,
       dueDate: invoice.dueDate.toISOString(),
       status: invoice.status.getValue(),
-      isOverdue: invoice.isOverdue,
-      daysUntilDue: invoice.daysUntilDue,
+      isOverdue: invoice.isOverdue(),
+      daysUntilDue: invoice.getDaysUntilDue(),
       createdAt: invoice.createdAt.toISOString(),
       updatedAt: invoice.updatedAt.toISOString(),
     };
   }
 
   private mapTransactionToResponse(
-    transaction: any,
+    transaction: TransactionLog,
   ): TransactionLogResponseDto {
     return {
       id: transaction.id,
@@ -826,13 +943,13 @@ export class BillingController {
       status: transaction.status.getValue(),
       reference: transaction.reference,
       metadata: transaction.metadata,
-      isCredit: transaction.isCredit,
-      isDebit: transaction.isDebit,
+      isCredit: transaction.isCredit(),
+      isDebit: transaction.isDebit(),
       createdAt: transaction.createdAt.toISOString(),
     };
   }
 
-  private mapRefundToResponse(refund: any): RefundResponseDto {
+  private mapRefundToResponse(refund: Refund): RefundResponseDto {
     return {
       id: refund.id,
       userId: refund.userId,
@@ -852,7 +969,7 @@ export class BillingController {
     };
   }
 
-  private mapDisputeToResponse(dispute: any): DisputeResponseDto {
+  private mapDisputeToResponse(dispute: Dispute): DisputeResponseDto {
     return {
       id: dispute.id,
       userId: dispute.userId,
@@ -870,9 +987,9 @@ export class BillingController {
       resolvedAt: dispute.resolvedAt?.toISOString(),
       escalatedAt: dispute.escalatedAt?.toISOString(),
       escalatedTo: dispute.escalatedTo,
-      relatedEntityType: dispute.relatedEntityType,
-      relatedEntityId: dispute.relatedEntityId,
-      ageInDays: dispute.ageInDays,
+      relatedEntityType: dispute.getRelatedEntityType() ?? undefined,
+      relatedEntityId: dispute.getRelatedEntityId() ?? undefined,
+      ageInDays: dispute.getAgeInDays(),
       createdAt: dispute.createdAt.toISOString(),
       updatedAt: dispute.updatedAt.toISOString(),
     };

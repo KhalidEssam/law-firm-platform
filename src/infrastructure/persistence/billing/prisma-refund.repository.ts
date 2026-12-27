@@ -3,7 +3,8 @@
 // src/infrastructure/persistence/billing/prisma-refund.repository.ts
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import { Prisma, type Refund as RefundRow } from '@prisma/client';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   Refund,
@@ -20,7 +21,9 @@ import { RefundStatusMapper, CurrencyMapper } from './billing-enum.mapper';
 
 @Injectable()
 export class PrismaRefundRepository implements IRefundRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   // ============================================
   // CREATE
@@ -46,7 +49,9 @@ export class PrismaRefundRepository implements IRefundRepository {
   // ============================================
   // READ
   // ============================================
-  async findById(id: string): Promise<Refund | null> {
+  async findById(id: string, ownerId?: string): Promise<Refund | null> {
+    if (ownerId !== undefined)
+      return (await this.owned(ownerId, id))[0] ?? null;
     const found = await this.prisma.refund.findUnique({
       where: { id },
     });
@@ -69,12 +74,22 @@ export class PrismaRefundRepository implements IRefundRepository {
     return found.map((record) => this.toDomain(record));
   }
 
-  async findByUserId(userId: string): Promise<Refund[]> {
-    const found = await this.prisma.refund.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
-    return found.map((record) => this.toDomain(record));
+  async findByUserId(userId: string) {
+    return this.owned(userId);
+  }
+  // Older rows may carry a client-supplied owner. Verify the source in the same snapshot.
+  private async owned(userId: string, id?: string) {
+    const filter = id === undefined ? Prisma.empty : Prisma.sql`AND r.id=${id}`;
+    const rows = await this.prisma.$queryRaw<
+      RefundRow[]
+    >`SELECT r.* FROM "Refund" r
+ WHERE r."userId"=${userId} ${filter}
+ AND num_nonnulls(r."paymentId",r."transactionLogId")=1 AND (
+ EXISTS(SELECT 1 FROM "TransactionLog" t WHERE t.id=r."transactionLogId" AND t."userId"=r."userId" AND t.type <> 'refund')
+ OR EXISTS(SELECT 1 FROM "MembershipPayment" p JOIN "MembershipInvoice" i ON i.id=p."invoiceId"
+ JOIN "Membership" m ON m.id=i."membershipId" WHERE p.id=r."paymentId" AND m."userId"=r."userId"))
+ ORDER BY r."createdAt" DESC`;
+    return rows.map((row) => this.toDomain(row));
   }
 
   async list(options?: RefundListOptions): Promise<Refund[]> {
@@ -250,14 +265,14 @@ export class PrismaRefundRepository implements IRefundRepository {
       }),
       // Calculate average processing time for processed refunds
       this.prisma.$queryRaw<{ avg: number }[]>`
-                SELECT AVG(EXTRACT(EPOCH FROM ("processedAt" - "reviewedAt"))) as avg
+                SELECT AVG(EXTRACT(EPOCH FROM ("processedAt" - "reviewedAt")))::float8 as avg
                 FROM "Refund"
                 WHERE status = 'processed'
                 AND "processedAt" IS NOT NULL
                 AND "reviewedAt" IS NOT NULL
-                ${fromDate ? this.prisma.$queryRaw`AND "createdAt" >= ${fromDate}` : this.prisma.$queryRaw``}
-                ${toDate ? this.prisma.$queryRaw`AND "createdAt" <= ${toDate}` : this.prisma.$queryRaw``}
-            `.catch(() => [{ avg: null }]),
+                ${fromDate ? Prisma.sql`AND "createdAt" >= ${fromDate}` : Prisma.empty}
+                ${toDate ? Prisma.sql`AND "createdAt" <= ${toDate}` : Prisma.empty}
+            `,
     ]);
 
     return {

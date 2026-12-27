@@ -3,7 +3,8 @@
 // src/infrastructure/persistence/billing/prisma-transaction-log.repository.ts
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TransactionLog } from '../../../core/domain/billing/entities/transaction-log.entity';
 import { TransactionTypeEnum } from '../../../core/domain/billing/value-objects/transaction-type.vo';
@@ -24,7 +25,9 @@ import {
 export class PrismaTransactionLogRepository
   implements ITransactionLogRepository
 {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   // ============================================
   // CREATE
@@ -49,9 +52,9 @@ export class PrismaTransactionLogRepository
   // ============================================
   // READ
   // ============================================
-  async findById(id: string): Promise<TransactionLog | null> {
+  async findById(id: string, ownerId?: string): Promise<TransactionLog | null> {
     const found = await this.prisma.transactionLog.findUnique({
-      where: { id },
+      where: { userId: ownerId, id },
     });
     return found ? this.toDomain(found) : null;
   }

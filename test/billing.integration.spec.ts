@@ -1,473 +1,743 @@
-// ============================================
-// BILLING FINANCIAL FLOW INTEGRATION TESTS
-// test/billing.integration.spec.ts
-// ============================================
-
-/**
- * Integration tests for complete financial workflows using UoW pattern.
- * 
- * These tests verify that:
- * 1. Multi-entity transactions are atomic
- * 2. All entities are updated consistently
- * 3. Rollback works correctly on failures
- * 4. Audit trails are maintained
- */
-
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import assert from 'node:assert/strict';
+import { test, before, after } from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from 'pg';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
+import { Test } from '@nestjs/testing';
+import { Reflector } from '@nestjs/core';
+import {
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { temporaryPostgres } from './support/temporary-postgres';
 import { BillingModule } from '../src/infrastructure/modules/billing.module';
-import { PrismaModule } from '../src/prisma/prisma.module';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { RolesGuard } from '../src/auth/roles.guard';
+import { PermissionsGuard } from '../src/auth/permissions.guard';
+import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator';
+import { ProcessRefundUseCase } from '../src/core/application/billing/use-cases/refund.use-cases';
+import type { AuthorizationActor } from '../src/core/application/auth/authorization-actor';
 
-describe('Billing Financial Operations - Integration Tests', () => {
-  let app: INestApplication;
-  let prisma: PrismaService;
+let cluster: Awaited<ReturnType<typeof temporaryPostgres>>;
+let prisma: PrismaClient;
+let app: INestApplication;
+const actors: Record<string, AuthorizationActor> = {
+  owner: {
+    userId: 'owner',
+    roles: ['user'],
+    status: 'active',
+    permissions: [],
+  },
+  other: {
+    userId: 'other',
+    roles: ['partner'],
+    status: 'active',
+    permissions: [
+      'read:invoices',
+      'read:transactions',
+      'read:disputes',
+      'read:refunds',
+    ],
+  },
+  limited: {
+    userId: 'limited',
+    roles: ['platform'],
+    status: 'active',
+    permissions: [],
+  },
+  staff: {
+    userId: 'staff',
+    roles: ['platform'],
+    status: 'active',
+    permissions: [
+      'create:invoices',
+      'read:invoices',
+      'update:invoices',
+      'create:transactions',
+      'read:transactions',
+      'update:transactions',
+      'read:refunds',
+      'update:refunds',
+      'read:disputes',
+      'update:disputes',
+    ],
+  },
+};
+async function http(
+  actor: string,
+  method: 'get' | 'post' | 'patch',
+  path: string,
+  status: number,
+  data?: object,
+) {
+  const req = request(app.getHttpServer())
+    [method]('/billing/' + path)
+    .set('x-test-user', actor);
+  const response = await (data ? req.send(data) : req);
+  assert.equal(
+    response.status,
+    status,
+    actor + ' ' + method + ' ' + path + ': ' + JSON.stringify(response.body),
+  );
+  return response.body;
+}
+const get = (as: string, path: string, status = 200) =>
+  http(as, 'get', path, status);
+const post = (as: string, path: string, data: object, status = 201) =>
+  http(as, 'post', path, status, data);
+const patch = (as: string, path: string, data: object = {}, status = 200) =>
+  http(as, 'patch', path, status, data);
 
-  beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [BillingModule, PrismaModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
-    prisma = moduleFixture.get(PrismaService);
-  });
-
-  afterAll(async () => {
-    await app.close();
-  });
-
-  beforeEach(async () => {
-    // Clean up test data
-    await prisma.transactionLog.deleteMany({});
-    await prisma.refund.deleteMany({});
-    await prisma.dispute.deleteMany({});
-    await prisma.membershipInvoice.deleteMany({});
-  });
-
-  describe('Refund Processing Workflow - Atomic Transactions', () => {
-    it('should process refund and create transaction log atomically', async () => {
-      // Arrange: Create a transaction log first
-      const originalTxn = await prisma.transactionLog.create({
-        data: {
-          userId: 'user-123',
-          type: 'SERVICE_PAYMENT',
-          amount: 100,
-          currency: 'SAR',
-          status: 'SUCCESS',
-          reference: 'TXN-001',
-        },
-      });
-
-      // Create a refund request
-      const refund = await prisma.refund.create({
-        data: {
-          userId: 'user-123',
-          amount: 100,
-          currency: 'SAR',
-          reason: 'Quality issue',
-          status: 'APPROVED',
-          transactionLogId: originalTxn.id,
-          reviewedBy: 'admin-456',
-          reviewedAt: new Date(),
-        },
-      });
-
-      // Act: Process the refund
-      const response = await request(app.getHttpServer())
-        .post(`/billing/refunds/${refund.id}/process`)
-        .send({
-          refundReference: 'REF-2024-001',
-        })
-        .set('Authorization', 'Bearer token');
-
-      // Assert
-      expect(response.status).toBe(200);
-
-      // Verify refund was updated
-      const updatedRefund = await prisma.refund.findUnique({
-        where: { id: refund.id },
-      });
-      expect(updatedRefund?.status).toBe('PROCESSED');
-      expect(updatedRefund?.processedAt).toBeDefined();
-
-      // Verify transaction log was created in same transaction
-      const refundLog = await prisma.transactionLog.findFirst({
-        where: {
-          userId: 'user-123',
-          type: 'REFUND',
-          relatedRefundId: refund.id,
-        },
-      });
-      expect(refundLog).toBeDefined();
-      expect(refundLog?.amount).toBe(100);
-      expect(refundLog?.status).toBe('SUCCESS');
-    });
-
-    it('should rollback refund and transaction log on failure', async () => {
-      // Arrange
-      const originalTxn = await prisma.transactionLog.create({
-        data: {
-          userId: 'user-123',
-          type: 'SERVICE_PAYMENT',
-          amount: 100,
-          currency: 'SAR',
-          status: 'SUCCESS',
-          reference: 'TXN-001',
-        },
-      });
-
-      const refund = await prisma.refund.create({
-        data: {
-          userId: 'user-123',
-          amount: 100,
-          currency: 'SAR',
-          reason: 'Invalid reason',
-          status: 'PENDING', // Not approved
-          transactionLogId: originalTxn.id,
-        },
-      });
-
-      // Act: Try to process non-approved refund
-      const response = await request(app.getHttpServer())
-        .post(`/billing/refunds/${refund.id}/process`)
-        .send({
-          refundReference: 'REF-2024-001',
-        })
-        .set('Authorization', 'Bearer token');
-
-      // Assert: Should fail
-      expect(response.status).toBe(400);
-
-      // Verify refund was NOT updated (rollback)
-      const unchangedRefund = await prisma.refund.findUnique({
-        where: { id: refund.id },
-      });
-      expect(unchangedRefund?.status).toBe('PENDING');
-      expect(unchangedRefund?.processedAt).toBeNull();
-
-      // Verify no transaction log was created
-      const refundLogs = await prisma.transactionLog.findMany({
-        where: {
-          relatedRefundId: refund.id,
-        },
-      });
-      expect(refundLogs).toHaveLength(0);
-    });
-
-    it('should handle concurrent refund approvals safely', async () => {
-      // Arrange: Create multiple refund requests
-      const refunds = await Promise.all([
-        prisma.refund.create({
-          data: {
-            userId: 'user-123',
-            amount: 100,
-            currency: 'SAR',
-            reason: 'Issue 1',
-            status: 'PENDING',
-          },
-        }),
-        prisma.refund.create({
-          data: {
-            userId: 'user-123',
-            amount: 50,
-            currency: 'SAR',
-            reason: 'Issue 2',
-            status: 'PENDING',
-          },
-        }),
-      ]);
-
-      // Act: Approve both refunds concurrently
-      const approvals = refunds.map((refund) =>
-        request(app.getHttpServer())
-          .put(`/billing/refunds/${refund.id}/approve`)
-          .send({
-            reviewedBy: 'admin-456',
-            reviewNotes: 'Approved',
-          })
-          .set('Authorization', 'Bearer token'),
+before(async () => {
+  // Even an unusable application connection must have no effect on these tests.
+  process.env.DATABASE_URL = 'postgresql://unavailable@127.0.0.1:1/forbidden';
+  cluster = await temporaryPostgres();
+  const connection = new Client(cluster.config);
+  await connection.connect();
+  try {
+    const root = join(__dirname, '../prisma/migrations');
+    for (const name of readdirSync(root)
+      .filter((name) => /^\d/.test(name))
+      .sort()) {
+      await connection.query(
+        readFileSync(join(root, name, 'migration.sql'), 'utf8'),
       );
+    }
+  } finally {
+    await connection.end();
+  }
+  prisma = new PrismaClient({ adapter: new PrismaPg(cluster.config) });
+  const module = await Test.createTestingModule({ imports: [BillingModule] })
+    .overrideProvider(PrismaService)
+    .useValue(prisma)
+    .compile();
+  app = module.createNestApplication();
+  const reflector = new Reflector();
+  // Only upstream identity verification is stubbed. Use production authorization and validation.
+  app.useGlobalGuards(
+    {
+      canActivate(ctx) {
+        if (
+          reflector.getAllAndOverride(IS_PUBLIC_KEY, [
+            ctx.getHandler(),
+            ctx.getClass(),
+          ])
+        )
+          return true;
+        const req = ctx.switchToHttp().getRequest();
+        const actor = actors[req.headers['x-test-user']];
+        if (!actor) throw new UnauthorizedException();
+        req.user = actor;
+        return true;
+      },
+    },
+    new RolesGuard(reflector),
+    new PermissionsGuard(reflector),
+  );
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    }),
+  );
+  await app.init();
+  const tier = await prisma.membershipTier.create({
+    data: { name: 'test', price: 50 },
+  });
+  for (const id of Object.keys(actors)) {
+    await prisma.user.create({
+      data: { id, username: id, email: id + '@example.test' },
+    });
+    await prisma.membership.create({
+      data: { id: 'm-' + id, userId: id, tierId: tier.id },
+    });
+    await prisma.paymentMethod.create({
+      data: { id: 'card-' + id, userId: id, type: 'mada', isActive: true },
+    });
+    await prisma.serviceRequest.create({
+      data: {
+        id: 'service-' + id,
+        subscriberId: id,
+        requestNumber: id,
+        serviceType: 'test',
+        description: 'test',
+      },
+    });
+    await prisma.transactionLog.create({
+      data: {
+        id: 'paid-' + id,
+        userId: id,
+        type: 'service_payment',
+        reference: 'service-' + id,
+        amount: 35,
+        status: 'paid',
+      },
+    });
+    await prisma.membershipInvoice.create({
+      data: {
+        id: 'inv-' + id,
+        membershipId: 'm-' + id,
+        invoiceNumber: 'n-' + id,
+        amount: 25,
+        dueDate: new Date(),
+        status: 'paid',
+      },
+    });
+    await prisma.membershipPayment.create({
+      data: {
+        id: 'payment-' + id,
+        invoiceId: 'inv-' + id,
+        provider: 'test',
+        amount: 25,
+        status: 'paid',
+      },
+    });
+  }
+});
+after(async () => {
+  try {
+    await app?.close();
+    await prisma?.$disconnect();
+  } finally {
+    cluster?.close();
+  }
+});
 
-      const responses = await Promise.all(approvals);
+test('invoice issuance requires authentication, staff role, permission and real membership', async () => {
+  const data = { membershipId: 'm-owner', amount: 42, dueDate: '2030-01-01' };
+  await post('anonymous', 'invoices', data, 401);
+  await post('owner', 'invoices', data, 403);
+  await post('limited', 'invoices', data, 403);
+  await post('staff', 'invoices', { ...data, membershipId: 'absent' }, 404);
+  const { invoice } = await post('staff', 'invoices', data);
+  assert.equal(typeof invoice.isOverdue, 'boolean');
+  assert.equal(
+    await prisma.membershipInvoice.count({ where: { amount: 42 } }),
+    1,
+  );
+  assert.equal(
+    await prisma.auditLog.count({
+      where: {
+        action: 'billing.invoice.create',
+        entityId: invoice.id,
+        userId: 'staff',
+      },
+    }),
+    1,
+  );
+  for (const path of [
+    'invoices/' + invoice.id,
+    'invoices/number/' + invoice.invoiceNumber,
+    'invoices/membership/m-owner',
+    'invoices/membership/m-owner/unpaid',
+  ]) {
+    await get('owner', path);
+    await get('other', path, 404);
+    await get('limited', path, 404);
+    await get('staff', path);
+  }
+  const unpaid = await get('owner', 'invoices/membership/m-owner/unpaid');
+  assert.equal(unpaid.totalUnpaid, 42);
+  assert.equal(unpaid.invoices.length, 1);
+  await patch('owner', 'invoices/' + invoice.id + '/paid', {}, 403);
+  assert.equal(
+    (await patch('staff', 'invoices/' + invoice.id + '/paid')).invoice.status,
+    'paid',
+  );
+  await patch('staff', 'invoices/' + invoice.id + '/paid', {}, 409);
+});
 
-      // Assert: Both should succeed without data corruption
-      responses.forEach((resp) => {
-        expect(resp.status).toBe(200);
-      });
+test('customer transactions derive the owner and verify service and payment method references', async () => {
+  const amount = 20;
+  for (const [path, key, ref] of [
+    ['transactions/wallet-topup', 'paymentMethodId', 'card-'],
+    ['transactions/service-payment', 'serviceRequestId', 'service-'],
+  ]) {
+    await post('owner', path, { amount }, 400);
+    await post('owner', path, { amount, [key]: ref + 'other' }, 404);
+    await post(
+      'owner',
+      path,
+      { amount, [key]: ref + 'owner', userId: 'other' },
+      404,
+    );
+    const { transaction } = await post('owner', path, {
+      amount,
+      [key]: ref + 'owner',
+      metadata: { membershipId: 'invalid' },
+    });
+    assert.equal(transaction.userId, 'owner');
+    assert.equal(transaction.metadata.membershipId, undefined);
+    assert.equal(typeof transaction.isCredit, 'boolean');
+    await get('other', 'transactions/' + transaction.id, 404);
+    await get('owner', 'transactions/' + transaction.id);
+  }
+  await prisma.paymentMethod.update({
+    where: { id: 'card-owner' },
+    data: { deletedAt: new Date() },
+  });
+  await post(
+    'owner',
+    'transactions/wallet-topup',
+    { amount, paymentMethodId: 'card-owner' },
+    404,
+  );
+  assert.equal(await prisma.transactionLog.count({ where: { amount } }), 2);
+  const subscription = { amount, userId: 'owner', membershipId: 'm-owner' };
+  await post(
+    'staff',
+    'transactions/subscription',
+    { ...subscription, membershipId: 'm-other' },
+    404,
+  );
+  await post('owner', 'transactions/subscription', subscription, 403);
+  await post('staff', 'transactions/subscription', subscription);
+});
+test('protected transaction history, summary, total and global reads', async () => {
+  for (const path of [
+    'transactions/user/owner',
+    'transactions/user/owner/summary',
+    'transactions/user/owner/total-spent',
+    'transactions/paid-owner',
+  ]) {
+    await get('owner', path);
+    await get('other', path, 404);
+    await get('staff', path);
+    await get('limited', path, 404);
+  }
+  assert.equal(
+    (await get('owner', 'transactions/user/owner/summary')).summary.totalDebits,
+    35,
+  );
+  assert.equal(
+    (await get('owner', 'transactions/user/owner/total-spent')).totalSpent,
+    35,
+  );
+  for (const path of [
+    'invoices',
+    'transactions',
+    'refunds',
+    'refunds/statistics',
+    'disputes',
+    'disputes/statistics',
+  ]) {
+    await get('other', path, 403);
+    await get('limited', path, 403);
+    await get('staff', path);
+  }
+});
 
-      // Verify both refunds are approved
-      const approvedRefunds = await prisma.refund.findMany({
-        where: { status: 'APPROVED' },
-      });
-      expect(approvedRefunds).toHaveLength(2);
-      expect(approvedRefunds).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: refunds[0].id }),
-          expect.objectContaining({ id: refunds[1].id }),
-        ]),
+const refund = { amount: 25, reason: 'Service was cancelled' };
+test('refund verifies membership payment through invoice, rejects forged fields and protects history', async () => {
+  await post('owner', 'refunds', refund, 400);
+  await post(
+    'owner',
+    'refunds',
+    { ...refund, paymentId: 'payment-other' },
+    404,
+  );
+  await post(
+    'owner',
+    'refunds',
+    { ...refund, transactionLogId: 'paid-other' },
+    404,
+  );
+  await post(
+    'owner',
+    'refunds',
+    { ...refund, paymentId: 'payment-owner', transactionLogId: 'paid-owner' },
+    400,
+  );
+  assert.equal(await prisma.refund.count(), 0);
+  const {
+    refund: { id },
+  } = await post('owner', 'refunds', { ...refund, paymentId: 'payment-owner' });
+  for (const path of ['refunds/' + id, 'refunds/user/owner']) {
+    await get('other', path, 404);
+    await get('owner', path);
+    await get('staff', path);
+  }
+  await patch('owner', 'refunds/' + id + '/approve', {}, 403);
+  await patch(
+    'staff',
+    'refunds/' + id + '/approve',
+    { reviewedBy: 'someone' },
+    400,
+  );
+  await patch(
+    'staff',
+    'refunds/' + id + '/process',
+    { refundReference: 'invalid' },
+    409,
+  );
+  assert.equal(
+    (await patch('staff', 'refunds/' + id + '/reject')).refund.reviewedBy,
+    'staff',
+  );
+});
+
+test('concurrent approvals commit once and processing updates both logs atomically', async () => {
+  const {
+    refund: { id },
+  } = await post('owner', 'refunds', {
+    ...refund,
+    amount: 35,
+    transactionLogId: 'paid-owner',
+  });
+  const path = '/billing/refunds/' + id + '/approve';
+  const responses = await Promise.all(
+    [1, 2].map(() =>
+      request(app.getHttpServer())
+        .patch(path)
+        .set('x-test-user', 'staff')
+        .send({}),
+    ),
+  );
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { entityId: id, action: 'billing.refund.approve' },
+    }),
+    1,
+  );
+  const processed = await patch('staff', 'refunds/' + id + '/process', {
+    refundReference: 'reference',
+  });
+  assert.equal(processed.refund.reviewedBy, 'staff');
+  assert.equal(processed.refund.status, 'processed');
+  assert.equal(
+    await prisma.transactionLog.count({
+      where: {
+        userId: 'owner',
+        type: 'refund',
+        reference: 'paid-owner',
+        status: 'paid',
+        amount: 35,
+      },
+    }),
+    1,
+  );
+  assert.equal(
+    (
+      await prisma.transactionLog.findUniqueOrThrow({
+        where: { id: 'paid-owner' },
+      })
+    ).status,
+    'refunded',
+  );
+  await patch(
+    'staff',
+    'refunds/' + id + '/process',
+    { refundReference: 'repeat' },
+    409,
+  );
+});
+test('legacy and reassigned refund sources cannot be disclosed to the wrong payer or processed', async () => {
+  const {
+    refund: { id },
+  } = await post('other', 'refunds', {
+    ...refund,
+    transactionLogId: 'paid-other',
+  });
+  await patch('staff', 'refunds/' + id + '/approve');
+  await prisma.transactionLog.update({
+    where: { id: 'paid-other' },
+    data: { userId: 'limited' },
+  });
+  await get('other', 'refunds/' + id, 404);
+  assert.equal((await get('other', 'refunds/user/other')).refunds.length, 0);
+  await patch(
+    'staff',
+    'refunds/' + id + '/process',
+    { refundReference: 'blocked' },
+    404,
+  );
+  assert.equal(
+    (await prisma.refund.findUniqueOrThrow({ where: { id } })).status,
+    'approved',
+  );
+  assert.equal(
+    await prisma.transactionLog.count({ where: { reference: 'paid-other' } }),
+    0,
+  );
+  const legacy = await prisma.refund.create({
+    data: { ...refund, userId: 'owner', status: 'approved' },
+  });
+  await patch(
+    'staff',
+    'refunds/' + legacy.id + '/process',
+    { refundReference: 'blocked' },
+    409,
+  );
+});
+
+const matter = {
+  reason: 'Incorrect billing',
+  description: 'The service was not performed as agreed',
+};
+test('disputes check all four source types and deny foreign or deleted matters', async () => {
+  const base = {
+    subscriberId: 'owner',
+    description: 'test',
+    subject: 'subject',
+  };
+  await prisma.consultationRequest.create({
+    data: {
+      ...base,
+      id: 'consultation',
+      requestNumber: 'one',
+      consultationType: 'test',
+    },
+  });
+  await prisma.legalOpinionRequest.create({
+    data: { ...base, id: 'opinion', requestNumber: 'two' },
+  });
+  await prisma.litigationCase.create({
+    data: {
+      subscriberId: 'owner',
+      description: 'test',
+      id: 'case',
+      title: 'test',
+      caseType: 'test',
+      caseNumber: 'three',
+    },
+  });
+  await post(
+    'owner',
+    'disputes',
+    {
+      ...matter,
+      consultationId: 'consultation',
+      serviceRequestId: 'service-owner',
+    },
+    400,
+  );
+  for (const [field, id] of [
+    ['consultationId', 'consultation'],
+    ['legalOpinionId', 'opinion'],
+    ['litigationCaseId', 'case'],
+    ['serviceRequestId', 'service-owner'],
+  ]) {
+    const body = { ...matter, [field]: id };
+    const { dispute } = await post('owner', 'disputes', body);
+    assert.equal(dispute.relatedEntityId, id);
+    assert.equal(typeof dispute.ageInDays, 'number');
+    await post('other', 'disputes', body, 404);
+    await post('owner', 'disputes', body, 409);
+    await get('other', 'disputes/' + dispute.id, 404);
+    await get('owner', 'disputes/' + dispute.id);
+  }
+  await get('other', 'disputes/user/owner', 404);
+  assert.equal((await get('owner', 'disputes/user/owner')).disputes.length, 4);
+  await prisma.litigationCase.update({
+    where: { id: 'case' },
+    data: { deletedAt: new Date() },
+  });
+  assert.equal((await get('owner', 'disputes/user/owner')).disputes.length, 3);
+  await post('owner', 'disputes', { ...matter, litigationCaseId: 'case' }, 404);
+});
+
+test('evidence and resolution enforce source ownership, staff grants and actor attribution', async () => {
+  const { id } = await prisma.dispute.create({
+    data: { ...matter, userId: 'other', serviceRequestId: 'service-other' },
+  });
+  const path = 'disputes/' + id;
+  const evidence = { evidence: { document: 'receipt' } };
+  await patch('owner', path + '/evidence', evidence, 404);
+  await patch('limited', path + '/evidence', evidence, 404);
+  assert.equal(
+    (await prisma.dispute.findUniqueOrThrow({ where: { id } })).evidence,
+    null,
+  );
+  await patch('other', path + '/evidence', evidence);
+  await patch('staff', path + '/evidence', { evidence: { review: 'added' } });
+  const resolution = { resolution: 'Corrected invoice issued' };
+  await patch(
+    'staff',
+    path + '/resolve',
+    { ...resolution, resolvedBy: 'other' },
+    400,
+  );
+  await patch('limited', path + '/resolve', resolution, 403);
+  const result = await patch('staff', path + '/resolve', resolution);
+  assert.equal(result.dispute.resolvedBy, 'staff');
+  assert.deepEqual(result.dispute.evidence, {
+    document: 'receipt',
+    review: 'added',
+  });
+  await patch('other', path + '/evidence', evidence, 409);
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { action: 'billing.dispute.evidence', entityId: id },
+    }),
+    2,
+  );
+});
+
+test('legacy owner mismatches remain hidden and cannot receive evidence', async () => {
+  const { id } = await prisma.dispute.create({
+    data: { ...matter, userId: 'other', serviceRequestId: 'service-owner' },
+  });
+  await get('other', 'disputes/' + id, 404);
+  await patch(
+    'staff',
+    'disputes/' + id + '/evidence',
+    { evidence: { doc: 'blocked' } },
+    404,
+  );
+  assert.equal(
+    (await get('other', 'disputes/user/other')).disputes.some(
+      (d: { id: string }) => d.id === id,
+    ),
+    false,
+  );
+});
+
+test('a failure writing the audit entry rolls back the financial mutation', async () => {
+  const processRefund = app.get(ProcessRefundUseCase);
+  const { id } = await prisma.refund.create({
+    data: {
+      ...refund,
+      userId: 'staff',
+      transactionLogId: 'paid-staff',
+      status: 'approved',
+    },
+  });
+  // A missing audit actor violates the audit FK after all three ledger writes.
+  await assert.rejects(
+    processRefund.execute({ ...actors.staff, userId: 'nonexistent' }, id, {
+      refundReference: 'rollback',
+    }),
+    { code: 'P2003' },
+  );
+  assert.equal(
+    (await prisma.refund.findUniqueOrThrow({ where: { id } })).status,
+    'approved',
+  );
+  assert.equal(
+    (
+      await prisma.transactionLog.findUniqueOrThrow({
+        where: { id: 'paid-staff' },
+      })
+    ).status,
+    'paid',
+  );
+  assert.equal(
+    await prisma.transactionLog.count({ where: { reference: 'paid-staff' } }),
+    0,
+  );
+});
+
+test('a transfer racing a service payment cannot charge the stale owner', async () => {
+  const id = 'transfer';
+  await prisma.serviceRequest.create({
+    data: {
+      id,
+      subscriberId: 'owner',
+      requestNumber: id,
+      description: 'test',
+      serviceType: 'test',
+    },
+  });
+  const lock = new Client(cluster.config);
+  await lock.connect();
+  try {
+    await lock.query('BEGIN');
+    await lock.query(
+      'UPDATE "ServiceRequest" SET "subscriberId"=$1 WHERE id=$2',
+      ['other', id],
+    );
+    const pending = request(app.getHttpServer())
+      .post('/billing/transactions/service-payment')
+      .set('x-test-user', 'owner')
+      .send({ amount: 50, serviceRequestId: id })
+      .then((r) => r.status);
+    const deadline = Date.now() + 5000;
+    let blocked = false;
+    while (!blocked && Date.now() < deadline) {
+      const result = await lock.query(
+        'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))',
       );
-    });
+      blocked = !!result.rowCount;
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await lock.query('COMMIT');
+    assert.equal(await pending, 409);
+    assert.ok(blocked);
+    await post(
+      'owner',
+      'transactions/service-payment',
+      { amount: 50, serviceRequestId: id },
+      404,
+    );
+    assert.equal(
+      await prisma.transactionLog.count({ where: { reference: id } }),
+      0,
+    );
+  } finally {
+    await lock.end();
+  }
+});
+
+test('simultaneous dispute resolutions have one winner and one audit entry', async () => {
+  const { id } = await prisma.dispute.create({
+    data: { ...matter, userId: 'limited', serviceRequestId: 'service-limited' },
   });
+  const results = await Promise.all(
+    [1, 2].map((i) =>
+      request(app.getHttpServer())
+        .patch('/billing/disputes/' + id + '/resolve')
+        .set('x-test-user', 'staff')
+        .send({ resolution: 'Invoice corrected ' + i }),
+    ),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { entityId: id, action: 'billing.dispute.resolve' },
+    }),
+    1,
+  );
+});
 
-  describe('Dispute Resolution Workflow - Multi-Entity Transactions', () => {
-    it('should resolve dispute and create refund atomically', async () => {
-      // Arrange: Create a consultation and dispute
-      const dispute = await prisma.dispute.create({
-        data: {
-          userId: 'user-123',
-          reason: 'Poor service quality',
-          description: 'Service did not meet expectations',
-          consultationId: 'cons-456',
-          status: 'OPEN',
-          priority: 'HIGH',
-        },
-      });
-
-      // Act: Resolve dispute with refund
-      const response = await request(app.getHttpServer())
-        .post(`/billing/disputes/${dispute.id}/resolve`)
-        .send({
-          resolvedBy: 'manager-789',
-          resolution: 'Refund issued',
-          resolutionData: {
-            refundAmount: 100,
-            reason: 'Service quality issue',
-          },
-        })
-        .set('Authorization', 'Bearer token');
-
-      // Assert
-      expect(response.status).toBe(200);
-
-      // Verify dispute was resolved
-      const resolvedDispute = await prisma.dispute.findUnique({
-        where: { id: dispute.id },
-      });
-      expect(resolvedDispute?.status).toBe('RESOLVED');
-      expect(resolvedDispute?.resolvedBy).toBe('manager-789');
-      expect(resolvedDispute?.resolvedAt).toBeDefined();
-
-      // Verify refund was created in same transaction
-      const relatedRefund = await prisma.refund.findFirst({
-        where: {
-          userId: 'user-123',
-          amount: 100,
-        },
-      });
-      expect(relatedRefund).toBeDefined();
-    });
-
-    it('should maintain data consistency during concurrent dispute resolutions', async () => {
-      // Arrange: Create multiple disputes
-      const disputes = await Promise.all([
-        prisma.dispute.create({
-          data: {
-            userId: 'user-123',
-            reason: 'Issue 1',
-            description: 'Description 1',
-            consultationId: 'cons-456',
-            status: 'UNDER_REVIEW',
-            priority: 'MEDIUM',
-          },
-        }),
-        prisma.dispute.create({
-          data: {
-            userId: 'user-456',
-            reason: 'Issue 2',
-            description: 'Description 2',
-            consultationId: 'cons-789',
-            status: 'UNDER_REVIEW',
-            priority: 'MEDIUM',
-          },
-        }),
-      ]);
-
-      // Act: Resolve both concurrently
-      const resolutions = disputes.map((dispute) =>
-        request(app.getHttpServer())
-          .post(`/billing/disputes/${dispute.id}/resolve`)
-          .send({
-            resolvedBy: 'manager-789',
-            resolution: 'Refund issued',
-            resolutionData: { refundAmount: 100 },
-          })
-          .set('Authorization', 'Bearer token'),
-      );
-
-      const responses = await Promise.all(resolutions);
-
-      // Assert: No corruption or race conditions
-      responses.forEach((resp) => {
-        expect(resp.status).toBe(200);
-      });
-
-      const resolvedDisputes = await prisma.dispute.findMany({
-        where: { status: 'RESOLVED' },
-      });
-      expect(resolvedDisputes).toHaveLength(2);
-    });
+test('payment confirmation rechecks ownership and never posts against a reassigned service', async () => {
+  const { transaction } = await post('owner', 'transactions/service-payment', {
+    serviceRequestId: 'service-owner',
+    amount: 90,
   });
-
-  describe('Invoice Payment Workflow - Transaction Tracking', () => {
-    it('should mark invoice as paid and create transaction atomically', async () => {
-      // Arrange
-      const invoice = await prisma.membershipInvoice.create({
-        data: {
-          membershipId: 'mem-123',
-          invoiceNumber: 'INV-2024-001',
-          amount: 500,
-          currency: 'SAR',
-          status: 'ISSUED',
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
-      });
-
-      // Act: Pay invoice
-      const response = await request(app.getHttpServer())
-        .post(`/billing/invoices/${invoice.id}/pay`)
-        .send({
-          paymentReference: 'PAY-2024-001',
-          amount: 500,
-        })
-        .set('Authorization', 'Bearer token');
-
-      // Assert
-      expect(response.status).toBe(200);
-
-      // Verify invoice status changed
-      const paidInvoice = await prisma.membershipInvoice.findUnique({
-        where: { id: invoice.id },
-      });
-      expect(paidInvoice?.status).toBe('PAID');
-      expect(paidInvoice?.paidAt).toBeDefined();
-
-      // Verify transaction was recorded
-      const transaction = await prisma.transactionLog.findFirst({
-        where: {
-          relatedInvoiceId: invoice.id,
-          type: 'INVOICE_PAYMENT',
-        },
-      });
-      expect(transaction).toBeDefined();
-      expect(transaction?.amount).toBe(500);
-    });
+  await prisma.serviceRequest.update({
+    where: { id: 'service-owner' },
+    data: { subscriberId: 'other' },
   });
-
-  describe('Financial Reporting - Data Consistency', () => {
-    it('should generate accurate financial reports from transactional data', async () => {
-      // Arrange: Create various transactions
-      await prisma.transactionLog.createMany({
-        data: [
-          {
-            userId: 'user-123',
-            type: 'SERVICE_PAYMENT',
-            amount: 100,
-            currency: 'SAR',
-            status: 'SUCCESS',
-            reference: 'TXN-001',
-          },
-          {
-            userId: 'user-123',
-            type: 'REFUND',
-            amount: 50,
-            currency: 'SAR',
-            status: 'SUCCESS',
-            reference: 'REF-001',
-          },
-          {
-            userId: 'user-456',
-            type: 'SERVICE_PAYMENT',
-            amount: 200,
-            currency: 'SAR',
-            status: 'SUCCESS',
-            reference: 'TXN-002',
-          },
-        ],
-      });
-
-      // Act: Get financial summary
-      const response = await request(app.getHttpServer())
-        .get('/billing/transactions/summary')
-        .set('Authorization', 'Bearer token');
-
-      // Assert: Data should be consistent and accurate
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual(
-        expect.objectContaining({
-          totalIncome: 300, // 100 + 200
-          totalRefunds: 50,
-          netIncome: 250, // 300 - 50
-          transactionCount: 3,
-        }),
-      );
-    });
-  });
-
-  describe('Error Recovery & Transaction Safety', () => {
-    it('should not create partial records on validation failure', async () => {
-      // Arrange: Create conditions for validation failure
-      const invalidRefundData = {
-        userId: '',  // Empty - invalid
-        amount: -100, // Negative - invalid
-        reason: 'Test',
-      };
-
-      // Act: Try to create invalid refund
-      const response = await request(app.getHttpServer())
-        .post('/billing/refunds')
-        .send(invalidRefundData)
-        .set('Authorization', 'Bearer token');
-
-      // Assert
-      expect(response.status).toBe(400);
-
-      // Verify no refund was created (rollback)
-      const refunds = await prisma.refund.findMany();
-      expect(refunds).toHaveLength(0);
-    });
-
-    it('should maintain referential integrity during bulk operations', async () => {
-      // Arrange: Create refund with transaction log reference
-      const txn = await prisma.transactionLog.create({
-        data: {
-          userId: 'user-123',
-          type: 'SERVICE_PAYMENT',
-          amount: 100,
-          currency: 'SAR',
-          status: 'SUCCESS',
-          reference: 'TXN-001',
-        },
-      });
-
-      const refund = await prisma.refund.create({
-        data: {
-          userId: 'user-123',
-          amount: 100,
-          currency: 'SAR',
-          reason: 'Quality issue',
-          status: 'APPROVED',
-          transactionLogId: txn.id,
-        },
-      });
-
-      // Act: Process refund (creates related transaction)
-      await request(app.getHttpServer())
-        .post(`/billing/refunds/${refund.id}/process`)
-        .send({
-          refundReference: 'REF-2024-001',
-        })
-        .set('Authorization', 'Bearer token');
-
-      // Assert: Verify all relationships are intact
-      const updatedRefund = await prisma.refund.findUnique({
-        where: { id: refund.id },
-        include: { transactionLog: true },
-      });
-
-      expect(updatedRefund?.transactionLogId).toBe(txn.id);
-      expect(updatedRefund?.transactionLog).toBeDefined();
-    });
-  });
+  await patch('staff', 'transactions/' + transaction.id + '/paid', {}, 404);
+  assert.equal(
+    (
+      await prisma.transactionLog.findUniqueOrThrow({
+        where: { id: transaction.id },
+      })
+    ).status,
+    'pending',
+  );
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { entityId: transaction.id, action: 'billing.transaction.pay' },
+    }),
+    0,
+  );
+  const { transaction: other } = await post(
+    'other',
+    'transactions/service-payment',
+    { serviceRequestId: 'service-owner', amount: 90 },
+  );
+  assert.equal(
+    (await patch('staff', 'transactions/' + other.id + '/paid')).transaction
+      .status,
+    'paid',
+  );
 });

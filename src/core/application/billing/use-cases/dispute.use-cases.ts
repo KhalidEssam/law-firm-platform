@@ -1,3 +1,6 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { BillingAccessPolicy, selfId } from '../policies/billing-access.policy';
+import { requireMatter } from '../policies/billing-ownership.policy';
 // ============================================
 // DISPUTE USE CASES
 // src/core/application/billing/use-cases/dispute.use-cases.ts
@@ -5,9 +8,8 @@
 
 import {
   Injectable,
-  Inject,
   NotFoundException,
-  BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { Dispute } from '../../../domain/billing/entities/dispute.entity';
 import { DisputeStatusEnum } from '../../../domain/billing/value-objects/dispute-status.vo';
@@ -16,14 +18,10 @@ import {
   PriorityEnum,
 } from '../../../domain/billing/value-objects/priority.vo';
 import {
-  type IDisputeRepository,
   DisputeListOptions,
   DisputeStatistics,
 } from '../../../domain/billing/ports/dispute.repository';
-import {
-  type IBillingUnitOfWork,
-  BILLING_UNIT_OF_WORK,
-} from '../../../domain/billing/ports/billing.uow';
+
 import {
   CreateDisputeDto,
   EscalateDisputeDto,
@@ -38,66 +36,36 @@ import {
 // ============================================
 @Injectable()
 export class CreateDisputeUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateDisputeDto,
+  ): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.create', async (db) => {
+      const userId = selfId(actor, dto.userId);
+      const { kind, id } = await requireMatter(db, dto, userId, true);
+      if (await db.disputes.hasActiveDispute(kind, id))
+        throw new ConflictException(
+          'An active dispute already exists for this entity',
+        );
+      const dispute = Dispute.create({
+        userId,
+        reason: dto.reason,
+        description: dto.description,
+        relatedEntity: {
+          consultationId: dto.consultationId,
+          legalOpinionId: dto.legalOpinionId,
+          serviceRequestId: dto.serviceRequestId,
+          litigationCaseId: dto.litigationCaseId,
+        },
+        evidence: dto.evidence,
+        priority: dto.priority
+          ? Priority.create(dto.priority)
+          : Priority.normal(),
+      });
 
-  async execute(dto: CreateDisputeDto): Promise<Dispute> {
-    // Validate that at least one related entity is provided
-    if (
-      !dto.consultationId &&
-      !dto.legalOpinionId &&
-      !dto.serviceRequestId &&
-      !dto.litigationCaseId
-    ) {
-      throw new BadRequestException(
-        'At least one related entity must be provided',
-      );
-    }
-
-    // Check for existing active dispute on the same entity
-    const relatedEntityType = dto.consultationId
-      ? 'consultation'
-      : dto.legalOpinionId
-        ? 'legal_opinion'
-        : dto.serviceRequestId
-          ? 'service_request'
-          : 'litigation_case';
-    const relatedEntityId =
-      dto.consultationId ??
-      dto.legalOpinionId ??
-      dto.serviceRequestId ??
-      dto.litigationCaseId;
-
-    const hasActiveDispute = await this.disputeRepository.hasActiveDispute(
-      relatedEntityType,
-      relatedEntityId!,
-    );
-
-    if (hasActiveDispute) {
-      throw new BadRequestException(
-        'An active dispute already exists for this entity',
-      );
-    }
-
-    const dispute = Dispute.create({
-      userId: dto.userId,
-      reason: dto.reason,
-      description: dto.description,
-      relatedEntity: {
-        consultationId: dto.consultationId,
-        legalOpinionId: dto.legalOpinionId,
-        serviceRequestId: dto.serviceRequestId,
-        litigationCaseId: dto.litigationCaseId,
-      },
-      evidence: dto.evidence,
-      priority: dto.priority
-        ? Priority.create(dto.priority)
-        : Priority.normal(),
+      return await db.disputes.create(dispute);
     });
-
-    return await this.disputeRepository.create(dispute);
   }
 }
 
@@ -106,15 +74,12 @@ export class CreateDisputeUseCase {
 // ============================================
 @Injectable()
 export class GetDisputeByIdUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(id: string): Promise<Dispute> {
-    const dispute = await this.disputeRepository.findById(id);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string): Promise<Dispute> {
+    const { db, ownerId } = this.access.read(actor, 'disputes');
+    const dispute = await db.disputes.findById(id, ownerId);
     if (!dispute) {
-      throw new NotFoundException(`Dispute with ID ${id} not found`);
+      throw new NotFoundException();
     }
     return dispute;
   }
@@ -125,15 +90,15 @@ export class GetDisputeByIdUseCase {
 // ============================================
 @Injectable()
 export class ListDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(query: ListDisputesQueryDto): Promise<{
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    query: ListDisputesQueryDto,
+  ): Promise<{
     disputes: Dispute[];
     total: number;
   }> {
+    const db = this.access.staffRead(actor, 'disputes');
     const options: DisputeListOptions = {
       userId: query.userId,
       status: query.status as DisputeStatusEnum,
@@ -157,16 +122,8 @@ export class ListDisputesUseCase {
     };
 
     const [disputes, total] = await Promise.all([
-      this.disputeRepository.list(options),
-      this.disputeRepository.count({
-        userId: query.userId,
-        status: query.status as DisputeStatusEnum,
-        priority: query.priority as PriorityEnum,
-        resolvedBy: query.resolvedBy,
-        escalatedTo: query.escalatedTo,
-        fromDate: query.fromDate ? new Date(query.fromDate) : undefined,
-        toDate: query.toDate ? new Date(query.toDate) : undefined,
-      }),
+      db.disputes.list(options),
+      db.disputes.count(options),
     ]);
 
     return { disputes, total };
@@ -178,13 +135,10 @@ export class ListDisputesUseCase {
 // ============================================
 @Injectable()
 export class GetUserDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(userId: string): Promise<Dispute[]> {
-    return await this.disputeRepository.findByUserId(userId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, userId: string): Promise<Dispute[]> {
+    const db = this.access.userRead(actor, 'disputes', userId);
+    return await db.disputes.findByUserId(userId);
   }
 }
 
@@ -193,25 +147,22 @@ export class GetUserDisputesUseCase {
 // ============================================
 @Injectable()
 export class StartDisputeReviewUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.review', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
-  async execute(id: string): Promise<Dispute> {
-    const dispute = await this.disputeRepository.findById(id);
-    if (!dispute) {
-      throw new NotFoundException(`Dispute with ID ${id} not found`);
-    }
+      if (!dispute.status.canBeReviewed()) {
+        throw new ConflictException(
+          `Cannot start review. Current status: ${dispute.status.getValue()}`,
+        );
+      }
 
-    if (!dispute.status.canBeReviewed()) {
-      throw new BadRequestException(
-        `Cannot start review. Current status: ${dispute.status.getValue()}`,
-      );
-    }
-
-    const updatedDispute = dispute.startReview();
-    return await this.disputeRepository.update(updatedDispute);
+      const updatedDispute = dispute.startReview();
+      return await db.disputes.update(updatedDispute);
+    });
   }
 }
 
@@ -220,24 +171,19 @@ export class StartDisputeReviewUseCase {
 // ============================================
 @Injectable()
 export class EscalateDisputeUseCase {
-  constructor(
-    @Inject(BILLING_UNIT_OF_WORK)
-    private readonly billingUow: IBillingUnitOfWork,
-  ) {}
-
-  /**
-   * Escalate a dispute to a higher authority.
-   * Uses UoW for consistency and future extensibility.
-   */
-  async execute(id: string, dto: EscalateDisputeDto): Promise<Dispute> {
-    return await this.billingUow.transaction(async (uow) => {
-      const dispute = await uow.disputes.findById(id);
-      if (!dispute) {
-        throw new NotFoundException(`Dispute with ID ${id} not found`);
-      }
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: EscalateDisputeDto,
+  ): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.escalate', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
       if (!dispute.status.canBeEscalated()) {
-        throw new BadRequestException(
+        throw new ConflictException(
           `Cannot escalate dispute. Current status: ${dispute.status.getValue()}`,
         );
       }
@@ -246,7 +192,7 @@ export class EscalateDisputeUseCase {
         escalatedTo: dto.escalatedTo,
       });
 
-      return await uow.disputes.update(updatedDispute);
+      return await db.disputes.update(updatedDispute);
     });
   }
 }
@@ -256,40 +202,29 @@ export class EscalateDisputeUseCase {
 // ============================================
 @Injectable()
 export class ResolveDisputeUseCase {
-  constructor(
-    @Inject(BILLING_UNIT_OF_WORK)
-    private readonly billingUow: IBillingUnitOfWork,
-  ) {}
-
-  /**
-   * Resolve a dispute atomically.
-   *
-   * This operation:
-   * 1. Updates dispute status to RESOLVED
-   * 2. Creates a TransactionLog entry for audit trail
-   * 3. Future: May trigger refund processing if resolution requires it
-   *
-   * All operations are atomic - if any fails, all are rolled back.
-   */
-  async execute(id: string, dto: ResolveDisputeDto): Promise<Dispute> {
-    return await this.billingUow.transaction(async (uow) => {
-      const dispute = await uow.disputes.findById(id);
-      if (!dispute) {
-        throw new NotFoundException(`Dispute with ID ${id} not found`);
-      }
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: ResolveDisputeDto,
+  ): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.resolve', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
       if (!dispute.status.canBeResolved()) {
-        throw new BadRequestException(
+        throw new ConflictException(
           `Cannot resolve dispute. Current status: ${dispute.status.getValue()}`,
         );
       }
 
       const updatedDispute = dispute.resolve({
-        resolvedBy: dto.resolvedBy,
+        resolvedBy: actor.userId,
         resolution: dto.resolution,
       });
 
-      return await uow.disputes.update(updatedDispute);
+      return await db.disputes.update(updatedDispute);
     });
   }
 }
@@ -299,30 +234,21 @@ export class ResolveDisputeUseCase {
 // ============================================
 @Injectable()
 export class CloseDisputeUseCase {
-  constructor(
-    @Inject(BILLING_UNIT_OF_WORK)
-    private readonly billingUow: IBillingUnitOfWork,
-  ) {}
-
-  /**
-   * Close a resolved dispute.
-   * Uses UoW for consistency and future extensibility.
-   */
-  async execute(id: string): Promise<Dispute> {
-    return await this.billingUow.transaction(async (uow) => {
-      const dispute = await uow.disputes.findById(id);
-      if (!dispute) {
-        throw new NotFoundException(`Dispute with ID ${id} not found`);
-      }
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.close', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
       if (!dispute.status.canBeClosed()) {
-        throw new BadRequestException(
+        throw new ConflictException(
           `Cannot close dispute. Current status: ${dispute.status.getValue()}`,
         );
       }
 
       const updatedDispute = dispute.close();
-      return await uow.disputes.update(updatedDispute);
+      return await db.disputes.update(updatedDispute);
     });
   }
 }
@@ -332,27 +258,28 @@ export class CloseDisputeUseCase {
 // ============================================
 @Injectable()
 export class UpdateDisputePriorityUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: UpdateDisputePriorityDto,
+  ): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.priority', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
-  async execute(id: string, dto: UpdateDisputePriorityDto): Promise<Dispute> {
-    const dispute = await this.disputeRepository.findById(id);
-    if (!dispute) {
-      throw new NotFoundException(`Dispute with ID ${id} not found`);
-    }
+      if (dispute.status.isFinal()) {
+        throw new ConflictException(
+          'Cannot update priority of a finalized dispute',
+        );
+      }
 
-    if (dispute.status.isFinal()) {
-      throw new BadRequestException(
-        'Cannot update priority of a finalized dispute',
-      );
-    }
+      const newPriority = Priority.create(dto.priority);
+      const updatedDispute = dispute.updatePriority(newPriority);
 
-    const newPriority = Priority.create(dto.priority);
-    const updatedDispute = dispute.updatePriority(newPriority);
-
-    return await this.disputeRepository.update(updatedDispute);
+      return await db.disputes.update(updatedDispute);
+    });
   }
 }
 
@@ -361,25 +288,26 @@ export class UpdateDisputePriorityUseCase {
 // ============================================
 @Injectable()
 export class AddDisputeEvidenceUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: AddDisputeEvidenceDto,
+  ): Promise<Dispute> {
+    return this.access.write(actor, 'dispute.evidence', async (db, ownerId) => {
+      const dispute = await db.disputes.findById(id, ownerId);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
-  async execute(id: string, dto: AddDisputeEvidenceDto): Promise<Dispute> {
-    const dispute = await this.disputeRepository.findById(id);
-    if (!dispute) {
-      throw new NotFoundException(`Dispute with ID ${id} not found`);
-    }
+      if (dispute.status.isFinal()) {
+        throw new ConflictException(
+          'Cannot add evidence to a finalized dispute',
+        );
+      }
 
-    if (dispute.status.isFinal()) {
-      throw new BadRequestException(
-        'Cannot add evidence to a finalized dispute',
-      );
-    }
-
-    const updatedDispute = dispute.addEvidence(dto.evidence);
-    return await this.disputeRepository.update(updatedDispute);
+      const updatedDispute = dispute.addEvidence(dto.evidence);
+      return await db.disputes.update(updatedDispute);
+    });
   }
 }
 
@@ -388,13 +316,10 @@ export class AddDisputeEvidenceUseCase {
 // ============================================
 @Injectable()
 export class GetOpenDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(): Promise<Dispute[]> {
-    return await this.disputeRepository.findOpenDisputes();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<Dispute[]> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.findOpenDisputes();
   }
 }
 
@@ -403,13 +328,10 @@ export class GetOpenDisputesUseCase {
 // ============================================
 @Injectable()
 export class GetActiveDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(): Promise<Dispute[]> {
-    return await this.disputeRepository.findActiveDisputes();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<Dispute[]> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.findActiveDisputes();
   }
 }
 
@@ -418,13 +340,10 @@ export class GetActiveDisputesUseCase {
 // ============================================
 @Injectable()
 export class GetEscalatedDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(): Promise<Dispute[]> {
-    return await this.disputeRepository.findEscalatedDisputes();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<Dispute[]> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.findEscalatedDisputes();
   }
 }
 
@@ -433,13 +352,10 @@ export class GetEscalatedDisputesUseCase {
 // ============================================
 @Injectable()
 export class GetHighPriorityDisputesUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(): Promise<Dispute[]> {
-    return await this.disputeRepository.findHighPriorityDisputes();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<Dispute[]> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.findHighPriorityDisputes();
   }
 }
 
@@ -448,13 +364,10 @@ export class GetHighPriorityDisputesUseCase {
 // ============================================
 @Injectable()
 export class GetDisputesRequiringAttentionUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(): Promise<Dispute[]> {
-    return await this.disputeRepository.findDisputesRequiringAttention();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<Dispute[]> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.findDisputesRequiringAttention();
   }
 }
 
@@ -463,13 +376,14 @@ export class GetDisputesRequiringAttentionUseCase {
 // ============================================
 @Injectable()
 export class GetDisputeStatisticsUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
-
-  async execute(fromDate?: Date, toDate?: Date): Promise<DisputeStatistics> {
-    return await this.disputeRepository.getStatistics(fromDate, toDate);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    fromDate?: Date,
+    toDate?: Date,
+  ): Promise<DisputeStatistics> {
+    const db = this.access.staffRead(actor, 'disputes');
+    return await db.disputes.getStatistics(fromDate, toDate);
   }
 }
 
@@ -478,22 +392,20 @@ export class GetDisputeStatisticsUseCase {
 // ============================================
 @Injectable()
 export class DeleteDisputeUseCase {
-  constructor(
-    @Inject('IDisputeRepository')
-    private readonly disputeRepository: IDisputeRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string): Promise<void> {
+    await this.access.write(actor, 'dispute.delete', async (db) => {
+      const dispute = await db.disputes.findById(id);
+      if (!dispute) throw new NotFoundException();
+      await requireMatter(db, dispute, dispute.userId);
 
-  async execute(id: string): Promise<void> {
-    const dispute = await this.disputeRepository.findById(id);
-    if (!dispute) {
-      throw new NotFoundException(`Dispute with ID ${id} not found`);
-    }
+      // Only allow deleting closed disputes
+      if (!dispute.status.isClosed()) {
+        throw new ConflictException('Only closed disputes can be deleted');
+      }
 
-    // Only allow deleting closed disputes
-    if (!dispute.status.isClosed()) {
-      throw new BadRequestException('Only closed disputes can be deleted');
-    }
-
-    await this.disputeRepository.delete(id);
+      await db.disputes.delete(id);
+      return { id };
+    });
   }
 }

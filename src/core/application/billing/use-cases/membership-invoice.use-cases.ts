@@ -1,3 +1,6 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { BillingAccessPolicy } from '../policies/billing-access.policy';
+import { requireSource } from '../policies/billing-ownership.policy';
 // ============================================
 // MEMBERSHIP INVOICE USE CASES
 // src/core/application/billing/use-cases/membership-invoice.use-cases.ts
@@ -5,9 +8,8 @@
 
 import {
   Injectable,
-  Inject,
   NotFoundException,
-  BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { MembershipInvoice } from '../../../domain/billing/entities/membership-invoice.entity';
 import {
@@ -15,10 +17,7 @@ import {
   CurrencyEnum,
 } from '../../../domain/billing/value-objects/money.vo';
 import { InvoiceStatusEnum } from '../../../domain/billing/value-objects/invoice-status.vo';
-import {
-  type IMembershipInvoiceRepository,
-  MembershipInvoiceListOptions,
-} from '../../../domain/billing/ports/membership-invoice.repository';
+import { MembershipInvoiceListOptions } from '../../../domain/billing/ports/membership-invoice.repository';
 import {
   CreateMembershipInvoiceDto,
   ListMembershipInvoicesQueryDto,
@@ -29,25 +28,27 @@ import {
 // ============================================
 @Injectable()
 export class CreateMembershipInvoiceUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateMembershipInvoiceDto,
+  ): Promise<MembershipInvoice> {
+    return this.access.write(actor, 'invoice.create', async (db) => {
+      await requireSource(db, 'membership', dto.membershipId);
+      const invoiceNumber = MembershipInvoice.generateInvoiceNumber('INV');
 
-  async execute(dto: CreateMembershipInvoiceDto): Promise<MembershipInvoice> {
-    const invoiceNumber = MembershipInvoice.generateInvoiceNumber('INV');
+      const invoice = MembershipInvoice.create({
+        membershipId: dto.membershipId,
+        invoiceNumber,
+        amount: Money.create({
+          amount: dto.amount,
+          currency: dto.currency ?? CurrencyEnum.SAR,
+        }),
+        dueDate: new Date(dto.dueDate),
+      });
 
-    const invoice = MembershipInvoice.create({
-      membershipId: dto.membershipId,
-      invoiceNumber,
-      amount: Money.create({
-        amount: dto.amount,
-        currency: dto.currency ?? CurrencyEnum.SAR,
-      }),
-      dueDate: new Date(dto.dueDate),
+      return await db.invoices.create(invoice);
     });
-
-    return await this.invoiceRepository.create(invoice);
   }
 }
 
@@ -56,15 +57,15 @@ export class CreateMembershipInvoiceUseCase {
 // ============================================
 @Injectable()
 export class GetMembershipInvoiceByIdUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(id: string): Promise<MembershipInvoice> {
-    const invoice = await this.invoiceRepository.findById(id);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<MembershipInvoice> {
+    const { db, ownerId } = this.access.read(actor, 'invoices');
+    const invoice = await db.invoices.findById(id, ownerId);
     if (!invoice) {
-      throw new NotFoundException(`Invoice with ID ${id} not found`);
+      throw new NotFoundException();
     }
     return invoice;
   }
@@ -75,18 +76,18 @@ export class GetMembershipInvoiceByIdUseCase {
 // ============================================
 @Injectable()
 export class GetMembershipInvoiceByNumberUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(invoiceNumber: string): Promise<MembershipInvoice> {
-    const invoice =
-      await this.invoiceRepository.findByInvoiceNumber(invoiceNumber);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    invoiceNumber: string,
+  ): Promise<MembershipInvoice> {
+    const { db, ownerId } = this.access.read(actor, 'invoices');
+    const invoice = await db.invoices.findByInvoiceNumber(
+      invoiceNumber,
+      ownerId,
+    );
     if (!invoice) {
-      throw new NotFoundException(
-        `Invoice with number ${invoiceNumber} not found`,
-      );
+      throw new NotFoundException();
     }
     return invoice;
   }
@@ -97,15 +98,15 @@ export class GetMembershipInvoiceByNumberUseCase {
 // ============================================
 @Injectable()
 export class ListMembershipInvoicesUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(query: ListMembershipInvoicesQueryDto): Promise<{
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    query: ListMembershipInvoicesQueryDto,
+  ): Promise<{
     invoices: MembershipInvoice[];
     total: number;
   }> {
+    const db = this.access.staffRead(actor, 'invoices');
     const options: MembershipInvoiceListOptions = {
       membershipId: query.membershipId,
       status: query.status as InvoiceStatusEnum,
@@ -118,13 +119,8 @@ export class ListMembershipInvoicesUseCase {
     };
 
     const [invoices, total] = await Promise.all([
-      this.invoiceRepository.list(options),
-      this.invoiceRepository.count({
-        membershipId: query.membershipId,
-        status: query.status as InvoiceStatusEnum,
-        dueBefore: query.dueBefore ? new Date(query.dueBefore) : undefined,
-        dueAfter: query.dueAfter ? new Date(query.dueAfter) : undefined,
-      }),
+      db.invoices.list(options),
+      db.invoices.count(options),
     ]);
 
     return { invoices, total };
@@ -136,13 +132,14 @@ export class ListMembershipInvoicesUseCase {
 // ============================================
 @Injectable()
 export class GetInvoicesByMembershipUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(membershipId: string): Promise<MembershipInvoice[]> {
-    return await this.invoiceRepository.findByMembershipId(membershipId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<MembershipInvoice[]> {
+    return this.access.membershipRead(actor, membershipId, (db, ownerId) =>
+      db.invoices.findByMembershipId(membershipId, ownerId),
+    );
   }
 }
 
@@ -151,25 +148,26 @@ export class GetInvoicesByMembershipUseCase {
 // ============================================
 @Injectable()
 export class MarkInvoicePaidUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<MembershipInvoice> {
+    return this.access.write(actor, 'invoice.pay', async (db) => {
+      const invoice = await db.invoices.findById(id);
+      if (!invoice) {
+        throw new NotFoundException(`Invoice with ID ${id} not found`);
+      }
 
-  async execute(id: string): Promise<MembershipInvoice> {
-    const invoice = await this.invoiceRepository.findById(id);
-    if (!invoice) {
-      throw new NotFoundException(`Invoice with ID ${id} not found`);
-    }
+      if (!invoice.status.canBePaid()) {
+        throw new ConflictException(
+          `Cannot mark invoice as paid. Current status: ${invoice.status.getValue()}`,
+        );
+      }
 
-    if (!invoice.status.canBePaid()) {
-      throw new BadRequestException(
-        `Cannot mark invoice as paid. Current status: ${invoice.status.getValue()}`,
-      );
-    }
-
-    const updatedInvoice = invoice.markAsPaid();
-    return await this.invoiceRepository.update(updatedInvoice);
+      const updatedInvoice = invoice.markAsPaid();
+      return await db.invoices.update(updatedInvoice);
+    });
   }
 }
 
@@ -178,25 +176,26 @@ export class MarkInvoicePaidUseCase {
 // ============================================
 @Injectable()
 export class MarkInvoiceOverdueUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<MembershipInvoice> {
+    return this.access.write(actor, 'invoice.overdue', async (db) => {
+      const invoice = await db.invoices.findById(id);
+      if (!invoice) {
+        throw new NotFoundException(`Invoice with ID ${id} not found`);
+      }
 
-  async execute(id: string): Promise<MembershipInvoice> {
-    const invoice = await this.invoiceRepository.findById(id);
-    if (!invoice) {
-      throw new NotFoundException(`Invoice with ID ${id} not found`);
-    }
+      if (!invoice.status.canBeMarkedOverdue()) {
+        throw new ConflictException(
+          `Cannot mark invoice as overdue. Current status: ${invoice.status.getValue()}`,
+        );
+      }
 
-    if (!invoice.status.canBeMarkedOverdue()) {
-      throw new BadRequestException(
-        `Cannot mark invoice as overdue. Current status: ${invoice.status.getValue()}`,
-      );
-    }
-
-    const updatedInvoice = invoice.markAsOverdue();
-    return await this.invoiceRepository.update(updatedInvoice);
+      const updatedInvoice = invoice.markAsOverdue();
+      return await db.invoices.update(updatedInvoice);
+    });
   }
 }
 
@@ -205,25 +204,26 @@ export class MarkInvoiceOverdueUseCase {
 // ============================================
 @Injectable()
 export class CancelMembershipInvoiceUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<MembershipInvoice> {
+    return this.access.write(actor, 'invoice.cancel', async (db) => {
+      const invoice = await db.invoices.findById(id);
+      if (!invoice) {
+        throw new NotFoundException(`Invoice with ID ${id} not found`);
+      }
 
-  async execute(id: string): Promise<MembershipInvoice> {
-    const invoice = await this.invoiceRepository.findById(id);
-    if (!invoice) {
-      throw new NotFoundException(`Invoice with ID ${id} not found`);
-    }
+      if (!invoice.status.canBeCancelled()) {
+        throw new ConflictException(
+          `Cannot cancel invoice. Current status: ${invoice.status.getValue()}`,
+        );
+      }
 
-    if (!invoice.status.canBeCancelled()) {
-      throw new BadRequestException(
-        `Cannot cancel invoice. Current status: ${invoice.status.getValue()}`,
-      );
-    }
-
-    const updatedInvoice = invoice.cancel();
-    return await this.invoiceRepository.update(updatedInvoice);
+      const updatedInvoice = invoice.cancel();
+      return await db.invoices.update(updatedInvoice);
+    });
   }
 }
 
@@ -232,13 +232,10 @@ export class CancelMembershipInvoiceUseCase {
 // ============================================
 @Injectable()
 export class GetOverdueInvoicesUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(): Promise<MembershipInvoice[]> {
-    return await this.invoiceRepository.findOverdueInvoices();
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor): Promise<MembershipInvoice[]> {
+    const db = this.access.staffRead(actor, 'invoices');
+    return await db.invoices.findOverdueInvoices();
   }
 }
 
@@ -247,13 +244,13 @@ export class GetOverdueInvoicesUseCase {
 // ============================================
 @Injectable()
 export class GetInvoicesDueSoonUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(daysAhead: number = 7): Promise<MembershipInvoice[]> {
-    return await this.invoiceRepository.findDueSoon(daysAhead);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    daysAhead: number = 7,
+  ): Promise<MembershipInvoice[]> {
+    const db = this.access.staffRead(actor, 'invoices');
+    return await db.invoices.findDueSoon(daysAhead);
   }
 }
 
@@ -262,13 +259,14 @@ export class GetInvoicesDueSoonUseCase {
 // ============================================
 @Injectable()
 export class GetUnpaidInvoicesByMembershipUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(membershipId: string): Promise<MembershipInvoice[]> {
-    return await this.invoiceRepository.findUnpaidByMembershipId(membershipId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<MembershipInvoice[]> {
+    return this.access.membershipRead(actor, membershipId, (db, ownerId) =>
+      db.invoices.findUnpaidByMembershipId(membershipId, ownerId),
+    );
   }
 }
 
@@ -277,13 +275,14 @@ export class GetUnpaidInvoicesByMembershipUseCase {
 // ============================================
 @Injectable()
 export class GetTotalUnpaidAmountUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
-
-  async execute(membershipId: string): Promise<number> {
-    return await this.invoiceRepository.getTotalUnpaidAmount(membershipId);
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    membershipId: string,
+  ): Promise<number> {
+    return this.access.membershipRead(actor, membershipId, (db, ownerId) =>
+      db.invoices.getTotalUnpaidAmount(membershipId, ownerId),
+    );
   }
 }
 
@@ -292,22 +291,21 @@ export class GetTotalUnpaidAmountUseCase {
 // ============================================
 @Injectable()
 export class DeleteMembershipInvoiceUseCase {
-  constructor(
-    @Inject('IMembershipInvoiceRepository')
-    private readonly invoiceRepository: IMembershipInvoiceRepository,
-  ) {}
+  constructor(private readonly access: BillingAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string): Promise<void> {
+    await this.access.write(actor, 'invoice.delete', async (db) => {
+      const invoice = await db.invoices.findById(id);
+      if (!invoice) {
+        throw new NotFoundException(`Invoice with ID ${id} not found`);
+      }
 
-  async execute(id: string): Promise<void> {
-    const invoice = await this.invoiceRepository.findById(id);
-    if (!invoice) {
-      throw new NotFoundException(`Invoice with ID ${id} not found`);
-    }
+      // Only allow deleting cancelled invoices
+      if (!invoice.status.isCancelled()) {
+        throw new ConflictException('Only cancelled invoices can be deleted');
+      }
 
-    // Only allow deleting cancelled invoices
-    if (!invoice.status.isCancelled()) {
-      throw new BadRequestException('Only cancelled invoices can be deleted');
-    }
-
-    await this.invoiceRepository.delete(id);
+      await db.invoices.delete(id);
+      return { id };
+    });
   }
 }

@@ -43,7 +43,7 @@ export interface ITransactionLogRepository {
   // ============================================
   // READ
   // ============================================
-  findById(id: string): Promise<TransactionLog | null>;
+  findById(id: string, ownerId?: string): Promise<TransactionLog | null>;
   findByReference(reference: string): Promise<TransactionLog | null>;
   findByUserId(userId: string): Promise<TransactionLog[]>;
   list(options?: TransactionLogListOptions): Promise<TransactionLog[]>;

@@ -3,7 +3,8 @@
 // src/infrastructure/persistence/billing/prisma-dispute.repository.ts
 // ============================================
 
-import { Injectable } from '@nestjs/common';
+import { Prisma, type Dispute as DisputeRow } from '@prisma/client';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   Dispute,
@@ -22,7 +23,9 @@ import { DisputeStatusMapper, PriorityMapper } from './billing-enum.mapper';
 
 @Injectable()
 export class PrismaDisputeRepository implements IDisputeRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   // ============================================
   // CREATE
@@ -51,19 +54,33 @@ export class PrismaDisputeRepository implements IDisputeRepository {
   // ============================================
   // READ
   // ============================================
-  async findById(id: string): Promise<Dispute | null> {
+  async findById(id: string, ownerId?: string): Promise<Dispute | null> {
+    if (ownerId !== undefined)
+      return (await this.owned(ownerId, id))[0] ?? null;
     const found = await this.prisma.dispute.findUnique({
       where: { id },
     });
     return found ? this.toDomain(found) : null;
   }
 
-  async findByUserId(userId: string): Promise<Dispute[]> {
-    const found = await this.prisma.dispute.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    });
-    return found.map((record) => this.toDomain(record));
+  async findByUserId(userId: string) {
+    return this.owned(userId);
+  }
+  // Older rows may carry a client-supplied owner. Verify the source in the same snapshot.
+  private async owned(userId: string, id?: string) {
+    const filter = id === undefined ? Prisma.empty : Prisma.sql`AND d.id=${id}`;
+    const rows = await this.prisma.$queryRaw<
+      DisputeRow[]
+    >`SELECT d.* FROM "Dispute" d
+ WHERE d."userId"=${userId} ${filter}
+ AND num_nonnulls(d."consultationId",d."legalOpinionId",d."serviceRequestId",d."litigationCaseId")=1
+ AND (
+ EXISTS(SELECT 1 FROM "ConsultationRequest" c WHERE c.id=d."consultationId" AND c."subscriberId"=d."userId" AND c."deletedAt" IS NULL)
+ OR EXISTS(SELECT 1 FROM "LegalOpinionRequest" o WHERE o.id=d."legalOpinionId" AND o."subscriberId"=d."userId" AND o."deletedAt" IS NULL)
+ OR EXISTS(SELECT 1 FROM "ServiceRequest" s WHERE s.id=d."serviceRequestId" AND s."subscriberId"=d."userId" AND s."deletedAt" IS NULL)
+ OR EXISTS(SELECT 1 FROM "LitigationCase" l WHERE l.id=d."litigationCaseId" AND l."subscriberId"=d."userId" AND l."deletedAt" IS NULL))
+ ORDER BY d."createdAt" DESC`;
+    return rows.map((row) => this.toDomain(row));
   }
 
   async findByConsultationId(consultationId: string): Promise<Dispute[]> {
@@ -399,12 +416,12 @@ export class PrismaDisputeRepository implements IDisputeRepository {
         }),
       ]),
       this.prisma.$queryRaw<{ avg: number }[]>`
-                SELECT AVG(EXTRACT(EPOCH FROM ("resolvedAt" - "createdAt"))) as avg
+                SELECT AVG(EXTRACT(EPOCH FROM ("resolvedAt" - "createdAt")))::float8 as avg
                 FROM "Dispute"
                 WHERE "resolvedAt" IS NOT NULL
-                ${fromDate ? this.prisma.$queryRaw`AND "createdAt" >= ${fromDate}` : this.prisma.$queryRaw``}
-                ${toDate ? this.prisma.$queryRaw`AND "createdAt" <= ${toDate}` : this.prisma.$queryRaw``}
-            `.catch(() => [{ avg: null }]),
+                ${fromDate ? Prisma.sql`AND "createdAt" >= ${fromDate}` : Prisma.empty}
+                ${toDate ? Prisma.sql`AND "createdAt" <= ${toDate}` : Prisma.empty}
+            `,
     ]);
 
     return {

@@ -19,8 +19,10 @@ import {
 // ============================================
 
 export class CreateDisputeDto {
+  // Legacy clients may echo the authenticated account.
+  @IsOptional()
   @IsString()
-  userId: string;
+  userId?: string;
 
   @IsString()
   @MinLength(5)
@@ -61,9 +63,6 @@ export class EscalateDisputeDto {
 }
 
 export class ResolveDisputeDto {
-  @IsString()
-  resolvedBy: string;
-
   @IsString()
   @MinLength(10)
   resolution: string;

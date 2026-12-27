@@ -33,9 +33,15 @@ export interface IMembershipInvoiceRepository {
   // ============================================
   // READ
   // ============================================
-  findById(id: string): Promise<MembershipInvoice | null>;
-  findByInvoiceNumber(invoiceNumber: string): Promise<MembershipInvoice | null>;
-  findByMembershipId(membershipId: string): Promise<MembershipInvoice[]>;
+  findById(id: string, ownerId?: string): Promise<MembershipInvoice | null>;
+  findByInvoiceNumber(
+    invoiceNumber: string,
+    ownerId?: string,
+  ): Promise<MembershipInvoice | null>;
+  findByMembershipId(
+    membershipId: string,
+    ownerId?: string,
+  ): Promise<MembershipInvoice[]>;
   list(options?: MembershipInvoiceListOptions): Promise<MembershipInvoice[]>;
   count(options?: MembershipInvoiceCountOptions): Promise<number>;
 
@@ -57,6 +63,9 @@ export interface IMembershipInvoiceRepository {
   // ============================================
   findOverdueInvoices(): Promise<MembershipInvoice[]>;
   findDueSoon(daysAhead: number): Promise<MembershipInvoice[]>;
-  findUnpaidByMembershipId(membershipId: string): Promise<MembershipInvoice[]>;
-  getTotalUnpaidAmount(membershipId: string): Promise<number>;
+  findUnpaidByMembershipId(
+    membershipId: string,
+    ownerId?: string,
+  ): Promise<MembershipInvoice[]>;
+  getTotalUnpaidAmount(membershipId: string, ownerId?: string): Promise<number>;
 }

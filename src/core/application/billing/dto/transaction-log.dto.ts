@@ -54,9 +54,8 @@ export class CreateSubscriptionPaymentDto {
   @IsString()
   currency?: string;
 
-  @IsOptional()
   @IsString()
-  membershipId?: string;
+  membershipId: string;
 
   @IsOptional()
   @IsObject()
@@ -64,8 +63,10 @@ export class CreateSubscriptionPaymentDto {
 }
 
 export class CreateWalletTopupDto {
+  // Legacy clients may echo the authenticated account.
+  @IsOptional()
   @IsString()
-  userId: string;
+  userId?: string;
 
   @IsNumber()
   @IsPositive()
@@ -75,9 +76,8 @@ export class CreateWalletTopupDto {
   @IsString()
   currency?: string;
 
-  @IsOptional()
   @IsString()
-  paymentMethodId?: string;
+  paymentMethodId: string;
 
   @IsOptional()
   @IsObject()
@@ -85,8 +85,10 @@ export class CreateWalletTopupDto {
 }
 
 export class CreateServicePaymentDto {
+  // Legacy clients may echo the authenticated account.
+  @IsOptional()
   @IsString()
-  userId: string;
+  userId?: string;
 
   @IsNumber()
   @IsPositive()
@@ -96,9 +98,8 @@ export class CreateServicePaymentDto {
   @IsString()
   currency?: string;
 
-  @IsOptional()
   @IsString()
-  serviceRequestId?: string;
+  serviceRequestId: string;
 
   @IsOptional()
   @IsObject()

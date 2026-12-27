@@ -44,7 +44,7 @@ export interface IRefundRepository {
   // ============================================
   // READ
   // ============================================
-  findById(id: string): Promise<Refund | null>;
+  findById(id: string, ownerId?: string): Promise<Refund | null>;
   findByTransactionLogId(transactionLogId: string): Promise<Refund[]>;
   findByPaymentId(paymentId: string): Promise<Refund[]>;
   findByUserId(userId: string): Promise<Refund[]>;

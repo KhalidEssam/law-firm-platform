@@ -1,3 +1,4 @@
+import { BillingAccessPolicy } from '../../core/application/billing/policies/billing-access.policy';
 // ============================================
 // BILLING MODULE
 // src/infrastructure/modules/billing.module.ts
@@ -112,6 +113,7 @@ import {
   ],
   controllers: [BillingController],
   providers: [
+    BillingAccessPolicy,
     // ============================================
     // UNIT OF WORK
     // ============================================

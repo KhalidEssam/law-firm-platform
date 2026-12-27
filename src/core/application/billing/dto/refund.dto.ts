@@ -19,8 +19,10 @@ import {
 // ============================================
 
 export class RequestRefundDto {
+  // Legacy clients may echo the authenticated account.
+  @IsOptional()
   @IsString()
-  userId: string;
+  userId?: string;
 
   @IsNumber()
   @IsPositive()
@@ -44,9 +46,6 @@ export class RequestRefundDto {
 }
 
 export class ReviewRefundDto {
-  @IsString()
-  reviewedBy: string;
-
   @IsOptional()
   @IsString()
   reviewNotes?: string;
