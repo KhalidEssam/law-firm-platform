@@ -6,7 +6,7 @@ import { supportRole, supportPermissions, supportRolePermissions } from './suppo
 // ============================================
 // ROLES DATA
 // ============================================
-const roles = [
+export const roles = [
     { name: 'user', description: 'Basic authenticated user with minimal access' },
     { name: 'subscriber', description: 'Paying customer who uses legal services' },
     { name: 'client', description: 'Legal opinion requester' },
@@ -28,7 +28,7 @@ const roles = [
 // ============================================
 // PERMISSIONS DATA (Grouped by Category)
 // ============================================
-const permissions = [
+export const permissions = [
     ...callPermissions,
     // Users Module
     { name: 'read:users', description: 'View user profiles and lists', category: 'users' },
@@ -126,7 +126,7 @@ const permissions = [
 // ============================================
 // ROLE-PERMISSION MAPPINGS
 // ============================================
-const rolePermissions: Record<string, string[]> = {
+export const rolePermissions: Record<string, string[]> = {
     // Basic user - minimal permissions
     user: [],
 
@@ -556,7 +556,7 @@ async function main() {
     }
 }
 
-main()
+if (require.main === module) main()
     .catch((e) => {
         console.error(e);
         process.exit(1);

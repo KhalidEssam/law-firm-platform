@@ -15,6 +15,10 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  NotFoundException,
+  UseGuards,
+  type CanActivate,
+  type ExecutionContext,
 } from '@nestjs/common';
 
 // Use Cases - Notifications
@@ -46,7 +50,26 @@ import {
 } from '../../core/application/notification/use-cases/notification-preference.use-cases';
 
 import { NotificationChannel } from '../../core/domain/notification/value-objects/notification-channel.enum';
-import { Public } from '../../auth/decorators/public.decorator';
+import {
+  IsOptional,
+  IsString,
+  IsIn,
+  IsISO8601,
+  Matches,
+} from 'class-validator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
+
+class OwnInboxGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const { user, params } = context
+      .switchToHttp()
+      .getRequest<{ user: AuthenticatedUser; params: { userId?: string } }>();
+    if (params.userId !== undefined && params.userId !== user.userId)
+      throw new NotFoundException();
+    return true;
+  }
+}
 
 // ============================================
 // DTOs
@@ -76,15 +99,35 @@ class SendTemplatedNotificationDto {
 }
 
 class ListNotificationsQueryDto {
+  @IsOptional()
+  @IsString()
   userId?: string;
+  @IsOptional()
+  @IsString()
   type?: string;
+  @IsOptional()
+  @IsIn(['true', 'false'])
   isRead?: string;
+  @IsOptional()
+  @IsString()
   relatedEntityType?: string;
+  @IsOptional()
+  @IsISO8601()
   fromDate?: string;
+  @IsOptional()
+  @IsISO8601()
   toDate?: string;
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/)
   limit?: string;
+  @IsOptional()
+  @Matches(/^[0-9]{1,9}$/)
   offset?: string;
+  @IsOptional()
+  @IsIn(['createdAt', 'readAt'])
   orderBy?: 'createdAt' | 'readAt';
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
   orderDir?: 'asc' | 'desc';
 }
 
@@ -151,6 +194,7 @@ class BulkSetPreferencesDto {
 // NOTIFICATION CONTROLLER
 // ============================================
 
+@UseGuards(OwnInboxGuard)
 @Controller('notifications')
 export class NotificationController {
   constructor(
@@ -208,8 +252,11 @@ export class NotificationController {
    * Get notification by ID
    */
   @Get(':id')
-  async getNotification(@Param('id') id: string) {
-    const notification = await this.getNotificationsUseCase.byId(id);
+  async getNotification(
+    @CurrentUser('userId') userId: string,
+    @Param('id') id: string,
+  ) {
+    const notification = await this.getNotificationsUseCase.byId(id, userId);
     return {
       success: true,
       data: this.mapNotification(notification),
@@ -220,9 +267,13 @@ export class NotificationController {
    * List notifications
    */
   @Get()
-  async listNotifications(@Query() query: ListNotificationsQueryDto) {
-    const result = await this.getNotificationsUseCase.list({
-      userId: query.userId,
+  async listNotifications(
+    @CurrentUser('userId') userId: string,
+    @Query() query: ListNotificationsQueryDto,
+  ) {
+    if (query.userId !== undefined && query.userId !== userId)
+      throw new NotFoundException();
+    const result = await this.getNotificationsUseCase.list(userId, {
       type: query.type,
       isRead:
         query.isRead === 'true'
@@ -254,7 +305,6 @@ export class NotificationController {
    * Get notifications for a specific user
    */
   @Get('user/:userId')
-  @Public()
   async getUserNotifications(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
@@ -320,8 +370,11 @@ export class NotificationController {
    * Mark notification as read
    */
   @Patch(':id/read')
-  async markAsRead(@Param('id') id: string) {
-    const notification = await this.markNotificationUseCase.asRead(id);
+  async markAsRead(
+    @CurrentUser('userId') userId: string,
+    @Param('id') id: string,
+  ) {
+    const notification = await this.markNotificationUseCase.asRead(id, userId);
     return {
       success: true,
       data: this.mapNotification(notification),
@@ -332,8 +385,14 @@ export class NotificationController {
    * Mark notification as unread
    */
   @Patch(':id/unread')
-  async markAsUnread(@Param('id') id: string) {
-    const notification = await this.markNotificationUseCase.asUnread(id);
+  async markAsUnread(
+    @CurrentUser('userId') userId: string,
+    @Param('id') id: string,
+  ) {
+    const notification = await this.markNotificationUseCase.asUnread(
+      id,
+      userId,
+    );
     return {
       success: true,
       data: this.mapNotification(notification),
@@ -358,8 +417,11 @@ export class NotificationController {
    */
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteNotification(@Param('id') id: string) {
-    await this.deleteNotificationUseCase.byId(id);
+  async deleteNotification(
+    @CurrentUser('userId') userId: string,
+    @Param('id') id: string,
+  ) {
+    await this.deleteNotificationUseCase.byId(id, userId);
   }
 
   /**

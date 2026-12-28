@@ -272,6 +272,10 @@ export class GetTierChangeStatisticsUseCase {
     total: number;
   }> {
     requireMembershipStaff(actor, 'read:statistics');
+    if (!(startDate <= endDate))
+      throw new BadRequestException(
+        'Provide a valid startDate and endDate in order',
+      );
     const stats = await this.changeLogRepo.getTierChangeStats(
       startDate,
       endDate,

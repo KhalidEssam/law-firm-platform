@@ -1,4 +1,10 @@
-import { ExecutionContext, Injectable } from '@nestjs/common';
+import { LocalGrants } from './decorators/local-grants.decorator';
+import {
+  IDENTITY_RESOLVER,
+  type IdentityResolver,
+} from '../core/application/auth/ports/identity-resolver.port';
+import { intersectGrants } from '../core/application/auth/use-cases/resolve-authenticated-user.use-case';
+import { ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -7,7 +13,10 @@ import type { RequestPrincipal } from './types/authenticated-user.types';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  constructor(private readonly reflector: Reflector) {
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(IDENTITY_RESOLVER) private readonly identities: IdentityResolver,
+  ) {
     super();
   }
 
@@ -22,9 +31,21 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
 
     if (!(await super.canActivate(context))) return false;
-    const { user } = context
+    const request = context
       .switchToHttp()
       .getRequest<{ user: RequestPrincipal }>();
+    const { user } = request;
+    if (
+      user.status === 'active' &&
+      this.reflector.get(LocalGrants, context.getClass())
+    ) {
+      const local = intersectGrants(
+        user,
+        await this.identities.activeGrants(user.userId),
+      );
+      if (!local.roles.length) return false;
+      request.user = { ...user, ...local };
+    }
     const onboarding = this.reflector.get(Onboarding, handler);
     return (
       user.status === 'active' ||

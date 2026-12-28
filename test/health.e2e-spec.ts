@@ -1,3 +1,4 @@
+import { configureHttp } from '../src/configure-http';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -12,6 +13,7 @@ describe('Health Controller (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    configureHttp(app);
     await app.init();
   });
 

@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { SupportTicketAccessPolicy } from '../../core/application/support-ticket/support-ticket-access.policy';
 import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
 import { LitigationDocuments } from '../../core/application/litigation-case/litigation-documents';
@@ -50,6 +51,7 @@ import {
 // Storage Service
 import { DocumentStorageService } from '../../core/application/document/services/storage/document-storage.service';
 
+@LocalGrants(true)
 @Controller('documents')
 export class DocumentController {
   constructor(

@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // CONSULTATION REQUEST CONTROLLER
 // REST API Endpoints with RBAC
@@ -69,6 +70,7 @@ import {
 // Notification Integration
 
 @ApiTags('Consultation Requests')
+@LocalGrants(true)
 @Controller('consultation-requests')
 @ApiBearerAuth()
 export class ConsultationRequestController {

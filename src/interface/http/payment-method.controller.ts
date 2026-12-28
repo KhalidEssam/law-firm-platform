@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // PAYMENT METHOD CONTROLLER
 // Presentation Layer - HTTP Endpoints with RBAC
@@ -64,6 +65,7 @@ import {
 } from '../../core/application/payment-method/dtos/payment-method.dto';
 
 @ApiTags('Payment Methods')
+@LocalGrants(true)
 @Controller('payment-methods')
 @ApiBearerAuth()
 export class PaymentMethodController {

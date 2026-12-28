@@ -1,11 +1,11 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import compression from 'compression';
 import { AppModule } from './app.module';
-import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
+import { configureHttp } from './configure-http';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -34,20 +34,7 @@ async function bootstrap() {
   // Compression
   app.use(compression());
 
-  // Global Validation Pipe
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true, // Strip properties not in DTO
-      forbidNonWhitelisted: true, // Throw error for unknown properties
-      transform: true, // Transform payloads to DTO instances
-      transformOptions: {
-        enableImplicitConversion: true, // Convert primitive types
-      },
-    }),
-  );
-
-  // Global Exception Filter
-  app.useGlobalFilters(new GlobalExceptionFilter());
+  configureHttp(app);
 
   // CORS Configuration
   const nodeEnv = configService.get<string>('nodeEnv') || 'development';

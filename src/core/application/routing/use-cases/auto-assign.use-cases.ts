@@ -1,7 +1,10 @@
 import { AssignProviderUseCase as AssignCall } from '../../call-request/use-cases/provider/assign-provider.use-case';
 import { AssignProviderUseCase as AssignLitigation } from '../../litigation-case/use-cases/litigation-case.use-cases';
 import { AssignToLawyerUseCase } from '../../legal-opinion/use-cases/assign-to-lawyer.use-case';
-import type { AuthorizationActor } from '../../auth/authorization-actor';
+import {
+  type AuthorizationActor,
+  requirePermission,
+} from '../../auth/authorization-actor';
 import { AssignConsultationToProviderUseCase } from '../../consultation/use-cases/status/assign-to-provider.use-case';
 // src/core/application/routing/use-cases/auto-assign.use-cases.ts
 
@@ -313,7 +316,10 @@ export class GetProviderWorkloadUseCase {
   /**
    * Get workload information for all providers
    */
-  async execute(): Promise<ProviderWorkload[]> {
+  async execute(actor: AuthorizationActor): Promise<ProviderWorkload[]> {
+    // This combined report includes counts from all four professional queues.
+    for (const name of ['consultation', 'opinion', 'case', 'call'])
+      requirePermission(actor, ['admin'], name + ':read');
     const providers = await this.dataProvider.getAvailableProviders();
     const workloads: ProviderWorkload[] = [];
 

@@ -7,8 +7,23 @@ import type {
 import {
   IDENTITY_RESOLVER,
   type IdentityResolver,
+  type LocalGrant,
 } from '../ports/identity-resolver.port';
 
+export function intersectGrants(
+  identity: VerifiedIdentity,
+  grants: LocalGrant[],
+) {
+  const effective = grants.filter((g) =>
+    identity.roles.includes(g.name.replaceAll('_', ' ')),
+  );
+  const roles = effective.map((g) => g.name.replaceAll('_', ' '));
+  const allowed = new Set(effective.flatMap((g) => g.permissions));
+  return {
+    roles,
+    permissions: identity.permissions.filter((p) => allowed.has(p)),
+  };
+}
 @Injectable()
 export class ResolveAuthenticatedUserUseCase {
   constructor(
@@ -71,21 +86,15 @@ export class ResolveAuthenticatedUserUseCase {
           'Sign in again with the connected account',
         );
       const grants = await this.identities.activeGrants(user.id);
-      const effective = grants.filter((grant) =>
-        identity.roles.includes(grant.name.replace(/_/g, ' ')),
-      );
-      const roles = effective.map((grant) => grant.name.replace(/_/g, ' '));
+      const { roles, permissions } = intersectGrants(identity, grants);
       if (!roles.includes('user'))
         throw new ForbiddenException('Account permissions require review');
-      const allowed = new Set(effective.flatMap((grant) => grant.permissions));
       return {
         ...identity,
         userId: user.id,
         status,
         roles,
-        permissions: identity.permissions.filter((permission) =>
-          allowed.has(permission),
-        ),
+        permissions,
       };
     }
     return { ...identity, userId: user.id, status };

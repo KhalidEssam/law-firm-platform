@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 // ============================================
 // MEMBERSHIP CONTROLLER - COMPLETE
@@ -123,6 +124,7 @@ import {
 
 import { QuotaResource } from '../../core/domain/membership/value-objects/quota-resource.vo';
 
+@LocalGrants(true)
 @Controller('memberships')
 export class MembershipController {
   constructor(

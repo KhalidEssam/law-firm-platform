@@ -29,6 +29,6 @@ import { PrismaModule } from '../prisma/prisma.module';
     { provide: 'IAuthRepository', useClass: AuthRepository },
     { provide: ROLE_PROVIDER, useClass: Auth0RoleProvider },
   ],
-  exports: [AuthDomainService, AuthRoleService],
+  exports: [IDENTITY_RESOLVER, AuthDomainService, AuthRoleService],
 })
 export class AuthModule {}

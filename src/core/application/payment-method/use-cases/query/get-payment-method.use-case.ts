@@ -26,24 +26,19 @@ export class GetPaymentMethodUseCase {
   ) {}
 
   async execute(query: GetPaymentMethodQuery): Promise<any> {
-    const paymentMethod = await this.repository.findById(
-      PaymentMethodId.create(query.paymentMethodId),
-    );
-
-    if (!paymentMethod) {
-      throw new NotFoundException('Payment method not found');
-    }
-
-    if (!query.userId) throw new ForbiddenException();
-    const isOwner = paymentMethod.userId.getValue() === query.userId;
-    const isAdmin = query.roles.some(
+    if (!query.userId?.trim()) throw new ForbiddenException();
+    const staff = query.roles.some(
       (role) => role === 'admin' || role === 'platform',
     );
-
-    if (!isOwner && !isAdmin) {
-      throw new ForbiddenException('No access to this payment method');
-    }
-
+    const paymentMethod = await this.repository.findById(
+      PaymentMethodId.create(query.paymentMethodId),
+      { ownerId: staff ? undefined : query.userId },
+    );
+    if (
+      !paymentMethod ||
+      (!staff && paymentMethod.userId.getValue() !== query.userId)
+    )
+      throw new NotFoundException('Payment method not found');
     return this.toDto(paymentMethod);
   }
 

@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
   Get,
@@ -17,6 +18,7 @@ import type { AuthorizationActor } from '../../core/application/auth/authorizati
 import * as dto from '../../core/application/support-ticket/dto';
 import * as tickets from '../../core/application/support-ticket/use-cases';
 
+@LocalGrants(true)
 @Controller('support-tickets')
 export class SupportTicketController {
   constructor(

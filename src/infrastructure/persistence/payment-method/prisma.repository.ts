@@ -98,12 +98,18 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     return this.toDomain(updated);
   }
 
-  async findById(id: PaymentMethodId): Promise<PaymentMethod | null> {
+  async findById(
+    id: PaymentMethodId,
+    scope?: { ownerId?: string },
+  ): Promise<PaymentMethod | null> {
     const paymentMethod = await this.prisma.paymentMethod.findUnique({
-      where: { id: id.getValue() },
+      where: {
+        id: id.getValue(),
+        ...(scope ? { deletedAt: null, userId: scope.ownerId } : {}),
+      },
     });
 
-    if (!paymentMethod) return null;
+    if (!paymentMethod || (scope && !paymentMethod.details)) return null;
 
     return this.toDomain(paymentMethod);
   }

@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
   Get,
@@ -16,6 +17,7 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 import * as dto from '../../core/application/call-request/dto';
 import * as calls from '../../core/application/call-request/use-cases/call-request.use-cases';
+@LocalGrants(true)
 @Controller('call-requests')
 export class CallRequestController {
   constructor(

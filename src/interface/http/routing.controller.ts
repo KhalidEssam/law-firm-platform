@@ -1,3 +1,6 @@
+import { Roles } from '../../auth/roles.decorator';
+import { Permissions } from '../../auth/permissions.decorator';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 // src/interface/http/routing.controller.ts
@@ -46,6 +49,7 @@ import {
   getStrategyDescription,
 } from '../../core/domain/routing/value-objects/routing-strategy.vo';
 
+@LocalGrants(true)
 @Controller('admin/routing')
 export class RoutingController {
   constructor(
@@ -222,8 +226,10 @@ export class RoutingController {
    * Get workload information for all providers
    */
   @Get('providers/workload')
-  async getWorkload() {
-    const workload = await this.getProviderWorkload.execute();
+  @Roles('admin')
+  @Permissions('consultation:read', 'opinion:read', 'case:read', 'call:read')
+  async getWorkload(@CurrentUser() actor: AuthorizationActor) {
+    const workload = await this.getProviderWorkload.execute(actor);
     return {
       providers: workload,
       total: workload.length,

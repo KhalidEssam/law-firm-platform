@@ -126,6 +126,38 @@ describe('AUTH-01 authenticated requests', () => {
       .overrideProvider(PrismaService)
       .useValue({
         userIdentity: { findMany: links },
+        userRole: {
+          findMany: () =>
+            Promise.resolve(
+              Object.entries({
+                user: [],
+                subscriber: [
+                  'read:payment-methods',
+                  'write:payment-methods',
+                  'consultation:read',
+                  'consultation:create',
+                  'case:read',
+                  'case:update',
+                ],
+                client: ['opinion:read'],
+                provider: ['consultation:read'],
+                admin: ['read:payment-methods'],
+                platform: ['read:memberships', 'create:service-usage'],
+                system_admin: [
+                  'create:tier-services',
+                  'read:memberships',
+                  'complete:membership-payments',
+                ],
+              }).map(([name, names]) => ({
+                role: {
+                  name,
+                  permissions: names.map((permission) => ({
+                    permission: { name: permission },
+                  })),
+                },
+              })),
+            ),
+        },
         membership: { findFirst: membership },
         membershipTier: { findMany: tiers },
       })
@@ -692,7 +724,7 @@ describe('AUTH-01 authenticated requests', () => {
     await http()
       .get(path)
       .set('Authorization', token({ [roleClaim]: ['subscriber'], permissions }))
-      .expect(403);
+      .expect(404);
     await http()
       .get(path)
       .set(

@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type {
   MembershipInvoice,
   TransactionLog,
@@ -153,6 +154,7 @@ import {
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 
+@LocalGrants(true)
 @Controller('billing')
 export class BillingController {
   constructor(

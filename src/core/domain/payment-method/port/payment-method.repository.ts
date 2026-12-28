@@ -68,7 +68,10 @@ export interface IPaymentMethodRepository {
 
   update(paymentMethod: PaymentMethod): Promise<PaymentMethod>;
 
-  findById(id: PaymentMethodId): Promise<PaymentMethod | null>;
+  findById(
+    id: PaymentMethodId,
+    scope?: { ownerId?: string },
+  ): Promise<PaymentMethod | null>;
 
   findByUserId(
     userId: UserId,

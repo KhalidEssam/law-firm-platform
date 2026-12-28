@@ -43,7 +43,6 @@ export interface SendTemplatedNotificationDto {
 }
 
 export interface NotificationListDto {
-  userId?: string;
   type?: string;
   isRead?: boolean;
   relatedEntityType?: string;
@@ -219,8 +218,8 @@ export class GetNotificationsUseCase {
     private readonly notificationRepository: INotificationRepository,
   ) {}
 
-  async byId(id: string): Promise<Notification> {
-    const notification = await this.notificationRepository.findById(id);
+  async byId(id: string, userId: string): Promise<Notification> {
+    const notification = await this.notificationRepository.findById(id, userId);
     if (!notification) {
       throw new NotFoundException(`Notification with ID '${id}' not found`);
     }
@@ -248,12 +247,15 @@ export class GetNotificationsUseCase {
     return await this.notificationRepository.getRecentByUserId(userId, limit);
   }
 
-  async list(dto?: NotificationListDto): Promise<{
+  async list(
+    userId: string,
+    dto?: NotificationListDto,
+  ): Promise<{
     notifications: Notification[];
     total: number;
   }> {
     const options: NotificationListOptions = {
-      userId: dto?.userId,
+      userId,
       type: dto?.type,
       isRead: dto?.isRead,
       relatedEntityType: dto?.relatedEntityType,
@@ -269,7 +271,7 @@ export class GetNotificationsUseCase {
     const [notifications, total] = await Promise.all([
       this.notificationRepository.list(options),
       this.notificationRepository.count({
-        userId: dto?.userId,
+        userId,
         type: dto?.type,
         isRead: dto?.isRead,
         relatedEntityType: dto?.relatedEntityType,
@@ -304,20 +306,20 @@ export class MarkNotificationUseCase {
     private readonly notificationRepository: INotificationRepository,
   ) {}
 
-  async asRead(id: string): Promise<Notification> {
-    const notification = await this.notificationRepository.findById(id);
+  async asRead(id: string, userId: string): Promise<Notification> {
+    const notification = await this.notificationRepository.findById(id, userId);
     if (!notification) {
       throw new NotFoundException(`Notification with ID '${id}' not found`);
     }
-    return await this.notificationRepository.markAsRead(id);
+    return await this.notificationRepository.markAsRead(id, userId);
   }
 
-  async asUnread(id: string): Promise<Notification> {
-    const notification = await this.notificationRepository.findById(id);
+  async asUnread(id: string, userId: string): Promise<Notification> {
+    const notification = await this.notificationRepository.findById(id, userId);
     if (!notification) {
       throw new NotFoundException(`Notification with ID '${id}' not found`);
     }
-    return await this.notificationRepository.markAsUnread(id);
+    return await this.notificationRepository.markAsUnread(id, userId);
   }
 
   async allAsRead(userId: string): Promise<number> {
@@ -335,18 +337,17 @@ export class DeleteNotificationUseCase {
     private readonly notificationRepository: INotificationRepository,
   ) {}
 
-  async byId(id: string, userId?: string): Promise<void> {
-    const notification = await this.notificationRepository.findById(id);
+  async byId(id: string, userId: string): Promise<void> {
+    const notification = await this.notificationRepository.findById(id, userId);
     if (!notification) {
       throw new NotFoundException(`Notification with ID '${id}' not found`);
     }
 
-    // Optionally verify ownership
-    if (userId && notification.userId !== userId) {
+    if (notification.userId !== userId) {
       throw new NotFoundException(`Notification with ID '${id}' not found`);
     }
 
-    await this.notificationRepository.delete(id);
+    await this.notificationRepository.delete(id, userId);
   }
 
   async allForUser(userId: string): Promise<number> {

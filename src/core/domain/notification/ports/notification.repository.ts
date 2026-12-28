@@ -38,7 +38,7 @@ export interface INotificationRepository {
   // ============================================
   // READ
   // ============================================
-  findById(id: string): Promise<Notification | null>;
+  findById(id: string, userId: string): Promise<Notification | null>;
   findByUserId(
     userId: string,
     options?: { limit?: number; offset?: number },
@@ -55,14 +55,14 @@ export interface INotificationRepository {
   // UPDATE
   // ============================================
   update(notification: Notification): Promise<Notification>;
-  markAsRead(id: string): Promise<Notification>;
-  markAsUnread(id: string): Promise<Notification>;
+  markAsRead(id: string, userId: string): Promise<Notification>;
+  markAsUnread(id: string, userId: string): Promise<Notification>;
   markAllAsRead(userId: string): Promise<number>;
 
   // ============================================
   // DELETE
   // ============================================
-  delete(id: string): Promise<void>;
+  delete(id: string, userId: string): Promise<void>;
   deleteByUserId(userId: string): Promise<number>;
   deleteOlderThan(date: Date): Promise<number>;
 

@@ -1,0 +1,155 @@
+import { createServer } from 'node:http';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import type { PrismaClient } from '@prisma/client';
+import { PrismaService } from '../../src/prisma/prisma.service';
+import { AppModule } from '../../src/app.module';
+import { configureHttp } from '../../src/configure-http';
+import { NotificationIntegrationService } from '../../src/core/application/notification/notification-integration.service';
+import {
+  CLOUDINARY_PROVIDER,
+  S3_PROVIDER,
+  DocumentStorageService,
+} from '../../src/core/application/document/services/storage';
+import type { Request, Response, NextFunction } from 'express';
+
+export async function startApp(db: PrismaClient) {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
+  const kid = randomUUID();
+  const issuer = createServer((req, res) => {
+    if (req.url !== '/.well-known/jwks.json') {
+      res.writeHead(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        keys: [
+          {
+            ...publicKey.export({ format: 'jwk' }),
+            kid,
+            use: 'sig',
+            alg: 'RS256',
+          },
+        ],
+      }),
+    );
+  });
+  issuer.listen(0, '127.0.0.1');
+  await once(issuer, 'listening');
+  const domain = 'http://127.0.0.1:' + (issuer.address() as AddressInfo).port;
+  const audience = 'local-ownership';
+  Object.assign(process.env, {
+    AUTH0_DOMAIN: domain,
+    AUTH0_AUDIENCE: audience,
+    AUTH0_CLIENT_ID: 'local',
+    AUTH0_CLIENT_SECRET: 'fixture',
+    LOG_LEVEL: 'silent',
+    NODE_ENV: 'test',
+  });
+  const jwt = new JwtService({
+    privateKey,
+    signOptions: {
+      algorithm: 'RS256',
+      keyid: kid,
+      expiresIn: '30m',
+      audience,
+      issuer: domain + '/',
+    },
+  });
+  const sign = (
+    sub: string,
+    roles: string[],
+    permissions: string[],
+    extra: Record<string, unknown> = {},
+  ) =>
+    'Bearer ' +
+    jwt.sign({
+      sub,
+      'https://exoln.com/roles': roles,
+      permissions,
+      'https://exoln.com/login_at': Math.floor(Date.now() / 1000) - 5,
+      ...extra,
+    });
+  const effects: { name: string; payload: unknown }[] = [];
+  const sender = Object.fromEntries(
+    Object.getOwnPropertyNames(NotificationIntegrationService.prototype)
+      .filter((k) => k.startsWith('notify'))
+      .map((name) => [
+        name,
+        (payload: unknown) => {
+          effects.push({ name, payload });
+          return Promise.resolve();
+        },
+      ]),
+  );
+  const storage = {
+    hasAvailableProvider: () => true,
+    upload: async () => {
+      effects.push({ name: 'upload', payload: null });
+      return {
+        success: true,
+        provider: 's3',
+        fileUrl: 'https://files.invalid/' + randomUUID(),
+        publicId: randomUUID(),
+      };
+    },
+  };
+  try {
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(db)
+      .overrideProvider(NotificationIntegrationService)
+      .useValue(sender)
+      .overrideProvider(CLOUDINARY_PROVIDER)
+      .useValue({})
+      .overrideProvider(S3_PROVIDER)
+      .useValue({})
+      .overrideProvider(DocumentStorageService)
+      .useValue(storage)
+      .overrideProvider('IWhatsAppService')
+      .useValue({})
+      .compile();
+    const app = module.createNestApplication({ logger: false });
+    configureHttp(app);
+    // Record the matched Express template. A literal shadowed by :id must not count.
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      res.on('finish', () => {
+        const path = req.route?.path as string | undefined;
+        if (path)
+          matches.push({
+            route: req.method + ' ' + path,
+            status: res.statusCode,
+          });
+      });
+      next();
+    });
+    const matches: { route: string; status: number }[] = [];
+    await app.init();
+    const jobs = app.get(SchedulerRegistry);
+    for (const name of jobs.getCronJobs().keys()) jobs.deleteCronJob(name);
+    return {
+      app,
+      sign,
+      effects,
+      matches,
+      close: async () => {
+        try {
+          await app.close();
+        } finally {
+          issuer.close();
+        }
+      },
+    };
+  } catch (error) {
+    issuer.close();
+    throw error;
+  }
+}
+export type Harness = Awaited<ReturnType<typeof startApp>>;

@@ -1,0 +1,289 @@
+import { randomUUID } from 'node:crypto';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Client } from 'pg';
+import { join } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { temporaryPostgres } from './temporary-postgres';
+import { permissions, roles, rolePermissions } from '../../prisma/seed';
+import type { Harness } from './authenticated-test-app';
+
+async function seed(db: PrismaClient) {
+  await db.role.createMany({ data: roles });
+  await db.permission.createMany({ data: permissions });
+  const catalog = await db.permission.findMany();
+  for (const role of await db.role.findMany()) {
+    await db.rolePermission.createMany({
+      data: (rolePermissions[role.name] ?? []).map((name) => ({
+        roleId: role.id,
+        permissionId: catalog.find((p) => p.name === name)!.id,
+      })),
+    });
+  }
+}
+export async function fingerprint(db: Prisma.TransactionClient) {
+  const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
+  const queries = tables.map((name) => {
+    assert.match(name, /^[a-zA-Z_0-9]+$/);
+    return `SELECT '${name}' AS name, count(*)::int AS rows,md5(string_agg(md5(to_jsonb(t)::text),',' ORDER BY md5(to_jsonb(t)::text))) AS digest FROM "${name}" t`;
+  });
+  return db.$queryRawUnsafe<
+    { name: string; rows: number; digest: string | null }[]
+  >(queries.join(' UNION ALL ') + ' ORDER BY name');
+}
+export async function database(
+  local: boolean,
+  run: (db: PrismaClient) => Promise<void>,
+) {
+  if (!local) {
+    const cluster = await temporaryPostgres();
+    try {
+      const client = new Client(cluster.config);
+      await client.connect();
+      try {
+        const root = join(__dirname, '../../prisma/migrations');
+        for (const name of readdirSync(root)
+          .filter((n) => /^\d/.test(n))
+          .sort())
+          await client.query(
+            readFileSync(join(root, name, 'migration.sql'), 'utf8'),
+          );
+      } finally {
+        await client.end();
+      }
+      const db = new PrismaClient({ adapter: new PrismaPg(cluster.config) });
+      try {
+        await seed(db);
+        await run(db);
+      } finally {
+        await db.$disconnect();
+      }
+    } finally {
+      cluster.close();
+    }
+    return;
+  }
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.equal(url.protocol, 'postgresql:');
+  assert.equal(url.hostname, '127.0.0.1');
+  assert.equal(url.port, '5432');
+  assert.equal(url.pathname, '/exoln_lex_local');
+  assert.ok([...url.searchParams.keys()].every((k) => k === 'schema'));
+  assert.equal(url.searchParams.get('schema') ?? 'public', 'public');
+  const db = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: url.href }),
+  });
+  try {
+    assert.equal(
+      await db.user.count(),
+      0,
+      'Requires the empty local project database',
+    );
+    const sequence = () =>
+      db.$queryRawUnsafe(
+        'SELECT last_value::text,is_called FROM "MembershipTier_id_seq"',
+      );
+    const original = await sequence();
+    const before = await fingerprint(db);
+    const rollback = new Error('roll back ownership fixtures');
+    await assert.rejects(
+      db.$transaction(
+        async (tx) => {
+          // RESTART is transactional and prevents nextval() from consuming local tier IDs.
+          await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '3s'");
+          await tx.$executeRawUnsafe(
+            'ALTER SEQUENCE "MembershipTier_id_seq" RESTART WITH 1500000000',
+          );
+          // Only serial HTTP scenarios run here. Concurrent tests use separate real transactions in the disposable cluster.
+          const scoped = new Proxy(tx, {
+            get(target, key) {
+              if (key === '$transaction')
+                return async (
+                  work: (db: Prisma.TransactionClient) => Promise<unknown>,
+                ) => {
+                  await tx.$executeRawUnsafe('SAVEPOINT ownership_command');
+                  try {
+                    const value = await work(tx);
+                    await tx.$executeRawUnsafe(
+                      'RELEASE SAVEPOINT ownership_command',
+                    );
+                    return value;
+                  } catch (error) {
+                    await tx.$executeRawUnsafe(
+                      'ROLLBACK TO SAVEPOINT ownership_command',
+                    );
+                    throw error;
+                  }
+                };
+              if (key === 'onModuleInit' || key === 'onModuleDestroy')
+                return undefined;
+              return Reflect.get(target, key);
+            },
+          });
+          await run(scoped as PrismaClient);
+          throw rollback;
+        },
+        { timeout: 180000, isolationLevel: 'Serializable' },
+      ),
+      (err) => err === rollback,
+    );
+    assert.deepEqual(await fingerprint(db), before);
+    assert.deepEqual(await sequence(), original);
+    console.log('Local rollback verified across', before.length, 'tables');
+  } finally {
+    await db.$disconnect();
+  }
+}
+export const missingMembershipGrants = [
+  'complete:membership-payments',
+  'create:tier-services',
+  'update:tier-services',
+  'delete:tier-services',
+  'create:service-usage',
+  'update:service-usage',
+  'read:statistics',
+];
+export async function actors(db: PrismaClient, { sign }: Harness) {
+  const catalog = await db.role.findMany({
+    where: { deletedAt: null },
+    include: {
+      permissions: {
+        where: { deletedAt: null, permission: { deletedAt: null } },
+        include: { permission: true },
+      },
+    },
+  });
+  const expected = Object.entries(rolePermissions).flatMap(([role, names]) =>
+    names.map((name) => role + '/' + name),
+  );
+  const actual = catalog.flatMap((role) =>
+    role.permissions.map((p) => role.name + '/' + p.permission.name),
+  );
+  const missing = expected.filter((k) => !actual.includes(k));
+  const extra = actual.filter((k) => !expected.includes(k));
+  const known = [
+    ...missingMembershipGrants,
+    'update:memberships',
+    'create:membership-payments',
+  ].map((name) => 'system_admin/' + name);
+  console.log('Catalog drift before fixtures', { missing, extra });
+  assert.deepEqual(extra, []);
+  assert.deepEqual(
+    missing.filter(
+      (k) => !process.argv.includes('--local-rollback') || !known.includes(k),
+    ),
+    [],
+  );
+  const ids: Record<string, string> = {},
+    tokens: Record<string, string> = {},
+    subjects: Record<string, string> = {};
+  const roleId = (name: string) => catalog.find((r) => r.name === name)!.id;
+  const profiles: Record<string, string[]> = {
+    owner: ['subscriber', 'client'],
+    other: ['subscriber', 'client'],
+    staff: ['system_admin'],
+    platform: ['platform'],
+    admin: ['admin'],
+    operator: ['system'],
+    partner: ['partner'],
+    provider: ['provider'],
+    second: ['provider'],
+    agent: ['support_agent'],
+    nextAgent: ['support_agent'],
+    unassignedAgent: ['support_agent'],
+    unassigned: ['provider'],
+    dual: ['provider', 'subscriber'],
+    // All guard roles are present so a 403 isolates missing token permissions.
+    noGrants: catalog.map((r) => r.name).filter((name) => name !== 'user'),
+    legacyNoRole: [],
+    legacy: ['admin'],
+    suspended: [],
+    pending: [],
+    revoked: [],
+    legacyStaff: ['system_admin'],
+  };
+  for (const [name, extra] of Object.entries(profiles)) {
+    const names = ['user', ...extra],
+      id = randomUUID(),
+      sub = 'auth0|' + id;
+    ids[name] = id;
+    subjects[name] = sub;
+    await db.user.create({
+      data: {
+        id,
+        email: id + '@example.test',
+        username: id,
+        profileStatus:
+          name === 'suspended'
+            ? 'suspended'
+            : name === 'pending'
+              ? 'pending'
+              : 'active',
+        roles: { create: names.map((n) => ({ roleId: roleId(n) })) },
+        identities: {
+          create: {
+            provider: 'auth0',
+            providerUserId: sub,
+            isPrimary: name !== 'revoked',
+            linkedAt: name.startsWith('legacy')
+              ? null
+              : new Date(Date.now() - 60000),
+            deletedAt: name === 'revoked' ? new Date() : null,
+          },
+        },
+      },
+    });
+    const claims = catalog
+      .filter((r) => names.includes(r.name))
+      .flatMap((r) => r.permissions.map((p) => p.permission.name));
+    if (name === 'staff' || name === 'legacyStaff')
+      claims.push(...missingMembershipGrants);
+    tokens[name] = sign(
+      sub,
+      names.map((n) => n.replaceAll('_', ' ')),
+      [...new Set(claims)],
+    );
+  }
+  tokens.unlinked = sign('auth0|unlinked', ['user'], []);
+  tokens.noGrants = sign(
+    subjects.noGrants,
+    catalog.map((r) => r.name.replaceAll('_', ' ')),
+    [],
+  );
+  tokens.expired = sign(subjects.owner, ['user'], [], {
+    iat: Math.floor(Date.now() / 1000) - 7200,
+  });
+  tokens.invalidSignature = tokens.owner.replace(
+    /\.([a-zA-Z0-9_-])([a-zA-Z0-9_-]+)$/,
+    (_, first: string, rest: string) =>
+      '.' + (first === 'A' ? 'B' : 'A') + rest,
+  );
+  await db.userRole.updateMany({
+    where: { userId: ids.legacyNoRole },
+    data: { deletedAt: new Date() },
+  });
+  for (const name of ['provider', 'second', 'dual', 'unassigned']) {
+    const userId = ids[name];
+    const profile = await db.providerProfile.create({
+      data: {
+        userId,
+        organizationName: name,
+        licenseNumber: userId,
+        verificationStatus: 'approved',
+        isActive: true,
+      },
+    });
+    await db.providerUser.create({
+      data: {
+        userId,
+        providerId: profile.id,
+        role: 'lawyer',
+        canAcceptRequests: true,
+        isActive: true,
+      },
+    });
+  }
+  return { ids, tokens, subjects, roleId, catalog };
+}
+export type Actors = Awaited<ReturnType<typeof actors>>;

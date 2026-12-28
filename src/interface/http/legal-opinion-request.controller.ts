@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // LEGAL OPINION REQUEST CONTROLLER
 // Presentation Layer with Complete RBAC
@@ -89,6 +90,7 @@ import { DeleteOpinionRequestUseCase } from '../../core/application/legal-opinio
  */
 @ApiTags('Legal Opinion Requests')
 @ApiBearerAuth()
+@LocalGrants(true)
 @Controller('legal-opinion-requests')
 export class LegalOpinionRequestController {
   constructor(

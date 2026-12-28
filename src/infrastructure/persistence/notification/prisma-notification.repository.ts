@@ -68,9 +68,9 @@ export class PrismaNotificationRepository implements INotificationRepository {
   // ============================================
   // READ
   // ============================================
-  async findById(id: string): Promise<Notification | null> {
+  async findById(id: string, userId: string): Promise<Notification | null> {
     const found = await this.prisma.notification.findUnique({
-      where: { id },
+      where: { id, userId },
     });
     return found ? this.toDomain(found) : null;
   }
@@ -139,9 +139,9 @@ export class PrismaNotificationRepository implements INotificationRepository {
     return this.toDomain(updated);
   }
 
-  async markAsRead(id: string): Promise<Notification> {
+  async markAsRead(id: string, userId: string): Promise<Notification> {
     const updated = await this.prisma.notification.update({
-      where: { id },
+      where: { id, userId },
       data: {
         isRead: true,
         readAt: new Date(),
@@ -150,9 +150,9 @@ export class PrismaNotificationRepository implements INotificationRepository {
     return this.toDomain(updated);
   }
 
-  async markAsUnread(id: string): Promise<Notification> {
+  async markAsUnread(id: string, userId: string): Promise<Notification> {
     const updated = await this.prisma.notification.update({
-      where: { id },
+      where: { id, userId },
       data: {
         isRead: false,
         readAt: null,
@@ -175,9 +175,9 @@ export class PrismaNotificationRepository implements INotificationRepository {
   // ============================================
   // DELETE
   // ============================================
-  async delete(id: string): Promise<void> {
+  async delete(id: string, userId: string): Promise<void> {
     await this.prisma.notification.delete({
-      where: { id },
+      where: { id, userId },
     });
   }
 

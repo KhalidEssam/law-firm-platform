@@ -1,3 +1,4 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
   Get,
@@ -34,6 +35,7 @@ import * as cases from '../../core/application/litigation-case/use-cases/litigat
 @ApiConflictResponse({
   description: 'Stale state, invalid transition or missing settlement evidence',
 })
+@LocalGrants(true)
 @Controller('litigation-cases')
 export class LitigationCaseController {
   constructor(

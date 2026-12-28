@@ -37,7 +37,7 @@ jobs:
         run: npm run lint
 
       - name: Run TypeScript type check
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit --project tsconfig.eslint.json
 
   # ==========================================
   # UNIT TESTS
@@ -64,7 +64,7 @@ jobs:
         run: npx prisma generate
 
       - name: Run unit tests
-        run: npm test -- --passWithNoTests
+        run: npm test
 
       - name: Run billing tests on disposable PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:billing:postgres
@@ -84,8 +84,15 @@ jobs:
       - name: Check support ticket ownership on PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:support:postgres
 
+      - name: Run the signed JWT ownership matrix on disposable PostgreSQL
+        run: PG_BIN="$(pg_config --bindir)" npm run test:ownership:postgres
+        env:
+          LOG_LEVEL: silent
+          NODE_ENV: test
+          DATABASE_URL: postgresql://unavailable@127.0.0.1:1/forbidden
+
       - name: Run tests with coverage
-        run: npm run test:cov -- --passWithNoTests
+        run: npm run test:cov
 
       - name: Upload coverage reports
         uses: codecov/codecov-action@v4
@@ -198,7 +205,7 @@ jobs:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db?schema=public
 
       - name: Run E2E tests
-        run: npm run test:e2e -- --passWithNoTests
+        run: npm run test:e2e -- --runInBand
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db?schema=public
           AUTH0_DOMAIN: https://test.auth0.com
