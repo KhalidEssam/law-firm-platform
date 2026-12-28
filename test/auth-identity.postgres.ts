@@ -452,6 +452,20 @@ test('a confirmed recovery uses the original account, never replays, and rejects
     await prisma.identityLinkNotice.count({ where: { identityId: record.id } }),
     1,
   );
+  // Deliver this recovery notice in its own test. PostgreSQL's default
+  // timestamp can otherwise leave it queued for the later SMTP retry test.
+  await prisma.identityLinkNotice.updateMany({
+    where: { identityId: record.id },
+    data: { nextAttemptAt: new Date(0) },
+  });
+  const delivered: string[] = [];
+  await new IdentityLinkNoticeWorker(prisma, {
+    send: (_notice, recipient) => {
+      delivered.push(recipient);
+      return Promise.resolve();
+    },
+  }).deliver();
+  assert.deepEqual(delivered, ['archive@example.org']);
   assert.equal(
     await prisma.userRole.count({ where: { userId: 'archive' } }),
     1,
@@ -1219,6 +1233,10 @@ test('two independent MFA proofs, masked preview and separate confirmation prese
         ? Promise.reject(new Error('SMTP unavailable'))
         : Promise.resolve();
     },
+  });
+  await prisma.identityLinkNotice.updateMany({
+    where: { identityId: result.id },
+    data: { nextAttemptAt: new Date(0) },
   });
   await worker.deliver();
   assert.deepEqual(calls, ['explicit@example.org']);
