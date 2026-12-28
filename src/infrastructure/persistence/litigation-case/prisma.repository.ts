@@ -1,567 +1,348 @@
-// ============================================
-// LITIGATION CASE PRISMA REPOSITORY
-// Infrastructure Layer - Database Adapter
-// ============================================
-
-import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
+import { CaseStatusEnum } from '../../../core/domain/litigation-case/value-objects/litigation-case.vo';
+import { NotFoundException } from '@nestjs/common';
 import {
-  ILitigationCaseRepository,
-  LitigationCaseFilters,
-  PaginationParams,
-  PaginatedResult,
-  PaginationMeta,
-  LitigationCaseStatistics,
-} from '../../../core/domain/litigation-case/port/litigation-case.repository';
-import { LitigationCase } from '../../../core/domain/litigation-case/entities/litigation-case.entity';
-import {
-  CaseId,
-  CaseNumber,
-  UserId,
-  CaseType,
-  CaseSubtype,
-  CaseTitle,
-  CaseDescription,
-  CaseStatus,
-  CaseStatusEnum,
-  CourtName,
-  CaseDetails,
-  Money,
-  QuoteDetails,
-  PaymentStatus,
-  PaymentStatusEnum,
-  PaymentReference,
-} from '../../../core/domain/litigation-case/value-objects/litigation-case.vo';
-
-// Prisma 7 imports from generated path
-import {
-  LitigationCase as PrismaLitigationCase,
-  RequestStatus as PrismaRequestStatus,
-  PaymentStatus as PrismaPaymentStatus,
-  Currency as PrismaCurrency,
   Prisma,
+  type RequestStatus,
+  type LitigationCase,
+  type LitigationAudience,
 } from '@prisma/client';
+import type {
+  LitigationTransaction,
+  LitigationScope,
+  NewCase,
+  CaseFile,
+} from '../../../core/domain/litigation-case/ports/litigation.uow';
+import type { LitigationQuery } from '../../../core/domain/litigation-case/port/litigation-case.repository';
+import {
+  caseStatus,
+  paymentState,
+} from '../../../core/domain/litigation-case/entities/litigation-case.entity';
+import { eligibleProfessional } from '../shared/eligible-professional';
 
-// ============================================
-// ENUM MAPPERS
-// ============================================
-
-class CaseStatusMapper {
-  private static readonly toPrismaMap: Record<
-    CaseStatusEnum,
-    PrismaRequestStatus
-  > = {
-    [CaseStatusEnum.PENDING]: PrismaRequestStatus.pending,
-    [CaseStatusEnum.QUOTE_SENT]: PrismaRequestStatus.quote_sent,
-    [CaseStatusEnum.SCHEDULED]: PrismaRequestStatus.scheduled,
-    [CaseStatusEnum.QUOTE_ACCEPTED]: PrismaRequestStatus.quote_accepted,
-    [CaseStatusEnum.ACTIVE]: PrismaRequestStatus.in_progress,
-    [CaseStatusEnum.CLOSED]: PrismaRequestStatus.closed,
-    [CaseStatusEnum.CANCELLED]: PrismaRequestStatus.cancelled,
-  };
-
-  private static readonly toDomainMap: Record<
-    PrismaRequestStatus,
-    CaseStatusEnum
-  > = {
-    [PrismaRequestStatus.pending]: CaseStatusEnum.PENDING,
-    [PrismaRequestStatus.assigned]: CaseStatusEnum.PENDING,
-    [PrismaRequestStatus.scheduled]: CaseStatusEnum.ACTIVE,
-    [PrismaRequestStatus.in_progress]: CaseStatusEnum.ACTIVE,
-    [PrismaRequestStatus.quote_sent]: CaseStatusEnum.QUOTE_SENT,
-    [PrismaRequestStatus.quote_accepted]: CaseStatusEnum.QUOTE_ACCEPTED,
-    [PrismaRequestStatus.completed]: CaseStatusEnum.CLOSED,
-    [PrismaRequestStatus.disputed]: CaseStatusEnum.ACTIVE,
-    [PrismaRequestStatus.cancelled]: CaseStatusEnum.CANCELLED,
-    [PrismaRequestStatus.closed]: CaseStatusEnum.CLOSED,
-    [PrismaRequestStatus.no_show]: CaseStatusEnum.CANCELLED,
-    [PrismaRequestStatus.rescheduled]: CaseStatusEnum.PENDING,
-  };
-
-  static toPrisma(status: CaseStatus): PrismaRequestStatus {
-    return this.toPrismaMap[status.getValue()];
-  }
-
-  static toDomain(prismaStatus: PrismaRequestStatus): CaseStatus {
-    return CaseStatus.create(this.toDomainMap[prismaStatus]);
-  }
+function scoped(scope: LitigationScope): Prisma.LitigationCaseWhereInput {
+  const base = { deletedAt: null };
+  if (scope.kind === 'staff') return base;
+  const owner = { subscriberId: scope.userId },
+    professional = {
+      assignedProviderId: scope.userId,
+      subscriberId: { not: scope.userId },
+    };
+  if (scope.kind === 'participant')
+    return { ...base, OR: [owner, professional] };
+  return { ...base, ...(scope.kind === 'owner' ? owner : professional) };
 }
-
-class PaymentStatusMapper {
-  private static readonly toPrismaMap: Record<
-    PaymentStatusEnum,
-    PrismaPaymentStatus
-  > = {
-    [PaymentStatusEnum.PENDING]: PrismaPaymentStatus.pending,
-    [PaymentStatusEnum.PAID]: PrismaPaymentStatus.paid,
-    [PaymentStatusEnum.REFUNDED]: PrismaPaymentStatus.refunded,
-    [PaymentStatusEnum.PARTIALLY_PAID]: PrismaPaymentStatus.partially_refunded,
-  };
-
-  private static readonly toDomainMap: Record<
-    PrismaPaymentStatus,
-    PaymentStatusEnum
-  > = {
-    [PrismaPaymentStatus.pending]: PaymentStatusEnum.PENDING,
-    [PrismaPaymentStatus.paid]: PaymentStatusEnum.PAID,
-    [PrismaPaymentStatus.failed]: PaymentStatusEnum.PENDING,
-    [PrismaPaymentStatus.refunded]: PaymentStatusEnum.REFUNDED,
-    [PrismaPaymentStatus.partially_refunded]: PaymentStatusEnum.PARTIALLY_PAID,
-  };
-
-  static toPrisma(status: PaymentStatus): PrismaPaymentStatus {
-    return this.toPrismaMap[status.getValue() as PaymentStatusEnum];
+function filters(q: LitigationQuery): Prisma.LitigationCaseWhereInput {
+  const statuses: RequestStatus[] = [];
+  for (const s of q.status
+    ? Array.isArray(q.status)
+      ? q.status
+      : [q.status]
+    : []) {
+    if (s === CaseStatusEnum.PENDING) statuses.push('pending', 'assigned');
+    else statuses.push(s === CaseStatusEnum.ACTIVE ? 'in_progress' : s);
   }
-
-  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents
-  static toDomain(prismaStatus: PrismaPaymentStatus | null): PaymentStatus {
-    if (!prismaStatus) return PaymentStatus.create(PaymentStatusEnum.PENDING);
-    return PaymentStatus.create(this.toDomainMap[prismaStatus]);
-  }
+  const text: Prisma.StringFilter = {
+    contains: q.searchTerm,
+    mode: 'insensitive',
+  };
+  const dateRange = (start?: string, end?: string) =>
+    start || end
+      ? {
+          gte: start ? new Date(start) : undefined,
+          lte: end ? new Date(end) : undefined,
+        }
+      : undefined;
+  return {
+    deletedAt: null,
+    subscriberId: q.subscriberId,
+    assignedProviderId: q.assignedProviderId,
+    caseType: q.caseType,
+    status: q.status ? { in: statuses } : undefined,
+    ...(q.paymentStatus === 'reconciliation_required'
+      ? {
+          OR: [
+            { paymentStatus: null },
+            { paymentStatus: 'partially_refunded' },
+          ],
+        }
+      : { paymentStatus: q.paymentStatus }),
+    submittedAt: dateRange(q.submittedFrom, q.submittedTo),
+    closedAt: dateRange(q.closedFrom, q.closedTo),
+    AND: q.searchTerm
+      ? [{ OR: [{ title: text }, { caseNumber: text }] }]
+      : undefined,
+  };
 }
-
-@Injectable()
-export class PrismaLitigationCaseRepository
-  implements ILitigationCaseRepository
-{
-  constructor(private readonly prisma: PrismaService) {}
-
-  async save(litigationCase: LitigationCase): Promise<LitigationCase> {
-    const data = this.toPrisma(litigationCase);
-
-    const created = await this.prisma.litigationCase.create({
+const json = (value: Prisma.JsonValue) =>
+  value === null ? Prisma.DbNull : value;
+export class LitigationRepository implements LitigationTransaction {
+  constructor(private readonly db: Prisma.TransactionClient) {}
+  eligible(id: string, accepting: boolean, roles?: string[]) {
+    return eligibleProfessional(this.db, id, accepting, roles);
+  }
+  async find(id: string, scope: LitigationScope, lock: boolean) {
+    const row = await this.db.litigationCase.findFirst({
+      where: { id, ...scoped(scope) },
+    });
+    if (!row) return null;
+    if (lock)
+      await this.db
+        .$queryRaw`SELECT id FROM "LitigationCase" WHERE id=${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (
+      scope.kind === 'professional' ||
+      (scope.kind === 'participant' && row.subscriberId !== scope.userId)
+    ) {
+      if (!(await this.eligible(scope.userId, false, scope.roles))) return null;
+    }
+    return row;
+  }
+  async list(scope: LitigationScope, q: LitigationQuery) {
+    if (
+      scope.kind === 'professional' &&
+      !(await this.eligible(scope.userId, false, scope.roles))
+    )
+      throw new NotFoundException();
+    const where = { AND: [scoped(scope), filters(q)] };
+    const {
+      page = 1,
+      limit = 10,
+      sortBy = 'createdAt',
+      sortOrder = 'desc',
+    } = q;
+    const data = await this.db.litigationCase.findMany({
+      where,
+      select: {
+        id: true,
+        subscriberId: true,
+        assignedProviderId: true,
+        caseNumber: true,
+        title: true,
+        caseType: true,
+        createdAt: true,
+        submittedAt: true,
+        status: true,
+        paymentStatus: true,
+      },
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: [{ [sortBy]: sortOrder }, { id: 'asc' }],
+    });
+    const total = await this.db.litigationCase.count({ where });
+    const totalPages = Math.ceil(total / limit);
+    return {
       data,
+      pagination: {
+        total,
+        totalPages,
+        page,
+        limit,
+        hasPrevious: page > 1,
+        hasNext: page < totalPages,
+      },
+    };
+  }
+  async statistics(q: LitigationQuery) {
+    const where = filters(q);
+    const rows = await this.db.litigationCase.groupBy({
+      where,
+      by: ['status', 'caseType', 'paymentStatus'],
+      _count: true,
     });
-
-    return this.toDomain(created);
-  }
-
-  async update(litigationCase: LitigationCase): Promise<LitigationCase> {
-    const data = this.toPrisma(litigationCase);
-
-    const updated = await this.prisma.litigationCase.update({
-      where: { id: litigationCase.id.getValue() },
-      data,
+    const byStatus: Record<string, number> = {},
+      byPaymentStatus: Record<string, number> = {},
+      byType: Record<string, number> = {};
+    let total = 0;
+    for (const r of rows) {
+      const status = caseStatus(r.status),
+        payment = paymentState(r.paymentStatus);
+      byStatus[status] = (byStatus[status] ?? 0) + r._count;
+      byPaymentStatus[payment] = (byPaymentStatus[payment] ?? 0) + r._count;
+      byType[r.caseType] = (byType[r.caseType] ?? 0) + r._count;
+      total += r._count;
+    }
+    const paid = await this.db.litigationSettlement.groupBy({
+      by: ['currency'],
+      where: {
+        case: { AND: [where, { paymentStatus: 'paid' }] },
+        reversedAt: null,
+        refundedAt: null,
+        verifiedAt: { lte: new Date() },
+      },
+      _sum: { amount: true },
+      _count: true,
     });
-
-    return this.toDomain(updated);
-  }
-
-  async findById(id: CaseId): Promise<LitigationCase | null> {
-    const litigationCase = await this.prisma.litigationCase.findUnique({
-      where: { id: id.getValue() },
-    });
-
-    if (!litigationCase) return null;
-
-    return this.toDomain(litigationCase);
-  }
-
-  async findByCaseNumber(caseNumber: string): Promise<LitigationCase | null> {
-    const litigationCase = await this.prisma.litigationCase.findUnique({
-      where: { caseNumber },
-    });
-
-    if (!litigationCase) return null;
-
-    return this.toDomain(litigationCase);
-  }
-
-  async findBySubscriberId(
-    subscriberId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>> {
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-    const skip = (page - 1) * limit;
-    const sortBy = pagination?.sortBy || 'createdAt';
-    const sortOrder = pagination?.sortOrder || 'desc';
-
-    const where: Prisma.LitigationCaseWhereInput = {
-      subscriberId: subscriberId.getValue(),
-      deletedAt: null,
-    };
-
-    const [data, total] = await Promise.all([
-      this.prisma.litigationCase.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { [sortBy]: sortOrder },
-      }),
-      this.prisma.litigationCase.count({ where }),
-    ]);
-
-    return {
-      data: data.map((c) => this.toDomain(c)),
-      pagination: this.buildPaginationMeta(page, limit, total),
-    };
-  }
-
-  async findByProviderId(
-    providerId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>> {
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-    const skip = (page - 1) * limit;
-    const sortBy = pagination?.sortBy || 'createdAt';
-    const sortOrder = pagination?.sortOrder || 'desc';
-
-    const where: Prisma.LitigationCaseWhereInput = {
-      assignedProviderId: providerId.getValue(),
-      deletedAt: null,
-    };
-
-    const [data, total] = await Promise.all([
-      this.prisma.litigationCase.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { [sortBy]: sortOrder },
-      }),
-      this.prisma.litigationCase.count({ where }),
-    ]);
-
-    return {
-      data: data.map((c) => this.toDomain(c)),
-      pagination: this.buildPaginationMeta(page, limit, total),
-    };
-  }
-
-  async findAll(
-    filters: LitigationCaseFilters,
-    pagination: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>> {
-    const page = pagination.page || 1;
-    const limit = pagination.limit || 10;
-    const skip = (page - 1) * limit;
-    const sortBy = pagination.sortBy || 'createdAt';
-    const sortOrder = pagination.sortOrder || 'desc';
-
-    const where: Prisma.LitigationCaseWhereInput = {
-      deletedAt: null,
-    };
-
-    if (filters.subscriberId) {
-      where.subscriberId = filters.subscriberId;
-    }
-
-    if (filters.assignedProviderId) {
-      where.assignedProviderId = filters.assignedProviderId;
-    }
-
-    if (filters.caseType) {
-      where.caseType = filters.caseType;
-    }
-
-    if (filters.status) {
-      if (Array.isArray(filters.status)) {
-        where.status = { in: filters.status as PrismaRequestStatus[] };
-      } else {
-        where.status = filters.status as PrismaRequestStatus;
-      }
-    }
-
-    if (filters.paymentStatus) {
-      where.paymentStatus = filters.paymentStatus as PrismaPaymentStatus;
-    }
-
-    if (filters.searchTerm) {
-      where.OR = [
-        { title: { contains: filters.searchTerm, mode: 'insensitive' } },
-        { description: { contains: filters.searchTerm, mode: 'insensitive' } },
-        { caseNumber: { contains: filters.searchTerm, mode: 'insensitive' } },
-      ];
-    }
-
-    if (filters.submittedFrom || filters.submittedTo) {
-      where.submittedAt = {};
-      if (filters.submittedFrom) {
-        where.submittedAt.gte = filters.submittedFrom;
-      }
-      if (filters.submittedTo) {
-        where.submittedAt.lte = filters.submittedTo;
-      }
-    }
-
-    if (filters.closedFrom || filters.closedTo) {
-      where.closedAt = {};
-      if (filters.closedFrom) {
-        where.closedAt.gte = filters.closedFrom;
-      }
-      if (filters.closedTo) {
-        where.closedAt.lte = filters.closedTo;
-      }
-    }
-
-    const [data, total] = await Promise.all([
-      this.prisma.litigationCase.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { [sortBy]: sortOrder },
-      }),
-      this.prisma.litigationCase.count({ where }),
-    ]);
-
-    return {
-      data: data.map((c) => this.toDomain(c)),
-      pagination: this.buildPaginationMeta(page, limit, total),
-    };
-  }
-
-  async findByStatus(
-    status: CaseStatus,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>> {
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-    const skip = (page - 1) * limit;
-    const sortBy = pagination?.sortBy || 'createdAt';
-    const sortOrder = pagination?.sortOrder || 'desc';
-
-    const where: Prisma.LitigationCaseWhereInput = {
-      status: CaseStatusMapper.toPrisma(status),
-      deletedAt: null,
-    };
-
-    const [data, total] = await Promise.all([
-      this.prisma.litigationCase.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { [sortBy]: sortOrder },
-      }),
-      this.prisma.litigationCase.count({ where }),
-    ]);
-
-    return {
-      data: data.map((c) => this.toDomain(c)),
-      pagination: this.buildPaginationMeta(page, limit, total),
-    };
-  }
-
-  async delete(id: CaseId): Promise<boolean> {
-    try {
-      await this.prisma.litigationCase.update({
-        where: { id: id.getValue() },
-        data: { deletedAt: new Date() },
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async exists(id: CaseId): Promise<boolean> {
-    const count = await this.prisma.litigationCase.count({
-      where: { id: id.getValue(), deletedAt: null },
-    });
-    return count > 0;
-  }
-
-  async count(filters?: LitigationCaseFilters): Promise<number> {
-    const where: Prisma.LitigationCaseWhereInput = { deletedAt: null };
-
-    if (filters?.subscriberId) {
-      where.subscriberId = filters.subscriberId;
-    }
-
-    if (filters?.assignedProviderId) {
-      where.assignedProviderId = filters.assignedProviderId;
-    }
-
-    if (filters?.caseType) {
-      where.caseType = filters.caseType;
-    }
-
-    if (filters?.status) {
-      if (Array.isArray(filters.status)) {
-        where.status = { in: filters.status as PrismaRequestStatus[] };
-      } else {
-        where.status = filters.status as PrismaRequestStatus;
-      }
-    }
-
-    if (filters?.paymentStatus) {
-      where.paymentStatus = filters.paymentStatus as PrismaPaymentStatus;
-    }
-
-    return await this.prisma.litigationCase.count({ where });
-  }
-
-  async getStatistics(
-    filters?: LitigationCaseFilters,
-  ): Promise<LitigationCaseStatistics> {
-    const where: Prisma.LitigationCaseWhereInput = { deletedAt: null };
-
-    if (filters?.subscriberId) {
-      where.subscriberId = filters.subscriberId;
-    }
-
-    if (filters?.assignedProviderId) {
-      where.assignedProviderId = filters.assignedProviderId;
-    }
-
-    if (filters?.status) {
-      if (Array.isArray(filters.status)) {
-        where.status = { in: filters.status as PrismaRequestStatus[] };
-      } else {
-        where.status = filters.status as PrismaRequestStatus;
-      }
-    }
-
-    const [total, cases] = await Promise.all([
-      this.prisma.litigationCase.count({ where }),
-      this.prisma.litigationCase.findMany({
-        where,
-        select: {
-          status: true,
-          caseType: true,
-          paymentStatus: true,
-          quoteAmount: true,
-          quoteCurrency: true,
-        },
-      }),
-    ]);
-
-    const byStatus: Record<string, number> = {};
-    const byType: Record<string, number> = {};
-    const byPaymentStatus: Record<string, number> = {};
-    let totalRevenue = 0;
-
-    for (const c of cases) {
-      byStatus[c.status] = (byStatus[c.status] || 0) + 1;
-      byType[c.caseType] = (byType[c.caseType] || 0) + 1;
-
-      if (c.paymentStatus) {
-        byPaymentStatus[c.paymentStatus] =
-          (byPaymentStatus[c.paymentStatus] || 0) + 1;
-      }
-
-      if (c.quoteAmount && c.paymentStatus === PrismaPaymentStatus.paid) {
-        totalRevenue += Number(c.quoteAmount);
-      }
-    }
-
-    const activeCount = byStatus[PrismaRequestStatus.in_progress] || 0;
-    const closedCount = byStatus[PrismaRequestStatus.closed] || 0;
-    const paidCount = byPaymentStatus[PrismaPaymentStatus.paid] || 0;
-    const averageRevenue = paidCount > 0 ? totalRevenue / paidCount : 0;
-
+    const revenueByCurrency = Object.fromEntries(
+      paid.map((r) => [r.currency, r._sum.amount?.toNumber() ?? 0]),
+    );
+    const totalRevenue =
+      paid.length > 1
+        ? null
+        : paid[0]
+          ? revenueByCurrency[paid[0].currency]
+          : 0;
     return {
       total,
       byStatus,
-      byType,
       byPaymentStatus,
+      byType,
+      activeCount: byStatus.active ?? 0,
+      closedCount: byStatus.closed ?? 0,
+      revenueByCurrency,
       totalRevenue,
-      averageRevenue,
-      activeCount,
-      closedCount,
+      averageRevenue:
+        totalRevenue === null ? null : totalRevenue / (paid[0]?._count ?? 1),
     };
   }
-
-  // ============================================
-  // MAPPING METHODS
-  // ============================================
-
-  private toPrisma(
-    litigationCase: LitigationCase,
-  ): Prisma.LitigationCaseCreateInput {
-    const quoteAmount = litigationCase.quoteAmount;
-    const caseDetails = litigationCase.caseDetails;
-    const quoteDetails = litigationCase.quoteDetails;
-
-    return {
-      id: litigationCase.id.getValue(),
-      caseNumber: litigationCase.caseNumber.toString(),
-      subscriber: { connect: { id: litigationCase.subscriberId.getValue() } },
-      assignedProvider: litigationCase.assignedProviderId
-        ? { connect: { id: litigationCase.assignedProviderId.getValue() } }
-        : undefined,
-      caseType: litigationCase.caseType.getValue(),
-      caseSubtype: litigationCase.caseSubtype?.getValue() || null,
-      title: litigationCase.title.getValue(),
-      description: litigationCase.description.getValue(),
-      courtName: litigationCase.courtName?.getValue() || null,
-      caseDetails: caseDetails
-        ? (caseDetails.toJSON() as Prisma.InputJsonValue)
-        : Prisma.JsonNull,
-      status: CaseStatusMapper.toPrisma(litigationCase.status),
-      quoteAmount: quoteAmount?.getAmount() || null,
-      quoteCurrency: (quoteAmount?.getCurrency() as PrismaCurrency) || null,
-      quoteDetails: quoteDetails
-        ? (quoteDetails.toJSON() as Prisma.InputJsonValue)
-        : Prisma.JsonNull,
-      quoteValidUntil: litigationCase.quoteValidUntil || null,
-      quoteAcceptedAt: litigationCase.quoteAcceptedAt || null,
-      paymentStatus: PaymentStatusMapper.toPrisma(litigationCase.paymentStatus),
-      paymentReference: litigationCase.paymentReference?.getValue() || null,
-      submittedAt: litigationCase.submittedAt,
-      closedAt: litigationCase.closedAt || null,
-      createdAt: litigationCase.createdAt,
-      updatedAt: litigationCase.updatedAt,
-      deletedAt: litigationCase.deletedAt || null,
-    };
+  async settlement(id: string) {
+    await this.db
+      .$queryRaw`SELECT "caseId" FROM "LitigationSettlement" WHERE "caseId"=${id} FOR SHARE`;
+    return this.db.litigationSettlement.findUnique({ where: { caseId: id } });
   }
-
-  private toDomain(prisma: PrismaLitigationCase): LitigationCase {
-    return LitigationCase.reconstitute({
-      id: CaseId.create(prisma.id),
-      caseNumber: CaseNumber.create(prisma.caseNumber),
-      subscriberId: UserId.create(prisma.subscriberId),
-      assignedProviderId: prisma.assignedProviderId
-        ? UserId.create(prisma.assignedProviderId)
-        : undefined,
-      caseType: CaseType.create(prisma.caseType),
-      caseSubtype: prisma.caseSubtype
-        ? CaseSubtype.create(prisma.caseSubtype)
-        : undefined,
-      title: CaseTitle.create(prisma.title),
-      description: CaseDescription.create(prisma.description),
-      courtName: prisma.courtName
-        ? CourtName.create(prisma.courtName)
-        : undefined,
-      caseDetails: prisma.caseDetails
-        ? CaseDetails.create(prisma.caseDetails as Record<string, any>)
-        : undefined,
-      status: CaseStatusMapper.toDomain(prisma.status),
-      quoteAmount:
-        prisma.quoteAmount && prisma.quoteCurrency
-          ? Money.create(Number(prisma.quoteAmount), prisma.quoteCurrency)
-          : undefined,
-      quoteDetails: prisma.quoteDetails
-        ? QuoteDetails.create(prisma.quoteDetails as Record<string, any>)
-        : undefined,
-      quoteValidUntil: prisma.quoteValidUntil || undefined,
-      quoteAcceptedAt: prisma.quoteAcceptedAt || undefined,
-      paymentStatus: PaymentStatusMapper.toDomain(prisma.paymentStatus),
-      paymentReference: prisma.paymentReference
-        ? PaymentReference.create(prisma.paymentReference)
-        : undefined,
-      submittedAt: prisma.submittedAt,
-      closedAt: prisma.closedAt || undefined,
-      createdAt: prisma.createdAt,
-      updatedAt: prisma.updatedAt,
-      deletedAt: prisma.deletedAt || undefined,
+  create(input: NewCase) {
+    return this.db.litigationCase.create({
+      data: { ...input, caseDetails: json(input.caseDetails) },
     });
   }
-
-  private buildPaginationMeta(
-    page: number,
-    limit: number,
-    total: number,
-  ): PaginationMeta {
-    const totalPages = Math.ceil(total / limit);
-
+  save(c: LitigationCase) {
+    const {
+      title,
+      description,
+      courtName,
+      assignedProviderId,
+      status,
+      quoteVersion,
+      quoteIssuerId,
+      quoteIssuedAt,
+      quoteAmount,
+      quoteCurrency,
+      quoteValidUntil,
+      acceptedQuoteVersion,
+      quoteAcceptedAt,
+      quoteAcceptedBy,
+      quoteInvalidatedAt,
+      quoteInvalidationReason,
+      paymentStatus,
+      paymentReference,
+      refundReference,
+      closedAt,
+      deletedAt,
+    } = c;
+    return this.db.litigationCase.update({
+      where: { id: c.id, deletedAt: null, updatedAt: c.updatedAt },
+      data: {
+        title,
+        description,
+        courtName,
+        caseDetails: json(c.caseDetails),
+        assignedProviderId,
+        status,
+        quoteVersion,
+        quoteIssuerId,
+        quoteIssuedAt,
+        quoteAmount,
+        quoteCurrency,
+        quoteValidUntil,
+        quoteDetails: json(c.quoteDetails),
+        acceptedQuoteVersion,
+        quoteAcceptedAt,
+        quoteAcceptedBy,
+        quoteInvalidatedAt,
+        quoteInvalidationReason,
+        paymentStatus,
+        paymentReference,
+        refundReference,
+        closedAt,
+        deletedAt,
+      },
+    });
+  }
+  async history(
+    litigationCaseId: string,
+    changedBy: string,
+    fromStatus: string | undefined,
+    toStatus: string,
+    reason?: string,
+  ) {
+    await this.db.requestStatusHistory.create({
+      data: { litigationCaseId, changedBy, fromStatus, toStatus, reason },
+    });
+  }
+  async audit(
+    entityId: string,
+    userId: string,
+    action: string,
+    details?: Record<string, string | null>,
+  ) {
+    await this.db.auditLog.create({
+      data: {
+        userId,
+        action: 'litigation.' + action,
+        entityType: 'litigation',
+        entityId,
+        details,
+      },
+    });
+  }
+  private fileScope(litigationCaseId: string): Prisma.DocumentWhereInput {
     return {
-      page,
-      limit,
-      total,
-      totalPages,
-      hasNext: page < totalPages,
-      hasPrevious: page > 1,
+      litigationCaseId,
+      consultationId: null,
+      legalOpinionId: null,
+      serviceRequestId: null,
+      supportTicketId: null,
+      deletedAt: null,
     };
+  }
+  async files(id: string, audiences: LitigationAudience[], fileId?: string) {
+    return this.db.document.findMany({
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        litigationAudience: { in: audiences },
+      },
+      orderBy: { uploadedAt: 'desc' },
+    });
+  }
+  async saveFile(
+    litigationCaseId: string,
+    litigationAudience: LitigationAudience,
+    file: CaseFile,
+  ) {
+    const {
+      id,
+      uploadedBy,
+      fileName,
+      fileType,
+      fileSize,
+      fileUrl,
+      description,
+      uploadedAt,
+    } = file;
+    await this.db.document.create({
+      data: {
+        id,
+        litigationCaseId,
+        litigationAudience,
+        uploadedBy,
+        fileName,
+        fileType,
+        fileSize,
+        fileUrl,
+        description,
+        uploadedAt,
+      },
+    });
+  }
+  async changeFile(id: string, fileId: string, action: 'verify' | 'delete') {
+    const { count } = await this.db.document.updateMany({
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        litigationAudience: { not: null },
+      },
+      data:
+        action === 'delete' ? { deletedAt: new Date() } : { isVerified: true },
+    });
+    return count === 1;
   }
 }

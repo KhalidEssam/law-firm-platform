@@ -99,7 +99,11 @@ export class PrismaDocumentRepository implements IDocumentRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
   async create(document: Document): Promise<Document> {
-    if (document.consultationId || document.legalOpinionId)
+    if (
+      document.consultationId ||
+      document.legalOpinionId ||
+      document.litigationCaseId
+    )
       throw new ForbiddenException();
     const data = DocumentMapper.toPersistence(document);
     // Remove fields not in schema
@@ -119,13 +123,22 @@ export class PrismaDocumentRepository implements IDocumentRepository {
 
   async findById(id: string): Promise<Document | null> {
     const record = await this.prisma.document.findUnique({
-      where: { consultationId: null, legalOpinionId: null, id },
+      where: {
+        consultationId: null,
+        litigationCaseId: null,
+        legalOpinionId: null,
+        id,
+      },
     });
     return record ? DocumentMapper.toDomain(record) : null;
   }
 
   async update(document: Document): Promise<Document> {
-    if (document.consultationId || document.legalOpinionId)
+    if (
+      document.consultationId ||
+      document.legalOpinionId ||
+      document.litigationCaseId
+    )
       throw new ForbiddenException();
     const data = DocumentMapper.toPersistence(document);
     // Remove fields not in schema
@@ -140,7 +153,12 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     delete data.checksum;
 
     const updated = await this.prisma.document.update({
-      where: { consultationId: null, legalOpinionId: null, id: document.id },
+      where: {
+        consultationId: null,
+        litigationCaseId: null,
+        legalOpinionId: null,
+        id: document.id,
+      },
       data,
     });
     return DocumentMapper.toDomain(updated);
@@ -148,23 +166,38 @@ export class PrismaDocumentRepository implements IDocumentRepository {
 
   async delete(id: string): Promise<void> {
     await this.prisma.document.delete({
-      where: { consultationId: null, legalOpinionId: null, id },
+      where: {
+        consultationId: null,
+        litigationCaseId: null,
+        legalOpinionId: null,
+        id,
+      },
     });
   }
 
   async softDelete(id: string): Promise<void> {
     await this.prisma.document.update({
-      where: { consultationId: null, legalOpinionId: null, id },
+      where: {
+        consultationId: null,
+        litigationCaseId: null,
+        legalOpinionId: null,
+        id,
+      },
       data: { deletedAt: new Date() },
     });
   }
 
   async list(options?: ListDocumentsOptions): Promise<Document[]> {
-    if (options?.consultationId || options?.legalOpinionId)
+    if (
+      options?.consultationId ||
+      options?.legalOpinionId ||
+      options?.litigationCaseId
+    )
       throw new ForbiddenException();
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         AND: this.standaloneAccess(options?.viewerId),
         ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
@@ -174,9 +207,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         ...(options?.serviceRequestId && {
           serviceRequestId: options.serviceRequestId,
         }),
-        ...(options?.litigationCaseId && {
-          litigationCaseId: options.litigationCaseId,
-        }),
+
         ...(options?.supportTicketId && {
           supportTicketId: options.supportTicketId,
         }),
@@ -203,11 +234,16 @@ export class PrismaDocumentRepository implements IDocumentRepository {
   async count(
     options?: Omit<ListDocumentsOptions, 'limit' | 'offset'>,
   ): Promise<number> {
-    if (options?.consultationId || options?.legalOpinionId)
+    if (
+      options?.consultationId ||
+      options?.legalOpinionId ||
+      options?.litigationCaseId
+    )
       throw new ForbiddenException();
     return await this.prisma.document.count({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         AND: this.standaloneAccess(options?.viewerId),
         ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
@@ -217,9 +253,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         ...(options?.serviceRequestId && {
           serviceRequestId: options.serviceRequestId,
         }),
-        ...(options?.litigationCaseId && {
-          litigationCaseId: options.litigationCaseId,
-        }),
+
         ...(options?.supportTicketId && {
           supportTicketId: options.supportTicketId,
         }),
@@ -237,6 +271,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         ...whereClause,
         ...(options.includeDeleted ? {} : { deletedAt: null }),
@@ -288,6 +323,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         uploadedBy,
         ...(options?.includeDeleted ? {} : { deletedAt: null }),
@@ -303,6 +339,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         isVerified: false,
         deletedAt: null,
@@ -321,6 +358,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         isVerified: true,
         deletedAt: null,
@@ -340,6 +378,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const result = await this.prisma.document.updateMany({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         id: { in: ids },
         isVerified: false,
@@ -359,7 +398,12 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const whereClause = this.getRequestWhereClause(requestType, requestId);
 
     const result = await this.prisma.document.updateMany({
-      where: { ...whereClause, consultationId: null, legalOpinionId: null },
+      where: {
+        ...whereClause,
+        consultationId: null,
+        litigationCaseId: null,
+        legalOpinionId: null,
+      },
       data: { deletedAt: new Date() },
     });
     return result.count;
@@ -372,6 +416,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
   }): Promise<DocumentStatistics> {
     const whereClause: any = {
       consultationId: null,
+      litigationCaseId: null,
       legalOpinionId: null,
       deletedAt: null,
     };
@@ -396,6 +441,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       this.prisma.document.count({
         where: {
           consultationId: null,
+          litigationCaseId: null,
           legalOpinionId: null,
           ...whereClause,
           isVerified: true,
@@ -419,6 +465,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const count = await this.prisma.document.count({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         id,
         deletedAt: null,
@@ -431,6 +478,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const count = await this.prisma.document.count({
       where: {
         consultationId: null,
+        litigationCaseId: null,
         legalOpinionId: null,
         fileUrl,
         deletedAt: null,
@@ -446,7 +494,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         ...(viewerId ? [{ uploadedBy: viewerId }] : []),
 
         { serviceRequestId: { not: null } },
-        { litigationCaseId: { not: null } },
+
         { supportTicketId: { not: null } },
       ],
     };
@@ -464,7 +512,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       case DocumentRequestType.SERVICE_REQUEST:
         return { serviceRequestId: requestId };
       case DocumentRequestType.LITIGATION_CASE:
-        return { litigationCaseId: requestId };
+        throw new ForbiddenException();
       case DocumentRequestType.SUPPORT_TICKET:
         return { supportTicketId: requestId };
       default:

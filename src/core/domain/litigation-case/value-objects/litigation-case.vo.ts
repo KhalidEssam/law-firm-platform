@@ -168,7 +168,7 @@ export class CaseStatus {
     const mapping: Record<PrismaRequestStatus, CaseStatusEnum> = {
       [PrismaRequestStatus.pending]: CaseStatusEnum.PENDING,
       [PrismaRequestStatus.assigned]: CaseStatusEnum.PENDING,
-      [PrismaRequestStatus.scheduled]: CaseStatusEnum.ACTIVE,
+      [PrismaRequestStatus.scheduled]: CaseStatusEnum.SCHEDULED,
       [PrismaRequestStatus.in_progress]: CaseStatusEnum.ACTIVE,
       [PrismaRequestStatus.quote_sent]: CaseStatusEnum.QUOTE_SENT,
       [PrismaRequestStatus.quote_accepted]: CaseStatusEnum.QUOTE_ACCEPTED,
@@ -428,6 +428,8 @@ export enum PaymentStatusEnum {
   PAID = 'paid',
   REFUNDED = 'refunded',
   PARTIALLY_PAID = 'partially_paid',
+  FAILED = 'failed',
+  RECONCILIATION_REQUIRED = 'reconciliation_required',
 }
 
 export class PaymentStatus {

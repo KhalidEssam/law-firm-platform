@@ -1,3 +1,4 @@
+import { AssignProviderUseCase as AssignLitigation } from '../../litigation-case/use-cases/litigation-case.use-cases';
 import { AssignToLawyerUseCase } from '../../legal-opinion/use-cases/assign-to-lawyer.use-case';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { AssignConsultationToProviderUseCase } from '../../consultation/use-cases/status/assign-to-provider.use-case';
@@ -31,11 +32,29 @@ import {
 // AUTO ASSIGN REQUEST USE CASE
 // ============================================
 
+function assignmentFor(
+  type: string,
+  consultation: AssignConsultationToProviderUseCase,
+  opinion: AssignToLawyerUseCase,
+  litigation: AssignLitigation,
+) {
+  switch (type) {
+    case 'consultation':
+      return consultation;
+    case 'legal_opinion':
+      return opinion;
+    case 'litigation':
+      return litigation;
+    default:
+      return undefined;
+  }
+}
 @Injectable()
 export class AutoAssignRequestUseCase {
   constructor(
     private readonly assign: AssignConsultationToProviderUseCase,
     private readonly opinion: AssignToLawyerUseCase,
+    private readonly litigation: AssignLitigation,
     @Inject(ROUTING_RULE_REPOSITORY)
     private readonly ruleRepo: IRoutingRuleRepository,
     @Inject(ROUTING_DATA_PROVIDER)
@@ -49,14 +68,15 @@ export class AutoAssignRequestUseCase {
     actor: AuthorizationActor | undefined,
     dto: AutoAssignRequestDto,
   ): Promise<AssignmentResult> {
-    if (
-      dto.requestType === 'consultation' ||
-      dto.requestType === 'legal_opinion'
-    ) {
+    const assignment = assignmentFor(
+      dto.requestType,
+      this.assign,
+      this.opinion,
+      this.litigation,
+    );
+    if (assignment) {
       if (!actor) throw new ForbiddenException();
-      const current = await (
-        dto.requestType === 'consultation' ? this.assign : this.opinion
-      ).routingContext(actor, dto.requestId);
+      const current = await assignment.routingContext(actor, dto.requestId);
       dto = {
         requestType: dto.requestType,
         requestId: dto.requestId,
@@ -156,14 +176,9 @@ export class AutoAssignRequestUseCase {
     }
 
     // Commit the assignment before advancing the round-robin cursor.
-    if (
-      dto.requestType === 'consultation' ||
-      dto.requestType === 'legal_opinion'
-    ) {
+    if (assignment) {
       if (!actor) throw new ForbiddenException();
-      await (
-        dto.requestType === 'consultation' ? this.assign : this.opinion
-      ).execute(actor, dto.requestId, selectedProvider.id);
+      await assignment.execute(actor, dto.requestId, selectedProvider.id);
     } else {
       await this.dataProvider.assignRequestToProvider({
         requestId: dto.requestId,
@@ -210,6 +225,7 @@ export class ReassignRequestUseCase {
   constructor(
     private readonly assign: AssignConsultationToProviderUseCase,
     private readonly opinion: AssignToLawyerUseCase,
+    private readonly litigation: AssignLitigation,
     @Inject(ROUTING_DATA_PROVIDER)
     private readonly dataProvider: IRoutingDataProvider,
   ) {}
@@ -221,13 +237,20 @@ export class ReassignRequestUseCase {
     actor: AuthorizationActor,
     dto: ReassignRequestDto,
   ): Promise<AssignmentResult> {
-    if (
-      dto.requestType === 'consultation' ||
-      dto.requestType === 'legal_opinion'
-    ) {
-      await (
-        dto.requestType === 'consultation' ? this.assign : this.opinion
-      ).execute(actor, dto.requestId, dto.newProviderId, true, dto.reason);
+    const assignment = assignmentFor(
+      dto.requestType,
+      this.assign,
+      this.opinion,
+      this.litigation,
+    );
+    if (assignment) {
+      await assignment.execute(
+        actor,
+        dto.requestId,
+        dto.newProviderId,
+        true,
+        dto.reason,
+      );
       const user = await this.dataProvider.getProviderUserDetails(
         dto.newProviderId,
       );

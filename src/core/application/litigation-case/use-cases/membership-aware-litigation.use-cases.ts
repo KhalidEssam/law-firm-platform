@@ -1,3 +1,8 @@
+import {
+  type AuthorizationActor,
+  requirePermission,
+} from '../../auth/authorization-actor';
+import type { CreateCaseDto } from '../litigation.dtos';
 // ============================================
 // MEMBERSHIP-AWARE LITIGATION USE CASES
 // Wraps litigation use cases with membership validation
@@ -10,7 +15,6 @@ import {
 } from '../../membership/services/membership-integration.service';
 import {
   CreateLitigationCaseUseCase,
-  CreateLitigationCaseCommand,
   CloseCaseUseCase,
 } from './litigation-case.use-cases';
 
@@ -29,20 +33,12 @@ export class CreateLitigationWithMembershipUseCase {
     private readonly createLitigationUseCase: CreateLitigationCaseUseCase,
   ) {}
 
-  async execute(command: CreateLitigationCaseCommand): Promise<
-    any & {
-      membershipInfo?: {
-        membershipId: string;
-        tierName: string | null;
-        quotaRemaining: number | null;
-        isUnlimited: boolean;
-      };
-    }
-  > {
+  async execute(actor: AuthorizationActor, input: CreateCaseDto) {
+    requirePermission(actor, ['subscriber'], 'case:create');
     // 1. Validate membership and quota
     const validation =
       await this.membershipService.validateMembershipForService(
-        command.subscriberId,
+        actor.userId,
         ServiceType.LITIGATION,
       );
 
@@ -54,12 +50,15 @@ export class CreateLitigationWithMembershipUseCase {
     }
 
     // 2. Create the litigation case using injected use case
-    const litigationCase = await this.createLitigationUseCase.execute(command);
+    const litigationCase = await this.createLitigationUseCase.execute(
+      actor,
+      input,
+    );
 
     // 3. Record the service usage
     try {
       await this.membershipService.recordServiceUsage({
-        userId: command.subscriberId,
+        userId: actor.userId,
         serviceType: ServiceType.LITIGATION,
         requestId: litigationCase.id,
       });
@@ -97,15 +96,9 @@ export class CheckLitigationQuotaUseCase {
     private readonly membershipService: MembershipIntegrationService,
   ) {}
 
-  async execute(userId: string): Promise<{
-    canCreate: boolean;
-    quotaUsed: number;
-    quotaLimit: number | null;
-    quotaRemaining: number | null;
-    isUnlimited: boolean;
-    membershipTier: string | null;
-    errorMessage?: string;
-  }> {
+  async execute(actor: AuthorizationActor) {
+    requirePermission(actor, ['subscriber'], 'case:create');
+    const userId = actor.userId;
     const validation =
       await this.membershipService.validateMembershipForService(
         userId,
@@ -139,16 +132,11 @@ export class CloseLitigationWithUsageTrackingUseCase {
     private readonly closeCaseUseCase: CloseCaseUseCase,
   ) {}
 
-  async execute(
-    caseId: string,
-    subscriberId: string,
-    chargedAmount?: number,
-  ): Promise<any> {
-    // 1. Close the case using injected use case
-    const closedCase = await this.closeCaseUseCase.execute({ caseId });
-
-    // 2. If there's an overage charge, update the service usage
-    if (chargedAmount && chargedAmount > 0) {
+  async execute(actor: AuthorizationActor, caseId: string) {
+    requirePermission(actor, ['platform', 'admin'], 'update:service-usage');
+    const closedCase = await this.closeCaseUseCase.execute(actor, caseId, {});
+    const { subscriberId, quoteAmount } = closedCase;
+    if (quoteAmount) {
       try {
         // Get membership for this user
         const status =
@@ -163,8 +151,8 @@ export class CloseLitigationWithUsageTrackingUseCase {
           if (usageForCase) {
             await this.membershipService.markUsageAsBilled(
               usageForCase.id,
-              chargedAmount,
-              'SAR',
+              quoteAmount.amount,
+              quoteAmount.currency,
             );
           }
         }

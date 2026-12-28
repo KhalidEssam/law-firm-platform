@@ -55,24 +55,25 @@ export class CaseStatusMapper {
 // ============================================
 export class PaymentStatusMapper {
   static toPrisma(domainStatus: PaymentStatusEnum): PrismaPaymentStatus {
-    const mapping: Record<PaymentStatusEnum, PrismaPaymentStatus> = {
+    const mapping: Partial<Record<PaymentStatusEnum, PrismaPaymentStatus>> = {
       [PaymentStatusEnum.PENDING]: PrismaPaymentStatus.pending,
       [PaymentStatusEnum.PAID]: PrismaPaymentStatus.paid,
       [PaymentStatusEnum.REFUNDED]: PrismaPaymentStatus.refunded,
-      [PaymentStatusEnum.PARTIALLY_PAID]:
-        PrismaPaymentStatus.partially_refunded, // or adjust
+      [PaymentStatusEnum.FAILED]: PrismaPaymentStatus.failed,
     };
-    return mapping[domainStatus];
+    const mapped = mapping[domainStatus];
+    if (!mapped) throw new Error('Reconcile partial litigation balances first');
+    return mapped;
   }
 
   static toDomain(prismaStatus: PrismaPaymentStatus): PaymentStatusEnum {
     const mapping: Record<PrismaPaymentStatus, PaymentStatusEnum> = {
       [PrismaPaymentStatus.pending]: PaymentStatusEnum.PENDING,
       [PrismaPaymentStatus.paid]: PaymentStatusEnum.PAID,
-      [PrismaPaymentStatus.failed]: PaymentStatusEnum.PENDING,
+      [PrismaPaymentStatus.failed]: PaymentStatusEnum.FAILED,
       [PrismaPaymentStatus.refunded]: PaymentStatusEnum.REFUNDED,
       [PrismaPaymentStatus.partially_refunded]:
-        PaymentStatusEnum.PARTIALLY_PAID,
+        PaymentStatusEnum.RECONCILIATION_REQUIRED,
     };
     return mapping[prismaStatus];
   }

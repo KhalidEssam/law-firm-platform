@@ -340,6 +340,7 @@ export class SLASchedulerService implements OnModuleInit {
         slaDeadline: { not: null },
       },
       select: {
+        updatedAt: true,
         id: true,
         caseNumber: true,
         createdAt: true,
@@ -351,6 +352,7 @@ export class SLASchedulerService implements OnModuleInit {
       },
     });
 
+    const versions = new Map(requests.map((r) => [r.id, r.updatedAt]));
     return this.processRequests(
       requests.map((r) => ({
         ...r,
@@ -363,7 +365,7 @@ export class SLASchedulerService implements OnModuleInit {
       'litigation',
       async (id, status) => {
         await this.prisma.litigationCase.update({
-          where: { id },
+          where: { id, deletedAt: null, updatedAt: versions.get(id) },
           data: { slaStatus: status as any },
         });
       },

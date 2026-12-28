@@ -1,4 +1,5 @@
 import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
+import { LitigationDocuments } from '../../core/application/litigation-case/litigation-documents';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 // ============================================
 // DOCUMENT CONTROLLER
@@ -52,6 +53,7 @@ import { DocumentStorageService } from '../../core/application/document/services
 export class DocumentController {
   constructor(
     private readonly opinions: OpinionDocuments,
+    private readonly litigation: LitigationDocuments,
     private readonly uploadDocument: UploadDocumentUseCase,
     private readonly verifyDocument: VerifyDocumentUseCase,
     private readonly deleteDocument: DeleteDocumentUseCase,
@@ -263,6 +265,8 @@ export class DocumentController {
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
   ) {
+    if (requestType === 'litigation_case')
+      return { data: await this.litigation.list(actor, requestId) };
     if (requestType === 'legal_opinion')
       return { data: await this.opinions.list(actor, requestId) };
     const documents = await this.getDocument.getByRequest(
@@ -340,10 +344,16 @@ export class DocumentController {
   async verify(
     @CurrentUser() actor: AuthorizationActor,
     @Query('legalOpinionId') opinionId: string,
+    @Query('litigationCaseId') litigationId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Body('notes') notes?: string,
   ) {
+    if (litigationId) {
+      if (opinionId) throw new BadRequestException();
+      await this.litigation.change(actor, litigationId, id, 'verify');
+      return { id, isVerified: true };
+    }
     if (opinionId) {
       await this.opinions.change(actor, opinionId, id, 'verify');
       return { id, isVerified: true };
@@ -425,10 +435,15 @@ export class DocumentController {
   async remove(
     @CurrentUser() actor: AuthorizationActor,
     @Query('legalOpinionId') opinionId: string,
+    @Query('litigationCaseId') litigationId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Query('hardDelete') hardDelete?: string,
   ) {
+    if (litigationId) {
+      if (opinionId || hardDelete === 'true') throw new BadRequestException();
+      return this.litigation.change(actor, litigationId, id, 'delete');
+    }
     if (opinionId) {
       if (hardDelete === 'true')
         throw new BadRequestException('Opinion purge is disabled');

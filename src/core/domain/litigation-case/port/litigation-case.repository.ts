@@ -1,34 +1,25 @@
-// ============================================
-// LITIGATION CASE REPOSITORY INTERFACE (PORT)
-// ============================================
-
-import { LitigationCase } from '../entities/litigation-case.entity';
-import {
-  CaseId,
-  UserId,
-  CaseStatus,
-} from '../value-objects/litigation-case.vo';
-
-export interface LitigationCaseFilters {
+import type { CaseStatusEnum } from '../value-objects/litigation-case.vo';
+export interface LitigationQuery {
   subscriberId?: string;
   assignedProviderId?: string;
   caseType?: string;
-  status?: string | string[];
-  paymentStatus?: string;
+  status?: CaseStatusEnum | CaseStatusEnum[];
+  paymentStatus?:
+    | 'pending'
+    | 'paid'
+    | 'failed'
+    | 'refunded'
+    | 'reconciliation_required';
   searchTerm?: string;
-  submittedFrom?: Date;
-  submittedTo?: Date;
-  closedFrom?: Date;
-  closedTo?: Date;
-}
-
-export interface PaginationParams {
+  submittedFrom?: string;
+  submittedTo?: string;
+  closedFrom?: string;
+  closedTo?: string;
   page?: number;
   limit?: number;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
 }
-
 export interface PaginationMeta {
   page: number;
   limit: number;
@@ -48,48 +39,9 @@ export interface LitigationCaseStatistics {
   byStatus: Record<string, number>;
   byType: Record<string, number>;
   byPaymentStatus: Record<string, number>;
-  totalRevenue: number;
-  averageRevenue: number;
+  revenueByCurrency: Record<string, number>;
+  totalRevenue: number | null;
+  averageRevenue: number | null;
   activeCount: number;
   closedCount: number;
-}
-
-export interface ILitigationCaseRepository {
-  save(litigationCase: LitigationCase): Promise<LitigationCase>;
-
-  update(litigationCase: LitigationCase): Promise<LitigationCase>;
-
-  findById(id: CaseId): Promise<LitigationCase | null>;
-
-  findByCaseNumber(caseNumber: string): Promise<LitigationCase | null>;
-
-  findBySubscriberId(
-    subscriberId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>>;
-
-  findByProviderId(
-    providerId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>>;
-
-  findAll(
-    filters: LitigationCaseFilters,
-    pagination: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>>;
-
-  findByStatus(
-    status: CaseStatus,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LitigationCase>>;
-
-  delete(id: CaseId): Promise<boolean>;
-
-  exists(id: CaseId): Promise<boolean>;
-
-  count(filters?: LitigationCaseFilters): Promise<number>;
-
-  getStatistics(
-    filters?: LitigationCaseFilters,
-  ): Promise<LitigationCaseStatistics>;
 }

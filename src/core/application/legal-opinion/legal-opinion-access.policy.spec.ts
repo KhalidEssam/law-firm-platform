@@ -178,6 +178,7 @@ describe('Legal opinion authorization without HTTP guards', () => {
       assign,
       {} as never,
       {} as never,
+      {} as never,
     );
     for (const who of [
       undefined,
@@ -220,6 +221,7 @@ describe('Legal opinion authorization without HTTP guards', () => {
     const routing = new AutoAssignRequestUseCase(
       {} as never,
       opinion as never,
+      {} as never,
       rules as never,
       data as never,
     );

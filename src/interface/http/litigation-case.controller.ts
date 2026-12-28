@@ -1,8 +1,3 @@
-// ============================================
-// LITIGATION CASE CONTROLLER
-// Presentation Layer with Complete RBAC
-// ============================================
-
 import {
   Controller,
   Get,
@@ -13,424 +8,244 @@ import {
   Param,
   Query,
   HttpCode,
-  HttpStatus,
-  // UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
-  ApiParam,
+  ApiOperation,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiConflictResponse,
+  ApiBadRequestResponse,
 } from '@nestjs/swagger';
-
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
+import * as dto from '../../core/application/litigation-case/litigation.dtos';
+import * as cases from '../../core/application/litigation-case/use-cases/litigation-case.use-cases';
 
-// Use Cases
-import {
-  CreateLitigationCaseUseCase,
-  UpdateLitigationCaseUseCase,
-  AssignProviderUseCase,
-  SendQuoteUseCase,
-  AcceptQuoteUseCase,
-  MarkAsPaidUseCase,
-  ActivateCaseUseCase,
-  CloseCaseUseCase,
-  CancelCaseUseCase,
-  ProcessRefundUseCase,
-  GetLitigationCaseUseCase,
-  ListLitigationCasesUseCase,
-  GetMyCasesUseCase,
-  GetProviderCasesUseCase,
-  GetLitigationStatisticsUseCase,
-  DeleteLitigationCaseUseCase,
-} from '../../core/application/litigation-case/use-cases/litigation-case.use-cases';
-
-/**
- * Litigation Case Controller
- *
- * RBAC:
- * - subscriber: Can create, view own, update own, accept quote, cancel
- * - partner/provider: Can view assigned, send quote, update workflow
- * - platform/admin: Full access to all operations
- */
 @ApiTags('Litigation Cases')
 @ApiBearerAuth()
+@ApiBadRequestResponse({ description: 'Invalid case input' })
+@ApiForbiddenResponse({ description: 'Missing role or permission' })
+@ApiNotFoundResponse({ description: 'Case unavailable' })
+@ApiConflictResponse({
+  description: 'Stale state, invalid transition or missing settlement evidence',
+})
 @Controller('litigation-cases')
 export class LitigationCaseController {
   constructor(
-    private readonly createLitigationCaseUseCase: CreateLitigationCaseUseCase,
-    private readonly updateLitigationCaseUseCase: UpdateLitigationCaseUseCase,
-    private readonly assignProviderUseCase: AssignProviderUseCase,
-    private readonly sendQuoteUseCase: SendQuoteUseCase,
-    private readonly acceptQuoteUseCase: AcceptQuoteUseCase,
-    private readonly markAsPaidUseCase: MarkAsPaidUseCase,
-    private readonly activateCaseUseCase: ActivateCaseUseCase,
-    private readonly closeCaseUseCase: CloseCaseUseCase,
-    private readonly cancelCaseUseCase: CancelCaseUseCase,
-    private readonly processRefundUseCase: ProcessRefundUseCase,
-    private readonly getLitigationCaseUseCase: GetLitigationCaseUseCase,
-    private readonly listLitigationCasesUseCase: ListLitigationCasesUseCase,
-    private readonly getMyCasesUseCase: GetMyCasesUseCase,
-    private readonly getProviderCasesUseCase: GetProviderCasesUseCase,
-    private readonly getLitigationStatisticsUseCase: GetLitigationStatisticsUseCase,
-    private readonly deleteLitigationCaseUseCase: DeleteLitigationCaseUseCase,
+    private readonly createCase: cases.CreateLitigationCaseUseCase,
+    private readonly updateCase: cases.UpdateLitigationCaseUseCase,
+    private readonly getMyCasesUseCase: cases.GetMyCasesUseCase,
+    private readonly acceptQuoteUseCase: cases.AcceptQuoteUseCase,
+    private readonly cancelCase: cases.CancelCaseUseCase,
+    private readonly getMyAssignmentsUseCase: cases.GetProviderCasesUseCase,
+    private readonly sendQuoteUseCase: cases.SendQuoteUseCase,
+    private readonly listAllUseCase: cases.ListLitigationCasesUseCase,
+    private readonly assignProviderUseCase: cases.AssignProviderUseCase,
+    private readonly markAsPaidUseCase: cases.MarkAsPaidUseCase,
+    private readonly activateCase: cases.ActivateCaseUseCase,
+    private readonly closeCase: cases.CloseCaseUseCase,
+    private readonly processRefundUseCase: cases.ProcessRefundUseCase,
+    private readonly deleteCase: cases.DeleteLitigationCaseUseCase,
+    private readonly getStatisticsUseCase: cases.GetLitigationStatisticsUseCase,
+    private readonly getByIdUseCase: cases.GetLitigationCaseUseCase,
   ) {}
 
-  // ============================================
-  // SUBSCRIBER ENDPOINTS
-  // ============================================
-
   @Post()
-  @HttpCode(HttpStatus.CREATED)
-  @Roles('subscriber', 'admin')
+  @Roles('subscriber')
   @Permissions('case:create')
-  @ApiOperation({
-    summary: 'Create new litigation case',
-    description: 'Subscriber creates a new case in pending status',
-  })
-  @ApiResponse({ status: 201, description: 'Case created successfully' })
-  @ApiResponse({ status: 400, description: 'Invalid input' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(
-    @Body() dto: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.createLitigationCaseUseCase.execute({
-      ...dto,
-      subscriberId: user.userId,
-    });
+  @ApiOperation({ summary: 'Create Litigation Case' })
+  create(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() input: dto.CreateCaseDto,
+  ) {
+    return this.createCase.execute(actor, input);
   }
 
   @Put(':id')
-  @Roles('subscriber', 'admin')
+  @Roles('subscriber')
   @Permissions('case:update')
-  @ApiOperation({
-    summary: 'Update litigation case',
-    description: 'Update case details (only in pending/quote_sent status)',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case updated' })
-  @ApiResponse({ status: 400, description: 'Cannot update - invalid status' })
-  @ApiResponse({ status: 404, description: 'Case not found' })
-  async update(
+  @ApiOperation({ summary: 'Update Litigation Case' })
+  update(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.updateLitigationCaseUseCase.execute({
-      ...dto,
-      caseId: id,
-      userId: user.userId,
-    });
+    @Body() input: dto.UpdateCaseDto,
+  ) {
+    return this.updateCase.execute(actor, id, input);
   }
 
   @Get('my-cases')
-  @Roles('subscriber', 'admin')
+  @Roles('subscriber')
   @Permissions('case:read')
-  @ApiOperation({
-    summary: 'Get my litigation cases',
-    description: 'Get all cases for authenticated subscriber',
-  })
-  @ApiResponse({ status: 200, description: 'Cases retrieved' })
-  async getMyCases(
-    @Query() query: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.getMyCasesUseCase.execute({
-      userId: user.userId,
-      pagination: query,
-    });
+  @ApiOperation({ summary: 'Get My Cases' })
+  getMyCases(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.CaseQuery,
+  ) {
+    return this.getMyCasesUseCase.execute(actor, input);
   }
 
   @Post(':id/accept-quote')
-  @HttpCode(HttpStatus.OK)
-  @Roles('subscriber', 'admin')
+  @HttpCode(200)
+  @Roles('subscriber')
   @Permissions('case:update')
-  @ApiOperation({
-    summary: 'Accept quote',
-    description: 'Subscriber accepts the quote sent by provider',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Quote accepted' })
-  @ApiResponse({
-    status: 400,
-    description: 'Cannot accept - quote expired or invalid status',
-  })
-  async acceptQuote(
+  @ApiOperation({ summary: 'Accept Quote' })
+  acceptQuote(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.acceptQuoteUseCase.execute({
-      caseId: id,
-      userId: user.userId,
-    });
+    @Body() input: dto.AcceptQuoteDto,
+  ) {
+    return this.acceptQuoteUseCase.execute(actor, id, input);
   }
 
   @Post(':id/cancel')
-  @HttpCode(HttpStatus.OK)
-  @Roles('subscriber', 'admin')
-  @Permissions('case:update')
-  @ApiOperation({
-    summary: 'Cancel case',
-    description: 'Subscriber cancels their case (early stages only)',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case cancelled' })
-  @ApiResponse({
-    status: 400,
-    description: 'Cannot cancel - invalid status or payment completed',
-  })
-  async cancel(
+  @HttpCode(200)
+  @Roles('subscriber', 'platform', 'admin')
+  // The policy accepts case:update for the owner or case:manage for staff.
+  @ApiOperation({ summary: 'Cancel Case' })
+  cancel(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.cancelCaseUseCase.execute({
-      caseId: id,
-      userId: user.userId,
-      reason: dto.reason,
-    });
+    @Body() input: dto.ReasonDto,
+  ) {
+    return this.cancelCase.execute(actor, id, input);
   }
 
-  // ============================================
-  // PROVIDER ENDPOINTS
-  // ============================================
-
   @Get('my-assignments')
-  @Roles('partner', 'provider', 'admin')
+  @Roles('provider', 'lawyer')
   @Permissions('case:read')
-  @ApiOperation({
-    summary: 'Get my assigned cases',
-    description: 'Get all cases assigned to authenticated provider',
-  })
-  @ApiResponse({ status: 200, description: 'Assigned cases retrieved' })
-  async getMyAssignments(
-    @Query() query: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.getProviderCasesUseCase.execute({
-      providerId: user.userId,
-      pagination: query,
-    });
+  @ApiOperation({ summary: 'Get Provider Cases' })
+  getMyAssignments(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.CaseQuery,
+  ) {
+    return this.getMyAssignmentsUseCase.execute(actor, input);
   }
 
   @Post(':id/send-quote')
-  @HttpCode(HttpStatus.OK)
-  @Roles('partner', 'provider', 'admin')
+  @HttpCode(200)
+  @Roles('provider', 'lawyer')
   @Permissions('case:update')
-  @ApiOperation({
-    summary: 'Send quote to client',
-    description: 'Provider sends price quote for the case',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Quote sent' })
-  @ApiResponse({
-    status: 400,
-    description: 'Cannot send quote - invalid status',
-  })
-  async sendQuote(
+  @ApiOperation({ summary: 'Send Quote' })
+  sendQuote(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.sendQuoteUseCase.execute({
-      ...dto,
-      caseId: id,
-      providerId: user.userId,
-    });
+    @Body() input: dto.SendQuoteDto,
+  ) {
+    return this.sendQuoteUseCase.execute(actor, id, input);
   }
-
-  // ============================================
-  // ADMIN ENDPOINTS
-  // ============================================
 
   @Get()
   @Roles('platform', 'admin')
   @Permissions('case:read')
-  @ApiOperation({
-    summary: 'List all litigation cases',
-    description: 'Admin can list all cases with filters',
-  })
-  @ApiResponse({ status: 200, description: 'Cases retrieved' })
-  async listAll(@Query() query: any): Promise<any> {
-    return await this.listLitigationCasesUseCase.execute({
-      filters: query,
-      pagination: query,
-    });
+  @ApiOperation({ summary: 'List Litigation Cases' })
+  listAll(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.CaseQuery,
+  ) {
+    return this.listAllUseCase.execute(actor, input);
   }
 
   @Post(':id/assign')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(200)
   @Roles('platform', 'admin')
   @Permissions('case:assign')
-  @ApiOperation({
-    summary: 'Assign case to provider',
-    description: 'Admin assigns case to specific provider',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case assigned' })
-  async assignProvider(
+  @ApiOperation({ summary: 'Assign Provider' })
+  assignProvider(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.assignProviderUseCase.execute({
-      caseId: id,
-      providerId: dto.providerId,
-      assignedBy: user.userId,
-    });
+    @Body() input: dto.AssignCaseDto,
+  ) {
+    return this.assignProviderUseCase.execute(actor, id, input.providerId);
   }
 
   @Post(':id/mark-as-paid')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(200)
   @Roles('platform', 'admin')
   @Permissions('case:manage')
-  @ApiOperation({
-    summary: 'Mark as paid',
-    description: 'Mark case as paid after payment confirmation',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Marked as paid' })
-  async markAsPaid(
+  @ApiOperation({ summary: 'Mark As Paid' })
+  markAsPaid(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-    @CurrentUser('userId') userId: string,
-  ): Promise<any> {
-    return await this.markAsPaidUseCase.execute({
-      ...dto,
-      caseId: id,
-      markedBy: userId,
-    });
+    @Body() input: dto.PaidDto,
+  ) {
+    return this.markAsPaidUseCase.execute(actor, id, input);
   }
 
   @Post(':id/activate')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(200)
   @Roles('platform', 'admin')
   @Permissions('case:manage')
-  @ApiOperation({
-    summary: 'Activate case',
-    description: 'Activate case after payment (start working on it)',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case activated' })
-  @ApiResponse({
-    status: 400,
-    description: 'Cannot activate - payment not completed',
-  })
-  async activate(
+  @ApiOperation({ summary: 'Activate Case' })
+  activate(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('userId') userId: string,
-  ): Promise<any> {
-    return await this.activateCaseUseCase.execute({
-      caseId: id,
-      activatedBy: userId,
-    });
+    @Body() _input: dto.EmptyCaseDto,
+  ) {
+    return this.activateCase.execute(actor, id);
   }
 
   @Post(':id/close')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(200)
   @Roles('platform', 'admin')
   @Permissions('case:manage')
-  @ApiOperation({
-    summary: 'Close case',
-    description: 'Close active case (mark as completed)',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case closed' })
-  @ApiResponse({ status: 400, description: 'Cannot close - not active' })
-  async close(
+  @ApiOperation({ summary: 'Close Case' })
+  close(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('userId') userId: string,
-  ): Promise<any> {
-    return await this.closeCaseUseCase.execute({
-      caseId: id,
-      closedBy: userId,
-    });
+    @Body() input: dto.ReasonDto,
+  ) {
+    return this.closeCase.execute(actor, id, input);
   }
 
   @Post(':id/refund')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(200)
   @Roles('platform', 'admin')
   @Permissions('case:manage')
-  @ApiOperation({
-    summary: 'Process refund',
-    description: 'Process refund for paid case',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Refund processed' })
-  async processRefund(
+  @ApiOperation({ summary: 'Process Refund' })
+  processRefund(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: any,
-  ): Promise<any> {
-    return await this.processRefundUseCase.execute({
-      caseId: id,
-      refundReference: dto.refundReference,
-    });
+    @Body() input: dto.RefundDto,
+  ) {
+    return this.processRefundUseCase.execute(actor, id, input);
   }
 
   @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @Roles('admin')
+  @HttpCode(204)
+  @Roles('admin', 'system admin')
   @Permissions('case:delete')
-  @ApiOperation({
-    summary: 'Delete case',
-    description: 'Soft delete case (admin only)',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 204, description: 'Case deleted' })
-  async delete(
+  @ApiOperation({ summary: 'Delete Litigation Case' })
+  delete(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<void> {
-    await this.deleteLitigationCaseUseCase.execute({
-      caseId: id,
-      deletedBy: user.userId,
-    });
+  ) {
+    return this.deleteCase.execute(actor, id);
   }
 
   @Get('statistics')
   @Roles('platform', 'admin')
   @Permissions('case:read')
-  @ApiOperation({
-    summary: 'Get case statistics',
-    description: 'Get comprehensive statistics about litigation cases',
-  })
-  @ApiResponse({ status: 200, description: 'Statistics retrieved' })
-  async getStatistics(@Query() filters: any): Promise<any> {
-    return await this.getLitigationStatisticsUseCase.execute({ filters });
+  @ApiOperation({ summary: 'Get Litigation Statistics' })
+  getStatistics(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.CaseQuery,
+  ) {
+    return this.getStatisticsUseCase.execute(actor, input);
   }
 
-  // ============================================
-  // SHARED ENDPOINTS
-  // ============================================
-
   @Get(':id')
-  @Roles('subscriber', 'partner', 'provider', 'platform', 'admin')
+  @Roles('subscriber', 'provider', 'lawyer', 'platform', 'admin')
   @Permissions('case:read')
-  @ApiOperation({
-    summary: 'Get case by ID',
-    description: 'Get specific case details',
-  })
-  @ApiParam({ name: 'id', description: 'Case ID' })
-  @ApiResponse({ status: 200, description: 'Case retrieved' })
-  @ApiResponse({ status: 404, description: 'Case not found' })
-  @ApiResponse({
-    status: 403,
-    description: 'Forbidden - No access to this case',
-  })
-  async getById(
+  @ApiOperation({ summary: 'Get Litigation Case' })
+  getById(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<any> {
-    return await this.getLitigationCaseUseCase.execute({
-      caseId: id,
-      userId: user.userId,
-      roles: user.roles,
-    });
+  ) {
+    return this.getByIdUseCase.execute(actor, id);
   }
 }

@@ -1,3 +1,4 @@
+import { LitigationCaseModule } from './litigation-case.module';
 import { LegalOpinionRequestModule } from './legal-opinion-request.module';
 // ============================================
 // DOCUMENT MODULE
@@ -45,6 +46,7 @@ import { NotificationModule } from '../../interface/notification/notification.mo
 @Module({
   imports: [
     LegalOpinionRequestModule,
+    LitigationCaseModule,
     ConfigModule,
     PrismaModule,
     forwardRef(() => NotificationModule),

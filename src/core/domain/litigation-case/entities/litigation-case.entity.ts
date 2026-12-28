@@ -1,491 +1,306 @@
-// ============================================
-// LITIGATION CASE ENTITY
-// Aggregate Root with Business Logic
-// ============================================
+import type {
+  LitigationCase as CaseRecord,
+  LitigationSettlement,
+  Currency,
+} from '@prisma/client';
 
-import {
-  CaseId,
-  CaseNumber,
-  UserId,
-  CaseType,
-  CaseSubtype,
-  CaseTitle,
-  CaseDescription,
-  CaseStatus,
-  CourtName,
-  CaseDetails,
-  Money,
-  QuoteDetails,
-  PaymentStatus,
-  PaymentReference,
-} from '../value-objects/litigation-case.vo';
-
-export interface LitigationCaseProps {
-  id: CaseId;
-  caseNumber: CaseNumber;
-  subscriberId: UserId;
-  assignedProviderId?: UserId;
-
-  // Case Details
-  caseType: CaseType;
-  caseSubtype?: CaseSubtype;
-  title: CaseTitle;
-  description: CaseDescription;
-  courtName?: CourtName;
-  caseDetails?: CaseDetails;
-
-  // Status
-  status: CaseStatus;
-
-  // Quote
-  quoteAmount?: Money;
-  quoteDetails?: QuoteDetails;
-  quoteValidUntil?: Date;
-  quoteAcceptedAt?: Date;
-
-  // Payment
-  paymentStatus: PaymentStatus;
-  paymentReference?: PaymentReference;
-
-  // Dates
-  submittedAt: Date;
-  closedAt?: Date;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt?: Date;
+export type LitigationCase = CaseRecord;
+export class InvalidCaseTransition extends Error {}
+function requireState(
+  condition: unknown,
+  message = 'Invalid case transition',
+): asserts condition {
+  if (!condition) throw new InvalidCaseTransition(message);
 }
 
-/**
- * LitigationCase Aggregate Root
- *
- * Represents a legal case being handled through the platform
- * Contains all business rules for case lifecycle management
- *
- * Business Rules:
- * - Case can only move forward in status (no backward transitions except cancellation)
- * - Quote must be accepted before case can become active
- * - Payment must be completed before case work starts
- * - Cannot close case without resolution
- */
-export class LitigationCase {
-  private constructor(private readonly props: LitigationCaseProps) {
-    this.validate();
+export function caseStatus(status: CaseRecord['status']) {
+  if (status === 'assigned') return 'pending';
+  if (status === 'in_progress') return 'active';
+  return status;
+}
+export function paymentState(status: CaseRecord['paymentStatus']) {
+  return status === null || status === 'partially_refunded'
+    ? 'reconciliation_required'
+    : status;
+}
+
+// Methods change a transaction-local snapshot. Persistence applies only editable fields.
+export class LitigationWorkflow {
+  constructor(
+    readonly record: CaseRecord,
+    private readonly evidence: LitigationSettlement | null,
+  ) {
+    const c = record;
+    requireState(
+      !c.deletedAt &&
+        paymentState(c.paymentStatus) !== 'reconciliation_required',
+      'Reconciliation required',
+    );
+    requireState(
+      !c.assignedProviderId || c.assignedProviderId !== c.subscriberId,
+    );
+    const pending = caseStatus(c.status) === 'pending';
+    if (pending) {
+      requireState(
+        c.quoteAmount === null &&
+          !c.quoteIssuerId &&
+          !c.quoteValidUntil &&
+          !c.quoteIssuedAt &&
+          !c.quoteDetails &&
+          (c.quoteVersion === 0 || !!c.quoteInvalidatedAt),
+        'Reconcile prior quote',
+      );
+    } else if (c.status !== 'cancelled') {
+      requireState(
+        c.quoteVersion > 0 &&
+          !!c.assignedProviderId &&
+          c.quoteIssuerId === c.assignedProviderId &&
+          !!c.quoteIssuedAt &&
+          !c.quoteInvalidatedAt &&
+          c.quoteAmount &&
+          c.quoteAmount > 0 &&
+          c.quoteCurrency &&
+          c.quoteValidUntil &&
+          c.quoteIssuedAt < c.quoteValidUntil,
+        'Reconcile quote',
+      );
+    }
+    if (pending || c.status === 'quote_sent') {
+      requireState(
+        !c.quoteAcceptedAt && !c.quoteAcceptedBy && !c.acceptedQuoteVersion,
+      );
+    } else if (c.status !== 'cancelled') {
+      requireState(
+        c.quoteAcceptedBy === c.subscriberId &&
+          c.acceptedQuoteVersion === c.quoteVersion &&
+          c.quoteAcceptedAt &&
+          c.quoteIssuedAt &&
+          c.quoteAcceptedAt >= c.quoteIssuedAt &&
+          c.quoteValidUntil &&
+          c.quoteAcceptedAt < c.quoteValidUntil &&
+          c.quoteAcceptedAt <= new Date(),
+        'Reconcile acceptance',
+      );
+    }
   }
 
-  // ============================================
-  // FACTORY METHODS
-  // ============================================
-
-  /**
-   * Create new litigation case (in draft/pending status)
-   */
-  static create(
-    props: Omit<
-      LitigationCaseProps,
-      | 'id'
-      | 'caseNumber'
-      | 'status'
-      | 'paymentStatus'
-      | 'submittedAt'
-      | 'createdAt'
-      | 'updatedAt'
+  private unpaid() {
+    const c = this.record;
+    requireState(
+      c.paymentStatus === 'pending' &&
+        !c.paymentReference &&
+        !c.refundReference &&
+        !this.evidence,
+      'Resolve payment first',
+    );
+  }
+  private editable() {
+    this.unpaid();
+    requireState(
+      ['pending', 'assigned', 'quote_sent'].includes(this.record.status),
+    );
+  }
+  private invalidate(reason: string) {
+    const c = this.record;
+    if (c.status !== 'quote_sent') return;
+    c.quoteInvalidatedAt = new Date();
+    c.quoteInvalidationReason = reason;
+    c.quoteIssuerId = null;
+    c.quoteIssuedAt = null;
+    c.quoteAmount = null;
+    c.quoteCurrency = null;
+    c.quoteDetails = null;
+    c.quoteValidUntil = null;
+    c.status = 'pending';
+  }
+  edit(
+    fields: Partial<
+      Pick<CaseRecord, 'title' | 'description' | 'courtName' | 'caseDetails'>
     >,
-  ): LitigationCase {
+  ) {
+    this.editable();
+    this.invalidate('edited');
+    const c = this.record;
+    c.title = fields.title ?? c.title;
+    c.description = fields.description ?? c.description;
+    c.courtName = fields.courtName ?? c.courtName;
+    c.caseDetails = fields.caseDetails ?? c.caseDetails;
+  }
+  assignProvider(target: string) {
+    this.editable();
+    requireState(
+      !this.record.assignedProviderId && target !== this.record.subscriberId,
+    );
+    this.record.assignedProviderId = target;
+  }
+  reassignProvider(target: string) {
+    this.editable();
+    requireState(
+      this.record.assignedProviderId &&
+        target !== this.record.assignedProviderId &&
+        target !== this.record.subscriberId,
+    );
+    this.invalidate('reassigned');
+    this.record.assignedProviderId = target;
+  }
+  sendQuote(
+    issuer: string,
+    amount: number,
+    currency: Currency,
+    until: Date,
+    details: CaseRecord['quoteDetails'],
+  ) {
+    this.editable();
+    const c = this.record;
     const now = new Date();
-
-    return new LitigationCase({
-      ...props,
-      id: CaseId.create(),
-      caseNumber: CaseNumber.generate(),
-      status: CaseStatus.create('pending'),
-      paymentStatus: PaymentStatus.create('pending'),
-      submittedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-
-  /**
-   * Reconstitute from database
-   */
-  static reconstitute(props: LitigationCaseProps): LitigationCase {
-    return new LitigationCase(props);
-  }
-
-  // ============================================
-  // VALIDATION
-  // ============================================
-
-  private validate(): void {
-    // Quote must have valid until date
-    if (this.props.quoteAmount && !this.props.quoteValidUntil) {
-      throw new Error('Quote must have a valid until date');
-    }
-
-    // Quote must be accepted before becoming active
-    if (
-      this.props.status.getValue() === 'active' &&
-      !this.props.quoteAcceptedAt
-    ) {
-      throw new Error('Quote must be accepted before case becomes active');
-    }
-
-    // Payment reference required if paid
-    if (this.props.paymentStatus.isPaid() && !this.props.paymentReference) {
-      throw new Error('Payment reference required when payment status is paid');
-    }
-
-    // Closed at date required if status is closed
-    if (this.props.status.isClosed() && !this.props.closedAt) {
-      throw new Error('Closed date required when case is closed');
-    }
-  }
-
-  // ============================================
-  // GETTERS
-  // ============================================
-
-  get id(): CaseId {
-    return this.props.id;
-  }
-
-  get caseNumber(): CaseNumber {
-    return this.props.caseNumber;
-  }
-
-  get subscriberId(): UserId {
-    return this.props.subscriberId;
-  }
-
-  get assignedProviderId(): UserId | undefined {
-    return this.props.assignedProviderId;
-  }
-
-  get caseType(): CaseType {
-    return this.props.caseType;
-  }
-
-  get caseSubtype(): CaseSubtype | undefined {
-    return this.props.caseSubtype;
-  }
-
-  get title(): CaseTitle {
-    return this.props.title;
-  }
-
-  get description(): CaseDescription {
-    return this.props.description;
-  }
-
-  get courtName(): CourtName | undefined {
-    return this.props.courtName;
-  }
-
-  get caseDetails(): CaseDetails | undefined {
-    return this.props.caseDetails;
-  }
-
-  get status(): CaseStatus {
-    return this.props.status;
-  }
-
-  get quoteAmount(): Money | undefined {
-    return this.props.quoteAmount;
-  }
-
-  get quoteDetails(): QuoteDetails | undefined {
-    return this.props.quoteDetails;
-  }
-
-  get quoteValidUntil(): Date | undefined {
-    return this.props.quoteValidUntil;
-  }
-
-  get quoteAcceptedAt(): Date | undefined {
-    return this.props.quoteAcceptedAt;
-  }
-
-  get paymentStatus(): PaymentStatus {
-    return this.props.paymentStatus;
-  }
-
-  get paymentReference(): PaymentReference | undefined {
-    return this.props.paymentReference;
-  }
-
-  get submittedAt(): Date {
-    return this.props.submittedAt;
-  }
-
-  get closedAt(): Date | undefined {
-    return this.props.closedAt;
-  }
-
-  get createdAt(): Date {
-    return this.props.createdAt;
-  }
-
-  get updatedAt(): Date {
-    return this.props.updatedAt;
-  }
-
-  get deletedAt(): Date | undefined {
-    return this.props.deletedAt;
-  }
-
-  // ============================================
-  // BUSINESS LOGIC - Case Lifecycle
-  // ============================================
-
-  /**
-   * Assign provider to case
-   */
-  assignProvider(providerId: UserId): void {
-    if (this.props.status.getValue() !== 'pending') {
-      throw new Error('Can only assign provider to pending cases');
-    }
-
-    this.props.assignedProviderId = providerId;
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Provider sends quote to client
-   */
-  sendQuote(amount: Money, validUntil: Date, details?: QuoteDetails): void {
-    if (!this.props.assignedProviderId) {
-      throw new Error(
-        'Case must have an assigned provider before sending quote',
-      );
-    }
-
-    if (validUntil <= new Date()) {
-      throw new Error('Quote valid until date must be in the future');
-    }
-
-    if (!this.props.status.canTransitionTo(CaseStatus.create('quote_sent'))) {
-      throw new Error(
-        `Cannot send quote from status: ${this.props.status.getValue()}`,
-      );
-    }
-
-    this.props.quoteAmount = amount;
-    this.props.quoteValidUntil = validUntil;
-    this.props.quoteDetails = details;
-    this.props.status = CaseStatus.create('quote_sent');
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Client accepts quote
-   */
-  acceptQuote(): void {
-    if (this.props.status.getValue() !== 'quote_sent') {
-      throw new Error('Can only accept quote when status is quote_sent');
-    }
-
-    if (!this.props.quoteAmount) {
-      throw new Error('No quote available to accept');
-    }
-
-    if (this.props.quoteValidUntil && this.props.quoteValidUntil < new Date()) {
-      throw new Error('Quote has expired');
-    }
-
-    this.props.status = CaseStatus.create('quote_accepted');
-    this.props.quoteAcceptedAt = new Date();
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Mark payment as completed
-   */
-  markAsPaid(paymentReference: string, amount?: Money): void {
-    if (this.props.status.getValue() !== 'quote_accepted') {
-      throw new Error('Quote must be accepted before payment');
-    }
-
-    // Validate amount matches quote if provided
-    if (amount && this.props.quoteAmount) {
-      if (!amount.equals(this.props.quoteAmount)) {
-        throw new Error('Payment amount does not match quote amount');
-      }
-    }
-
-    this.props.paymentStatus = PaymentStatus.create('paid');
-    this.props.paymentReference = PaymentReference.create(paymentReference);
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Activate case (start working on it)
-   */
-  activate(): void {
-    if (this.props.status.getValue() !== 'quote_accepted') {
-      throw new Error('Can only activate case after quote is accepted');
-    }
-
-    if (!this.props.paymentStatus.isPaid()) {
-      throw new Error('Payment must be completed before activating case');
-    }
-
-    this.props.status = CaseStatus.create('active');
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Close case
-   */
-  close(): void {
-    if (this.props.status.getValue() !== 'active') {
-      throw new Error('Can only close active cases');
-    }
-
-    this.props.status = CaseStatus.create('closed');
-    this.props.closedAt = new Date();
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Cancel case
-   */
-  cancel(_reason?: string): void {
-    const validStatuses = ['pending', 'quote_sent', 'quote_accepted'];
-    if (!validStatuses.includes(this.props.status.getValue())) {
-      throw new Error('Cannot cancel case in current status');
-    }
-
-    // If payment was made, should be refunded first
-    if (this.props.paymentStatus.isPaid()) {
-      throw new Error(
-        'Cannot cancel case with completed payment. Refund first.',
-      );
-    }
-
-    this.props.status = CaseStatus.create('cancelled');
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Process refund
-   */
-  processRefund(_refundReference: string): void {
-    if (!this.props.paymentStatus.isPaid()) {
-      throw new Error('Cannot refund unpaid case');
-    }
-
-    this.props.paymentStatus = PaymentStatus.create('refunded');
-    this.props.updatedAt = new Date();
-  }
-
-  // ============================================
-  // BUSINESS LOGIC - Updates
-  // ============================================
-
-  /**
-   * Update case details
-   */
-  updateDetails(details: CaseDetails): void {
-    if (this.props.status.isActive() || this.props.status.isClosed()) {
-      throw new Error('Cannot update details for active or closed cases');
-    }
-
-    this.props.caseDetails = details;
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Update case title
-   */
-  updateTitle(title: CaseTitle): void {
-    if (this.props.status.isClosed()) {
-      throw new Error('Cannot update title for closed cases');
-    }
-
-    this.props.title = title;
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Update case description
-   */
-  updateDescription(description: CaseDescription): void {
-    if (this.props.status.isClosed()) {
-      throw new Error('Cannot update description for closed cases');
-    }
-
-    this.props.description = description;
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Set court name
-   */
-  setCourtName(courtName: CourtName): void {
-    this.props.courtName = courtName;
-    this.props.updatedAt = new Date();
-  }
-
-  // ============================================
-  // QUERY METHODS
-  // ============================================
-
-  /**
-   * Check if case requires client action
-   */
-  requiresClientAction(): boolean {
-    return this.props.status.getValue() === 'quote_sent';
-  }
-
-  /**
-   * Check if case is awaiting payment
-   */
-  isAwaitingPayment(): boolean {
-    return (
-      this.props.status.getValue() === 'quote_accepted' &&
-      !this.props.paymentStatus.isPaid()
+    requireState(
+      c.assignedProviderId === issuer &&
+        amount > 0 &&
+        Number.isFinite(amount) &&
+        until > now,
+      'Invalid or expired quote',
     );
+    c.quoteVersion++;
+    c.quoteIssuerId = issuer;
+    c.quoteIssuedAt = now;
+    c.quoteInvalidatedAt = null;
+    c.quoteInvalidationReason = null;
+    c.quoteAmount = amount;
+    c.quoteCurrency = currency;
+    c.quoteDetails = details;
+    c.quoteValidUntil = until;
+    c.status = 'quote_sent';
   }
-
-  /**
-   * Check if quote is expired
-   */
-  isQuoteExpired(): boolean {
-    if (!this.props.quoteValidUntil) return false;
-    return this.props.quoteValidUntil < new Date();
-  }
-
-  /**
-   * Check if case is in progress
-   */
-  isInProgress(): boolean {
-    return this.props.status.isActive();
-  }
-
-  /**
-   * Check if case can be modified
-   */
-  canBeModified(): boolean {
-    return (
-      this.props.status.isPending() ||
-      this.props.status.getValue() === 'quote_sent'
+  acceptQuote(owner: string, version: number) {
+    this.unpaid();
+    const c = this.record;
+    const now = new Date();
+    requireState(
+      c.status === 'quote_sent' &&
+        owner === c.subscriberId &&
+        version === c.quoteVersion &&
+        c.quoteIssuedAt &&
+        now >= c.quoteIssuedAt &&
+        c.quoteValidUntil &&
+        now < c.quoteValidUntil,
+      'Stale or expired quote',
     );
+    c.acceptedQuoteVersion = version;
+    c.quoteAcceptedBy = owner;
+    c.quoteAcceptedAt = now;
+    c.status = 'quote_accepted';
   }
-
-  // ============================================
-  // SOFT DELETE
-  // ============================================
-
-  softDelete(): void {
-    if (this.props.status.isActive()) {
-      throw new Error('Cannot delete active cases');
-    }
-
-    this.props.deletedAt = new Date();
-    this.props.updatedAt = new Date();
+  private verify(reference: string | null, refund = false) {
+    const c = this.record,
+      s = this.evidence;
+    requireState(
+      s &&
+        reference &&
+        reference === s.paymentReference &&
+        s.caseId === c.id &&
+        s.subscriberId === c.subscriberId &&
+        s.providerId === c.assignedProviderId &&
+        s.quoteVersion === c.quoteVersion &&
+        c.quoteAmount &&
+        s.amount.equals(c.quoteAmount) &&
+        s.currency === c.quoteCurrency &&
+        !s.reversedAt &&
+        c.quoteAcceptedAt &&
+        s.verifiedAt >= c.quoteAcceptedAt &&
+        s.verifiedAt <= new Date(),
+      'Verified settlement required',
+    );
+    if (refund) {
+      requireState(
+        s.refundedAt &&
+          s.refundedAt >= s.verifiedAt &&
+          s.refundedAt <= new Date() &&
+          s.refundAmount?.equals(s.amount) &&
+          s.refundReference &&
+          s.refundReference !== reference,
+        'Verified full refund required',
+      );
+    } else
+      requireState(
+        !s.refundedAt &&
+          !s.refundAmount &&
+          !s.refundReference &&
+          !c.refundReference,
+      );
+    return s;
   }
-
-  isDeleted(): boolean {
-    return this.props.deletedAt !== undefined;
+  markPaid(reference: string, amount?: number, currency?: Currency) {
+    const c = this.record;
+    requireState(
+      c.status === 'quote_accepted' &&
+        c.paymentStatus === 'pending' &&
+        !c.paymentReference,
+    );
+    const s = this.verify(reference);
+    requireState(
+      (amount === undefined || s.amount.equals(amount)) &&
+        (currency === undefined || currency === s.currency),
+      'Settlement mismatch',
+    );
+    c.paymentStatus = 'paid';
+    c.paymentReference = s.paymentReference;
+  }
+  activate() {
+    const c = this.record;
+    requireState(c.status === 'quote_accepted' && c.paymentStatus === 'paid');
+    this.verify(c.paymentReference);
+    c.status = 'in_progress';
+  }
+  close() {
+    const c = this.record;
+    requireState(c.status === 'in_progress' && c.paymentStatus === 'paid');
+    this.verify(c.paymentReference);
+    c.status = 'closed';
+    c.closedAt = new Date();
+  }
+  refund(reference: string) {
+    const c = this.record;
+    requireState(
+      ['quote_accepted', 'in_progress', 'closed'].includes(c.status) &&
+        c.paymentStatus === 'paid' &&
+        !c.refundReference,
+    );
+    const s = this.verify(c.paymentReference, true);
+    requireState(s.refundReference === reference);
+    c.paymentStatus = 'refunded';
+    c.refundReference = reference;
+    if (c.status === 'in_progress') c.status = 'cancelled';
+  }
+  cancel() {
+    const c = this.record;
+    requireState(
+      ['pending', 'assigned', 'quote_sent', 'quote_accepted'].includes(
+        c.status,
+      ),
+    );
+    if (c.paymentStatus === 'refunded') {
+      requireState(
+        c.status === 'quote_accepted' &&
+          this.verify(c.paymentReference, true).refundReference ===
+            c.refundReference,
+      );
+    } else this.unpaid();
+    this.invalidate('cancelled');
+    c.status = 'cancelled';
+  }
+  remove() {
+    const c = this.record;
+    requireState(
+      ['pending', 'assigned', 'closed', 'cancelled'].includes(c.status),
+    );
+    if (c.paymentStatus === 'refunded')
+      requireState(
+        this.verify(c.paymentReference, true).refundReference ===
+          c.refundReference,
+      );
+    else if (c.paymentStatus === 'paid' && c.status === 'closed')
+      this.verify(c.paymentReference);
+    else this.unpaid();
+    c.deletedAt = new Date();
   }
 }

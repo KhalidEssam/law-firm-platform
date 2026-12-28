@@ -1,5 +1,6 @@
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
+import { LitigationDocuments } from '../../litigation-case/litigation-documents';
 // ============================================
 // UPLOAD DOCUMENT USE CASE
 // ============================================
@@ -58,6 +59,7 @@ export class UploadDocumentUseCase {
 
   constructor(
     private readonly opinions: OpinionDocuments,
+    private readonly litigation: LitigationDocuments,
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
     private readonly storageService: DocumentStorageService,
@@ -91,6 +93,8 @@ export class UploadDocumentUseCase {
       throw new BadRequestException(
         'Upload a standalone file and attach its ID through the consultation endpoint',
       );
+    const litigation = dto.requestType === DocumentRequestType.LITIGATION_CASE;
+    if (litigation) await this.litigation.upload(dto.actor, dto.requestId);
     const opinion = dto.requestType === DocumentRequestType.LEGAL_OPINION;
     if (opinion) await this.opinions.upload(dto.actor, dto.requestId);
     const fileExtension = path.extname(dto.file.originalName).toLowerCase();
@@ -177,7 +181,10 @@ export class UploadDocumentUseCase {
 
       // Save to database
       let savedDocument: Document;
-      if (opinion) {
+      if (litigation) {
+        await this.litigation.upload(dto.actor, dto.requestId, document);
+        savedDocument = document;
+      } else if (opinion) {
         await this.opinions.upload(dto.actor, dto.requestId, document);
         savedDocument = document;
       } else savedDocument = await this.repository.create(document);

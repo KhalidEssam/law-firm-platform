@@ -1,3 +1,5 @@
+import { LitigationAccessPolicy } from '../../core/application/litigation-case/litigation-access.policy';
+import { LitigationDocuments } from '../../core/application/litigation-case/litigation-documents';
 // ============================================
 // LITIGATION CASE MODULE
 // Module Registration with All Dependencies
@@ -10,9 +12,6 @@ import { NotificationModule } from '../../interface/notification/notification.mo
 
 // Controller
 import { LitigationCaseController } from '../../interface/http/litigation-case.controller';
-
-// Repository
-import { PrismaLitigationCaseRepository } from '../persistence/litigation-case/prisma.repository';
 
 // Unit of Work
 import {
@@ -47,18 +46,7 @@ import {
   CloseLitigationWithUsageTrackingUseCase,
 } from '../../core/application/litigation-case/use-cases/membership-aware-litigation.use-cases';
 
-// Notification-Aware Use Cases
-import {
-  CreateLitigationWithNotificationUseCase,
-  AssignProviderWithNotificationUseCase,
-  SendQuoteWithNotificationUseCase,
-  AcceptQuoteWithNotificationUseCase,
-  MarkAsPaidWithNotificationUseCase,
-  ActivateCaseWithNotificationUseCase,
-  CloseCaseWithNotificationUseCase,
-  CancelCaseWithNotificationUseCase,
-  ProcessRefundWithNotificationUseCase,
-} from '../../core/application/litigation-case/use-cases/notification-aware-litigation.use-cases';
+import { LitigationNotifications } from '../../core/application/litigation-case/use-cases/notification-aware-litigation.use-cases';
 
 @Module({
   imports: [
@@ -68,13 +56,9 @@ import {
   ],
   controllers: [LitigationCaseController],
   providers: [
-    // Repository
-    {
-      provide: 'ILitigationCaseRepository',
-      useClass: PrismaLitigationCaseRepository,
-    },
-
-    // Unit of Work
+    LitigationAccessPolicy,
+    LitigationNotifications,
+    LitigationDocuments,
     {
       provide: LITIGATION_UNIT_OF_WORK,
       useClass: PrismaLitigationUnitOfWork,
@@ -102,21 +86,9 @@ import {
     CreateLitigationWithMembershipUseCase,
     CheckLitigationQuotaUseCase,
     CloseLitigationWithUsageTrackingUseCase,
-
-    // Notification-Aware Use Cases
-    CreateLitigationWithNotificationUseCase,
-    AssignProviderWithNotificationUseCase,
-    SendQuoteWithNotificationUseCase,
-    AcceptQuoteWithNotificationUseCase,
-    MarkAsPaidWithNotificationUseCase,
-    ActivateCaseWithNotificationUseCase,
-    CloseCaseWithNotificationUseCase,
-    CancelCaseWithNotificationUseCase,
-    ProcessRefundWithNotificationUseCase,
   ],
   exports: [
-    'ILitigationCaseRepository',
-    LITIGATION_UNIT_OF_WORK,
+    LitigationDocuments,
     CreateLitigationCaseUseCase,
     UpdateLitigationCaseUseCase,
     AssignProviderUseCase,
@@ -138,17 +110,6 @@ import {
     CreateLitigationWithMembershipUseCase,
     CheckLitigationQuotaUseCase,
     CloseLitigationWithUsageTrackingUseCase,
-
-    // Export notification-aware use cases
-    CreateLitigationWithNotificationUseCase,
-    AssignProviderWithNotificationUseCase,
-    SendQuoteWithNotificationUseCase,
-    AcceptQuoteWithNotificationUseCase,
-    MarkAsPaidWithNotificationUseCase,
-    ActivateCaseWithNotificationUseCase,
-    CloseCaseWithNotificationUseCase,
-    CancelCaseWithNotificationUseCase,
-    ProcessRefundWithNotificationUseCase,
   ],
 })
 export class LitigationCaseModule {}

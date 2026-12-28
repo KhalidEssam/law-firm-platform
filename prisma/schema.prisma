@@ -1251,7 +1251,40 @@ model ServiceQuote {
 // ============================================
 // LITIGATION CASES
 // ============================================
+enum LitigationAudience {
+  evidence
+  internal
+  filing
+  delivered
+}
+
+// Evidence is imported by a trusted reconciler, never by case commands.
+model LitigationSettlement {
+  caseId           String   @id
+  subscriberId     String
+  providerId       String
+  quoteVersion     Int
+  paymentReference String   @unique
+  amount           Decimal  @db.Decimal(18, 2)
+  currency         Currency
+  verifiedAt       DateTime
+  reversedAt       DateTime?
+  refundReference  String?  @unique
+  refundAmount     Decimal? @db.Decimal(18, 2)
+  refundedAt       DateTime?
+  case             LitigationCase @relation(fields: [caseId], references: [id])
+}
+
 model LitigationCase {
+  settlement LitigationSettlement?
+  quoteVersion Int @default(0)
+  quoteIssuerId String?
+  quoteIssuedAt DateTime?
+  acceptedQuoteVersion Int?
+  quoteAcceptedBy String?
+  quoteInvalidatedAt DateTime?
+  quoteInvalidationReason String?
+  refundReference String?
   id                 String        @id @default(uuid())
   caseNumber         String        @unique
   subscriberId       String
@@ -1376,6 +1409,7 @@ model CallRequest {
 // SHARED REQUEST MODELS
 // ============================================
 model Document {
+  litigationAudience LitigationAudience?
   opinionAudience OpinionAudience?
   id         String @id @default(uuid())
   uploadedBy String

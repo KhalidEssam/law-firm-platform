@@ -113,6 +113,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         }),
         this.prisma.litigationCase.count({
           where: {
+            deletedAt: null,
             assignedProviderId: providerId,
             status: { in: activeStatuses },
           },
@@ -155,6 +156,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
       }),
       this.prisma.litigationCase.count({
         where: {
+          deletedAt: null,
           assignedProviderId: providerId,
           status: { in: prismaStatuses },
         },
@@ -198,6 +200,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
       }),
       this.prisma.litigationCase.count({
         where: {
+          deletedAt: null,
           assignedProviderId: providerId,
           status: RequestStatus.closed,
           closedAt: { gte: startOfDay },
@@ -286,14 +289,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         break;
 
       case 'litigation':
-        await this.prisma.litigationCase.update({
-          where: { id: data.requestId },
-          data: {
-            assignedProviderId: data.providerId,
-            status: RequestStatus.assigned,
-          },
-        });
-        break;
+        throw new BadRequestException('Use the litigation assignment policy');
 
       case 'call':
         await this.prisma.callRequest.update({
@@ -332,11 +328,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         break;
 
       case 'litigation':
-        await this.prisma.litigationCase.update({
-          where: { id: data.requestId },
-          data: { assignedProviderId: data.providerId },
-        });
-        break;
+        throw new BadRequestException('Use the litigation assignment policy');
 
       case 'call':
         await this.prisma.callRequest.update({

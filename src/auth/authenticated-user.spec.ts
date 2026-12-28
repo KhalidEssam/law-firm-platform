@@ -1,3 +1,4 @@
+import { LITIGATION_UNIT_OF_WORK } from '../core/domain/litigation-case/ports/litigation.uow';
 import { LEGAL_OPINION_UNIT_OF_WORK } from '../core/domain/legal-opinion/port/legal-opinion.uow';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
@@ -160,10 +161,8 @@ describe('AUTH-01 authenticated requests', () => {
       .useValue({ execute: list })
       .overrideProvider(UpdateLitigationCaseUseCase)
       .useValue({ execute: updateCase })
-      .overrideProvider('ILitigationCaseRepository')
-      .useValue({
-        findById: () => Promise.resolve({ subscriberId: otherOwner }),
-      })
+      .overrideProvider(LITIGATION_UNIT_OF_WORK)
+      .useValue({ transaction: (work) => work({ find: async () => null }) })
       .overrideProvider(LEGAL_OPINION_UNIT_OF_WORK)
       .useValue({ transaction: (work) => work({ find: async () => null }) })
       .compile();
@@ -1084,7 +1083,7 @@ describe('AUTH-01 authenticated requests', () => {
   });
 
   it.each([
-    ['litigation-cases', 'subscriber', 'case:read', 403] as const,
+    ['litigation-cases', 'subscriber', 'case:read', 404] as const,
     ['legal-opinion-requests', 'client', 'opinion:read', 404] as const,
   ])(
     'denies an unrelated reader on an unassigned %s record',
@@ -1106,8 +1105,19 @@ describe('AUTH-01 authenticated requests', () => {
       .put('/litigation-cases/' + otherId)
       .set('Authorization', auth)
       .send({ caseId: userId, userId: otherId })
+      .expect(400);
+    expect(updateCase).not.toHaveBeenCalled();
+    const input = { title: 'Updated litigation case' };
+    await http()
+      .put('/litigation-cases/' + otherId)
+      .set('Authorization', auth)
+      .send(input)
       .expect(200);
-    expect(updateCase).toHaveBeenCalledWith({ caseId: otherId, userId });
+    expect(updateCase).toHaveBeenCalledWith(
+      expect.objectContaining({ userId }),
+      otherId,
+      expect.objectContaining(input),
+    );
   });
 
   it('requires the owner session and explicit all-app confirmation for restoration', async () => {

@@ -194,6 +194,7 @@ export class RoutingIntegrationService {
    * Auto-assign a litigation case
    */
   async autoAssignLitigationCase(
+    actor: AuthorizationActor,
     requestId: string,
     subscriberId: string,
     options?: {
@@ -203,12 +204,15 @@ export class RoutingIntegrationService {
       amount?: number;
     },
   ): Promise<AssignmentResult> {
-    return this.tryAutoAssign({
-      id: requestId,
-      requestType: RequestType.LITIGATION,
-      subscriberId,
-      ...options,
-    });
+    return this.tryAutoAssign(
+      {
+        id: requestId,
+        requestType: RequestType.LITIGATION,
+        subscriberId,
+        ...options,
+      },
+      actor,
+    );
   }
 
   /**
