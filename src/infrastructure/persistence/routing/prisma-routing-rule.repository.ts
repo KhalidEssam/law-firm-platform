@@ -1,235 +1,201 @@
-// src/infrastructure/persistence/routing/prisma-routing-rule.repository.ts
-
-import { Injectable } from '@nestjs/common';
+import { Injectable, ConflictException } from '@nestjs/common';
+import { Prisma, type RoutingRule as Row } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
-  RequestType as PrismaRequestType,
-  RoutingStrategy as PrismaRoutingStrategy,
-} from '@prisma/client';
-import {
+  assignmentTransaction,
+  currentAssignment,
+} from '../shared/assignment-transaction';
+import type {
   IRoutingRuleRepository,
   RoutingRuleFilters,
   PaginationOptions,
-  PaginatedResult,
-  RoundRobinState,
+  RuleChange,
 } from '../../../core/application/routing/ports/routing-rule.repository';
 import { RoutingRule } from '../../../core/domain/routing/entities/routing-rule.entity';
 import { RequestType } from '../../../core/domain/routing/value-objects/request-type.vo';
-// import { RoutingStrategy } from '../../../core/domain/routing/value-objects/routing-strategy.vo';
-import { RoutingConditionsData } from '../../../core/domain/routing/value-objects/routing-conditions.vo';
-import { ProviderTargetData } from '../../../core/domain/routing/value-objects/provider-target.vo';
+import type { RoutingConditionsData } from '../../../core/domain/routing/value-objects/routing-conditions.vo';
+import type { ProviderTargetData } from '../../../core/domain/routing/value-objects/provider-target.vo';
 
+const orderBy: Prisma.RoutingRuleOrderByWithRelationInput[] = [
+  { priority: 'desc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
+
+function mapRule(row: Row) {
+  return RoutingRule.rehydrate({
+    ...row,
+    conditions: row.conditions as RoutingConditionsData | null,
+    targetProviders: row.targetProviders as ProviderTargetData | null,
+  });
+}
+function data(rule: RoutingRule) {
+  return {
+    name: rule.name,
+    priority: rule.priority,
+    requestType: rule.requestType,
+    routingStrategy: rule.routingStrategy,
+    conditions: { ...rule.conditions.toJSON() } as Prisma.InputJsonObject,
+    targetProviders: {
+      ...rule.targetProviders.toJSON(),
+    } as Prisma.InputJsonObject,
+    isActive: rule.isActive,
+  };
+}
 @Injectable()
 export class PrismaRoutingRuleRepository implements IRoutingRuleRepository {
-  // In-memory round-robin state (in production, this could be Redis)
-  private roundRobinStates: Map<string, RoundRobinState> = new Map();
-
   constructor(private readonly prisma: PrismaService) {}
-
-  // ============================================
-  // CRUD Operations
-  // ============================================
-
-  async create(rule: RoutingRule): Promise<RoutingRule> {
-    const data = rule.toObject();
-
-    const created = await this.prisma.routingRule.create({
+  private get db() {
+    return currentAssignment() ?? this.prisma;
+  }
+  transaction<T>(work: () => Promise<T>) {
+    return assignmentTransaction(this.prisma, work);
+  }
+  private async checkName(rule: RoutingRule) {
+    // Serializable predicate read protects against concurrent creates without
+    // imposing a uniqueness migration on historical data.
+    if (
+      await this.db.routingRule.findFirst({
+        where: { name: rule.name, id: { not: rule.id } },
+        select: { id: true },
+      })
+    )
+      throw new ConflictException('Routing rule name already exists');
+  }
+  private audit(
+    action: RuleChange | 'create' | 'delete',
+    rule: RoutingRule,
+    userId: string,
+  ) {
+    return this.db.auditLog.create({
       data: {
-        id: data.id,
-        name: data.name,
-        requestType: data.requestType as PrismaRequestType,
-        conditions: data.conditions as any,
-        priority: data.priority,
-        routingStrategy: data.routingStrategy as PrismaRoutingStrategy,
-        targetProviders: data.targetProviders as any,
-        isActive: data.isActive,
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
+        userId,
+        action: 'routing.rule.' + action,
+        entityId: rule.id,
+        details: {
+          version: rule.version,
+          requestType: rule.requestType,
+          isActive: rule.isActive,
+        },
       },
     });
-
-    return this.mapToDomain(created);
   }
-
-  async update(rule: RoutingRule): Promise<RoutingRule> {
-    const data = rule.toObject();
-
-    const updated = await this.prisma.routingRule.update({
-      where: { id: data.id },
-      data: {
-        name: data.name,
-        requestType: data.requestType as PrismaRequestType,
-        conditions: data.conditions as any,
-        priority: data.priority,
-        routingStrategy: data.routingStrategy as PrismaRoutingStrategy,
-        targetProviders: data.targetProviders as any,
-        isActive: data.isActive,
-        updatedAt: data.updatedAt,
-      },
+  create(rule: RoutingRule, actorId: string) {
+    return this.transaction(async () => {
+      await this.checkName(rule);
+      const saved = mapRule(
+        await this.db.routingRule.create({
+          data: { id: rule.id, ...data(rule), isActive: false },
+        }),
+      );
+      await this.audit('create', saved, actorId);
+      return saved;
     });
-
-    return this.mapToDomain(updated);
   }
-
-  async delete(id: string): Promise<void> {
-    await this.prisma.routingRule.delete({
-      where: { id },
+  update(rule: RoutingRule, actorId: string, action: RuleChange) {
+    return this.transaction(async () => {
+      if (action === 'update') await this.checkName(rule);
+      const result = await this.db.routingRule.updateMany({
+        where: {
+          id: rule.id,
+          version: rule.version,
+          isActive: action === 'deactivate',
+        },
+        data: {
+          ...(action === 'update'
+            ? { ...data(rule), lastAssignedProviderId: null }
+            : {}),
+          isActive: action === 'activate',
+          version: { increment: 1 },
+        },
+      });
+      if (!result.count) throw new ConflictException('Rule changed');
+      const saved = mapRule(
+        await this.db.routingRule.findUniqueOrThrow({ where: { id: rule.id } }),
+      );
+      await this.audit(action, saved, actorId);
+      return saved;
     });
-
-    // Clean up round-robin state
-    this.roundRobinStates.delete(id);
   }
-
-  async findById(id: string): Promise<RoutingRule | null> {
-    const rule = await this.prisma.routingRule.findUnique({
-      where: { id },
+  delete(rule: RoutingRule, actorId: string) {
+    return this.transaction(async () => {
+      const result = await this.db.routingRule.deleteMany({
+        where: { id: rule.id, version: rule.version, isActive: false },
+      });
+      if (!result.count) throw new ConflictException('Rule changed');
+      await this.audit('delete', rule, actorId);
     });
-
-    return rule ? this.mapToDomain(rule) : null;
   }
-
-  async findByName(name: string): Promise<RoutingRule | null> {
-    const rule = await this.prisma.routingRule.findFirst({
-      where: { name },
-    });
-
-    return rule ? this.mapToDomain(rule) : null;
+  async findById(id: string) {
+    const row = await this.db.routingRule.findUnique({ where: { id } });
+    return row ? mapRule(row) : null;
   }
-
-  // ============================================
-  // Query Operations
-  // ============================================
-
   async findAll(
-    filters?: RoutingRuleFilters,
-    pagination?: PaginationOptions,
-  ): Promise<PaginatedResult<RoutingRule>> {
-    const where = this.buildWhereClause(filters);
-    const limit = pagination?.limit ?? 20;
-    const offset = pagination?.offset ?? 0;
-
-    const [rules, total] = await Promise.all([
-      this.prisma.routingRule.findMany({
+    filters: RoutingRuleFilters,
+    { limit = 20, offset = 0 }: PaginationOptions,
+  ) {
+    const where: Prisma.RoutingRuleWhereInput = {
+      isActive: filters.isActive,
+      requestType: filters.requestType as RequestType | undefined,
+      name: filters.search
+        ? { contains: filters.search, mode: 'insensitive' }
+        : undefined,
+    };
+    const [rows, total] = await Promise.all([
+      this.db.routingRule.findMany({
         where,
-        orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+        orderBy,
         take: limit,
         skip: offset,
       }),
-      this.prisma.routingRule.count({ where }),
+      this.db.routingRule.count({ where }),
     ]);
-
-    return {
-      data: rules.map((r) => this.mapToDomain(r)),
-      total,
-      limit,
-      offset,
-    };
+    return { data: rows.map(mapRule), total, limit, offset };
   }
-
-  async findActiveByRequestType(
-    requestType: RequestType,
-  ): Promise<RoutingRule[]> {
-    const rules = await this.prisma.routingRule.findMany({
-      where: {
-        requestType: requestType as PrismaRequestType,
-        isActive: true,
-      },
-      orderBy: {
-        priority: 'desc',
-      },
+  async findActiveByRequestType(requestType: RequestType) {
+    return (
+      await this.db.routingRule.findMany({
+        where: { requestType, isActive: true },
+        orderBy,
+      })
+    ).map(mapRule);
+  }
+  async statistics() {
+    const groups = await this.db.routingRule.groupBy({
+      by: ['requestType', 'routingStrategy', 'isActive'],
+      _count: true,
     });
-
-    return rules.map((r) => this.mapToDomain(r));
-  }
-
-  async findAllActive(): Promise<RoutingRule[]> {
-    const rules = await this.prisma.routingRule.findMany({
-      where: {
-        isActive: true,
-      },
-      orderBy: {
-        priority: 'desc',
-      },
-    });
-
-    return rules.map((r) => this.mapToDomain(r));
-  }
-
-  async countByRequestType(requestType: RequestType): Promise<number> {
-    return this.prisma.routingRule.count({
-      where: {
-        requestType: requestType as PrismaRequestType,
-      },
-    });
-  }
-
-  async existsByName(name: string): Promise<boolean> {
-    const count = await this.prisma.routingRule.count({
-      where: { name },
-    });
-    return count > 0;
-  }
-
-  // ============================================
-  // Round Robin State Management
-  // ============================================
-
-  async getRoundRobinState(ruleId: string): Promise<RoundRobinState | null> {
-    return this.roundRobinStates.get(ruleId) || null;
-  }
-
-  async updateRoundRobinState(
-    ruleId: string,
-    providerId: string,
-    providerIndex: number,
-  ): Promise<void> {
-    this.roundRobinStates.set(ruleId, {
-      ruleId,
-      lastAssignedProviderId: providerId,
-      lastAssignedIndex: providerIndex,
-      updatedAt: new Date(),
-    });
-  }
-
-  // ============================================
-  // Private Helpers
-  // ============================================
-
-  private buildWhereClause(filters?: RoutingRuleFilters): any {
-    if (!filters) return {};
-
-    const where: any = {};
-
-    if (filters.requestType) {
-      where.requestType = filters.requestType as PrismaRequestType;
+    const rulesByRequestType: Record<string, number> = {},
+      rulesByStrategy: Record<string, number> = {};
+    let totalRules = 0,
+      activeRules = 0;
+    for (const {
+      requestType,
+      routingStrategy,
+      isActive,
+      _count: n,
+    } of groups) {
+      totalRules += n;
+      if (isActive) activeRules += n;
+      rulesByRequestType[requestType] =
+        (rulesByRequestType[requestType] ?? 0) + n;
+      rulesByStrategy[routingStrategy] =
+        (rulesByStrategy[routingStrategy] ?? 0) + n;
     }
-
-    if (filters.isActive !== undefined) {
-      where.isActive = filters.isActive;
-    }
-
-    if (filters.search) {
-      where.name = {
-        contains: filters.search,
-        mode: 'insensitive',
-      };
-    }
-
-    return where;
+    return { totalRules, activeRules, rulesByRequestType, rulesByStrategy };
   }
-
-  private mapToDomain(prismaRule: any): RoutingRule {
-    return RoutingRule.rehydrate({
-      id: prismaRule.id,
-      name: prismaRule.name,
-      requestType: prismaRule.requestType,
-      conditions: prismaRule.conditions as RoutingConditionsData | null,
-      priority: prismaRule.priority,
-      routingStrategy: prismaRule.routingStrategy,
-      targetProviders: prismaRule.targetProviders as ProviderTargetData | null,
-      isActive: prismaRule.isActive,
-      createdAt: prismaRule.createdAt,
-      updatedAt: prismaRule.updatedAt,
+  async lockRule(rule: RoutingRule) {
+    const [row] = await this.db.$queryRaw<
+      { lastAssignedProviderId: string | null }[]
+    >`
+ SELECT "lastAssignedProviderId" FROM "RoutingRule" WHERE id=${rule.id} AND version=${rule.version} AND "isActive" FOR UPDATE`;
+    if (!row) throw new ConflictException('Rule changed');
+    return row.lastAssignedProviderId;
+  }
+  async advance(rule: RoutingRule, providerId: string) {
+    await this.db.routingRule.update({
+      where: { id: rule.id, version: rule.version, isActive: true },
+      data: { lastAssignedProviderId: providerId },
     });
   }
 }

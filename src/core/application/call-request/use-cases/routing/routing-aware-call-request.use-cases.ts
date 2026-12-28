@@ -50,17 +50,13 @@ export class CreateCallRequestWithRoutingUseCase {
 
     if (
       this.routingService &&
-      hasPermission(actor, ['platform', 'admin', 'system admin'], 'call:assign')
+      hasPermission(actor, ['admin', 'system admin'], 'routing:assign') &&
+      actor.permissions.includes('call:assign')
     ) {
       try {
         routingResult = await this.routingService.autoAssignCallRequest(
           actor,
           result.callRequest.id,
-          result.callRequest.subscriberId,
-          {
-            category: dto.consultationType,
-            urgency: 'normal', // Calls are typically normal priority
-          },
         );
 
         if (routingResult.success) {

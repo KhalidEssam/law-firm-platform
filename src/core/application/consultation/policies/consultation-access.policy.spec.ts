@@ -1,3 +1,4 @@
+import { RequestType } from '../../../domain/routing/value-objects/request-type.vo';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConsultationAccessPolicy } from './consultation-access.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
@@ -10,7 +11,10 @@ import {
 import { AssignConsultationToProviderUseCase } from '../use-cases/status/assign-to-provider.use-case';
 import { CreateConsultationWithMembershipUseCase } from '../use-cases/membership-aware-consultation.use-cases';
 import { GetConsultationsByUrgencyUseCase } from '../use-cases/sla-aware-consultation.use-cases';
-import { AutoAssignRequestUseCase } from '../../routing/use-cases/auto-assign.use-cases';
+import {
+  RoutingAssignments,
+  AutoAssignRequestUseCase,
+} from '../../routing/use-cases/auto-assign.use-cases';
 
 function principal(roles: string[], ...actions: string[]): AuthorizationActor {
   return {
@@ -169,10 +173,13 @@ describe('Consultation access without HTTP guards', () => {
     const { policy, transaction } = setup();
     const assign = new AssignConsultationToProviderUseCase(policy, {} as never);
     const routing = new AutoAssignRequestUseCase(
-      assign,
-      {} as never,
-      {} as never,
-      {} as never,
+      new RoutingAssignments(
+        assign,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       {} as never,
     );
@@ -182,10 +189,9 @@ describe('Consultation access without HTTP guards', () => {
       principal(['admin']),
     ]) {
       await expect(
-        routing.execute(actor, {
-          requestType: 'consultation',
+        routing.execute(actor as AuthorizationActor, {
+          requestType: RequestType.CONSULTATION,
           requestId: 'id',
-          subscriberId: 'forged',
         }),
       ).rejects.toThrow(ForbiddenException);
     }
@@ -193,7 +199,11 @@ describe('Consultation access without HTTP guards', () => {
   });
 
   it('routes using the persisted context and the same authorized assignment command', async () => {
-    const actor = principal(['admin'], 'assign');
+    const authority = principal(['admin'], 'assign');
+    const actor = {
+      ...authority,
+      permissions: [...authority.permissions, 'routing:assign'],
+    };
     const assign = {
       routingContext: jest.fn().mockResolvedValue({
         subscriberId: 'owner',
@@ -205,32 +215,47 @@ describe('Consultation access without HTTP guards', () => {
     const matchesRequest = jest.fn().mockReturnValue(true);
     const provider = { id: 'provider-user' };
     const rule = {
+      toObject: () => ({
+        name: 'Test',
+        requestType: 'consultation',
+        routingStrategy: 'load_balanced',
+        priority: 1,
+        conditions: {},
+        targetProviders: {},
+      }),
       matchesRequest,
       supportsAutoAssignment: () => true,
       getEligibleProviders: () => [provider],
       selectProvider: () => provider,
     };
-    const rules = { findActiveByRequestType: async () => [rule] };
+    const rules = {
+      transaction: (work: () => Promise<unknown>) => work(),
+      lockRule: async () => null,
+      findActiveByRequestType: async () => [rule],
+    };
     const data = {
-      getProviderInfoForRouting: async () => [provider],
-      getProviderUserDetails: async () => provider,
+      providers: async () => [provider],
       assignRequestToProvider: jest.fn(),
     };
     const routing = new AutoAssignRequestUseCase(
-      assign as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      new RoutingAssignments(
+        assign as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       rules as never,
       data as never,
     );
-    await routing.execute(actor, {
+    const forged = {
       requestId: 'id',
-      requestType: 'consultation',
+      requestType: RequestType.CONSULTATION,
       subscriberId: 'forged',
       urgency: 'urgent',
       category: 'other',
-    });
+    } as const;
+    await routing.execute(actor, forged);
     expect(assign.routingContext).toHaveBeenCalledWith(actor, 'id');
     expect(matchesRequest).toHaveBeenCalledWith(
       expect.objectContaining({

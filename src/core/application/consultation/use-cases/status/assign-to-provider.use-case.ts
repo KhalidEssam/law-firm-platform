@@ -1,3 +1,4 @@
+import { afterCommit } from '../../../after-commit';
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { ConsultationAccessPolicy } from '../../policies/consultation-access.policy';
 import { consultationResponse } from '../../consultation-response';
@@ -43,17 +44,19 @@ export class AssignConsultationToProviderUseCase {
       providerId,
       subject: result.subject,
     };
-    try {
-      await Promise.all([
-        this.notifications.notifyConsultationAssignedToSubscriber(payload),
-        this.notifications.notifyConsultationAssignedToProvider(payload),
-      ]);
-    } catch {
-      Logger.warn(
-        'Consultation assignment notification failed after commit',
-        AssignConsultationToProviderUseCase.name,
-      );
-    }
+    await afterCommit(async () => {
+      try {
+        await Promise.all([
+          this.notifications.notifyConsultationAssignedToSubscriber(payload),
+          this.notifications.notifyConsultationAssignedToProvider(payload),
+        ]);
+      } catch {
+        Logger.warn(
+          'Consultation assignment notification failed after commit',
+          AssignConsultationToProviderUseCase.name,
+        );
+      }
+    });
     return result;
   }
   async routingContext(actor: AuthorizationActor, id: string) {

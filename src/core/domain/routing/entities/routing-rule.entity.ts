@@ -52,6 +52,7 @@ export class RoutingRule {
     private _isActive: boolean,
     public readonly createdAt: Date,
     private _updatedAt: Date,
+    public readonly version = 1,
   ) {}
 
   // ============================================
@@ -65,21 +66,12 @@ export class RoutingRule {
     const now = new Date();
 
     // Validate request type
-    const requestType =
-      typeof props.requestType === 'string'
-        ? isValidRequestType(props.requestType)
-          ? props.requestType
-          : RequestType.CONSULTATION
-        : props.requestType;
-
-    // Validate routing strategy
-    const routingStrategy =
-      typeof props.routingStrategy === 'string'
-        ? isValidRoutingStrategy(props.routingStrategy)
-          ? props.routingStrategy
-          : RoutingStrategy.MANUAL
-        : props.routingStrategy;
-
+    const { requestType, routingStrategy } = props;
+    if (
+      !isValidRequestType(requestType) ||
+      !isValidRoutingStrategy(routingStrategy)
+    )
+      throw new Error('Invalid routing configuration');
     return new RoutingRule(
       props.id || crypto.randomUUID(),
       props.name,
@@ -88,7 +80,7 @@ export class RoutingRule {
       props.priority ?? 0,
       routingStrategy,
       createProviderTarget(props.targetProviders),
-      props.isActive ?? true,
+      false,
       props.createdAt || now,
       props.updatedAt || now,
     );
@@ -98,6 +90,7 @@ export class RoutingRule {
    * Rehydrate from persistence
    */
   static rehydrate(props: {
+    version: number;
     id: string;
     name: string;
     requestType: string;
@@ -120,6 +113,7 @@ export class RoutingRule {
       props.isActive,
       props.createdAt,
       props.updatedAt,
+      props.version,
     );
   }
 
@@ -213,7 +207,7 @@ export class RoutingRule {
         return null; // No auto-assignment
 
       default:
-        return eligibleProviders[0];
+        return null;
     }
   }
 
@@ -369,6 +363,7 @@ export class RoutingRule {
   // ============================================
 
   toObject(): {
+    version: number;
     id: string;
     name: string;
     requestType: RequestType;
@@ -382,6 +377,7 @@ export class RoutingRule {
   } {
     return {
       id: this.id,
+      version: this.version,
       name: this._name,
       requestType: this._requestType,
       conditions: this._conditions.toJSON(),

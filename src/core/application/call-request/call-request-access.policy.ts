@@ -1,3 +1,4 @@
+import { afterCommit } from '../after-commit';
 import {
   overview,
   participant,
@@ -479,11 +480,8 @@ export class CallRequestAccessPolicy {
         return { saved, oldScheduledAt };
       },
     );
-    await this.notifications.send(
-      m.action,
-      saved,
-      oldScheduledAt,
-      actor.userId,
+    await afterCommit(() =>
+      this.notifications.send(m.action, saved, oldScheduledAt, actor.userId),
     );
     return overview(saved);
   }

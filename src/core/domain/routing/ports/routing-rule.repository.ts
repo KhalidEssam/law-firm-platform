@@ -32,109 +32,29 @@ export interface PaginatedResult<T> {
   limit: number;
   offset: number;
 }
-
-/**
- * Round-robin state for tracking last assigned provider
- */
-export interface RoundRobinState {
-  ruleId: string;
-  lastAssignedProviderId: string;
-  lastAssignedIndex: number;
-  updatedAt: Date;
-}
-
-/**
- * IRoutingRuleRepository
- * Repository interface for RoutingRule aggregate
- *
- * This is a PORT in Clean Architecture / Hexagonal Architecture.
- * Implementations (adapters) are in the infrastructure layer.
- */
+export type RuleChange = 'update' | 'activate' | 'deactivate';
 export interface IRoutingRuleRepository {
-  // ============================================
-  // CRUD Operations
-  // ============================================
-
-  /**
-   * Create a new routing rule
-   */
-  create(rule: RoutingRule): Promise<RoutingRule>;
-
-  /**
-   * Update an existing routing rule
-   */
-  update(rule: RoutingRule): Promise<RoutingRule>;
-
-  /**
-   * Delete a routing rule by ID
-   */
-  delete(id: string): Promise<void>;
-
-  /**
-   * Find a routing rule by ID
-   */
+  transaction<T>(work: () => Promise<T>): Promise<T>;
+  create(rule: RoutingRule, actorId: string): Promise<RoutingRule>;
+  update(
+    rule: RoutingRule,
+    actorId: string,
+    action: RuleChange,
+  ): Promise<RoutingRule>;
+  delete(rule: RoutingRule, actorId: string): Promise<void>;
   findById(id: string): Promise<RoutingRule | null>;
-
-  /**
-   * Find a routing rule by name
-   */
-  findByName(name: string): Promise<RoutingRule | null>;
-
-  // ============================================
-  // Query Operations
-  // ============================================
-
-  /**
-   * Find all routing rules with optional filters and pagination
-   */
   findAll(
-    filters?: RoutingRuleFilters,
-    pagination?: PaginationOptions,
+    filters: RoutingRuleFilters,
+    pagination: PaginationOptions,
   ): Promise<PaginatedResult<RoutingRule>>;
-
-  /**
-   * Find active rules for a specific request type
-   * Returns rules ordered by priority (highest first)
-   */
-  findActiveByRequestType(
-    requestType: RequestType | string,
-  ): Promise<RoutingRule[]>;
-
-  /**
-   * Find all active rules
-   */
-  findAllActive(): Promise<RoutingRule[]>;
-
-  /**
-   * Count rules by request type
-   */
-  countByRequestType(requestType: RequestType | string): Promise<number>;
-
-  /**
-   * Check if a rule with the given name exists
-   */
-  existsByName(name: string): Promise<boolean>;
-
-  // ============================================
-  // Round Robin State Management
-  // ============================================
-
-  /**
-   * Get the round-robin state for a rule
-   */
-  getRoundRobinState(ruleId: string): Promise<RoundRobinState | null>;
-
-  /**
-   * Update the round-robin state for a rule
-   */
-  updateRoundRobinState(
-    ruleId: string,
-    providerId: string,
-    providerIndex: number,
-  ): Promise<void>;
+  findActiveByRequestType(type: RequestType): Promise<RoutingRule[]>;
+  statistics(): Promise<{
+    totalRules: number;
+    activeRules: number;
+    rulesByRequestType: Record<string, number>;
+    rulesByStrategy: Record<string, number>;
+  }>;
+  lockRule(rule: RoutingRule): Promise<string | null>;
+  advance(rule: RoutingRule, providerId: string): Promise<void>;
 }
-
-/**
- * Repository token for dependency injection
- */
 export const ROUTING_RULE_REPOSITORY = Symbol('ROUTING_RULE_REPOSITORY');

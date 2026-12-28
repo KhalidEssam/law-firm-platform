@@ -1,3 +1,4 @@
+import { RequestType } from '../../domain/routing/value-objects/request-type.vo';
 import {
   ConflictException,
   ForbiddenException,
@@ -7,7 +8,10 @@ import type { AuthorizationActor } from '../auth/authorization-actor';
 import type { OpinionTransaction } from '../../domain/legal-opinion/port/legal-opinion.uow';
 import { LegalOpinionAccessPolicy } from './legal-opinion-access.policy';
 import { AssignToLawyerUseCase } from './use-cases/assign-to-lawyer.use-case';
-import { AutoAssignRequestUseCase } from '../routing/use-cases/auto-assign.use-cases';
+import {
+  RoutingAssignments,
+  AutoAssignRequestUseCase,
+} from '../routing/use-cases/auto-assign.use-cases';
 import { CheckLegalOpinionQuotaUseCase } from './use-cases/membership-aware-legal-opinion.use-cases';
 import { OpinionDocuments } from './opinion-documents';
 
@@ -174,10 +178,13 @@ describe('Legal opinion authorization without HTTP guards', () => {
     const { access, transaction } = setup();
     const assign = new AssignToLawyerUseCase(access, {} as never);
     const routing = new AutoAssignRequestUseCase(
-      {} as never,
-      assign,
-      {} as never,
-      {} as never,
+      new RoutingAssignments(
+        {} as never,
+        assign,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       {} as never,
     );
@@ -187,16 +194,19 @@ describe('Legal opinion authorization without HTTP guards', () => {
       actor(['admin']),
     ])
       await expect(
-        routing.execute(who, {
-          requestType: 'legal_opinion',
+        routing.execute(who as AuthorizationActor, {
+          requestType: RequestType.LEGAL_OPINION,
           requestId: 'id',
-          subscriberId: 'other',
         }),
       ).rejects.toThrow(ForbiddenException);
     expect(transaction).not.toHaveBeenCalled();
   });
   it('routes using the persisted client and the authorized command', async () => {
-    const admin = actor(['admin'], 'assign');
+    const authority = actor(['admin'], 'assign');
+    const admin = {
+      ...authority,
+      permissions: [...authority.permissions, 'routing:assign'],
+    };
     const opinion = {
       routingContext: jest.fn().mockResolvedValue({
         subscriberId: 'owner',
@@ -208,31 +218,46 @@ describe('Legal opinion authorization without HTTP guards', () => {
     const matchesRequest = jest.fn().mockReturnValue(true);
     const provider = { id: 'professional' };
     const rule = {
+      toObject: () => ({
+        name: 'Test',
+        requestType: 'legal_opinion',
+        routingStrategy: 'load_balanced',
+        priority: 1,
+        conditions: {},
+        targetProviders: {},
+      }),
       matchesRequest,
       supportsAutoAssignment: () => true,
       getEligibleProviders: () => [provider],
       selectProvider: () => provider,
     };
-    const rules = { findActiveByRequestType: async () => [rule] };
+    const rules = {
+      transaction: (work: () => Promise<unknown>) => work(),
+      lockRule: async () => null,
+      findActiveByRequestType: async () => [rule],
+    };
     const data = {
-      getProviderInfoForRouting: async () => [provider],
-      getProviderUserDetails: async () => provider,
+      providers: async () => [provider],
       assignRequestToProvider: jest.fn(),
     };
     const routing = new AutoAssignRequestUseCase(
-      {} as never,
-      opinion as never,
-      {} as never,
-      {} as never,
+      new RoutingAssignments(
+        {} as never,
+        opinion as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       rules as never,
       data as never,
     );
-    await routing.execute(admin, {
-      requestType: 'legal_opinion',
+    const forged = {
+      requestType: RequestType.LEGAL_OPINION,
       requestId: 'id',
       subscriberId: 'other',
       urgency: 'urgent',
-    });
+    } as const;
+    await routing.execute(admin, forged);
     expect(matchesRequest).toHaveBeenCalledWith(
       expect.objectContaining({ subscriberId: 'owner', urgency: 'standard' }),
     );

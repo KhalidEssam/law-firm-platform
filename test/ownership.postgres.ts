@@ -1,3 +1,4 @@
+import { routingAccess, verifyDispatch } from './support/routing-access';
 import { financialAccess } from './support/financial-access';
 import { reconcile, additions } from '../prisma/reconcile-access';
 import request from 'supertest';
@@ -26,7 +27,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04 and ACCESS-01 through signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 and ACCESS-02 through signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -39,6 +40,7 @@ test(
         await c.denials();
         await authorizeFixtures(c);
         for (const run of [
+          routingAccess,
           financialAccess,
           finance,
           consultation,
@@ -576,6 +578,7 @@ async function consultation(c: Checks) {
   });
   assert.equal(reviewed.dispute.resolvedBy, ids.staff);
   await patch('staff', d + '/close');
+  await verifyDispatch(c, 'consultation', (await post('owner', root, body)).id);
 }
 
 async function opinions(c: Checks) {
@@ -669,6 +672,9 @@ async function opinions(c: Checks) {
   await post('admin', reject + '/reject', reason);
   await remove('staff', reject);
   await get('owner', reject, 404);
+  const pending = (await post('owner', base, input)).id;
+  await post('owner', base + '/' + pending + '/submit');
+  await verifyDispatch(c, 'legal_opinion', pending);
 }
 async function litigation(c: Checks) {
   const { post, get, put, remove, db, ids, unchanged } = c;
@@ -749,6 +755,7 @@ async function litigation(c: Checks) {
   assert.equal((await get('admin', base + '/statistics')).totalRevenue, 0);
   await remove('staff', path);
   await get('owner', path, 404);
+  await verifyDispatch(c, 'litigation', (await post('owner', base, body)).id);
 }
 
 async function finance(c: Checks) {
@@ -831,6 +838,7 @@ async function calls(c: Checks) {
     reason: 'Changed plans',
   });
   await get('platform', base);
+  await verifyDispatch(c, 'call', await create());
   return id;
 }
 
@@ -933,6 +941,7 @@ async function revocation(c: Checks) {
       'consultation:view-statistics',
       '/consultation-requests/statistics/overview',
     ],
+    ['legacy', 'admin', 'routing:read', '/admin/routing/rules'],
     ['legacy', 'admin', 'opinion:read', '/legal-opinion-requests'],
     ['admin', 'admin', 'case:read', '/litigation-cases'],
     ['admin', 'admin', 'call:read', '/call-requests'],

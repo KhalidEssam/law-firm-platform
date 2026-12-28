@@ -1,3 +1,4 @@
+import { currentAssignment } from '../shared/assignment-transaction';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -14,6 +15,8 @@ export class PrismaCallRequestUnitOfWork implements ICallRequestUnitOfWork {
   async transaction<T>(
     work: (tx: ICallRequestRepository) => Promise<T>,
   ): Promise<T> {
+    const current = currentAssignment();
+    if (current) return work(new PrismaCallRequestRepository(current));
     try {
       return await this.prisma.$transaction(
         (tx) => work(new PrismaCallRequestRepository(tx)),

@@ -12,7 +12,7 @@ export type {
   RoutingRuleFilters,
   PaginationOptions,
   PaginatedResult,
-  RoundRobinState,
+  RuleChange,
 
   // Repository interface
   IRoutingRuleRepository,

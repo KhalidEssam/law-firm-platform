@@ -81,7 +81,12 @@ async function verify(db: PrismaClient) {
       userId,
       status: 'active',
       roles: ['user', roleName],
-      permissions: name === 'limited' ? [] : permissions,
+      permissions:
+        name === 'limited'
+          ? []
+          : name === 'admin'
+            ? [...permissions, 'routing:assign', 'routing:reassign']
+            : permissions,
     };
     if (roleName === 'provider') {
       await db.userRole.create({ data: { userId, roleId: role.id } });

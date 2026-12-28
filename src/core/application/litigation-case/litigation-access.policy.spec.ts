@@ -1,3 +1,4 @@
+import { RequestType } from '../../domain/routing/value-objects/request-type.vo';
 import {
   ForbiddenException,
   NotFoundException,
@@ -7,7 +8,10 @@ import {
 import type { AuthorizationActor } from '../auth/authorization-actor';
 import type { LitigationTransaction } from '../../domain/litigation-case/ports/litigation.uow';
 import type { LitigationCase } from '../../domain/litigation-case/entities/litigation-case.entity';
-import { AutoAssignRequestUseCase } from '../routing/use-cases/auto-assign.use-cases';
+import {
+  RoutingAssignments,
+  AutoAssignRequestUseCase,
+} from '../routing/use-cases/auto-assign.use-cases';
 import { LitigationAccessPolicy } from './litigation-access.policy';
 import { LitigationNotifications } from './use-cases/notification-aware-litigation.use-cases';
 import { AssignProviderUseCase } from './use-cases/litigation-case.use-cases';
@@ -116,10 +120,13 @@ describe('Litigation case authority', () => {
   it('requires actor and assignment permission before looking at routing rules', async () => {
     const { access, transaction } = setup();
     const route = new AutoAssignRequestUseCase(
-      {} as never,
-      {} as never,
-      new AssignProviderUseCase(access),
-      {} as never,
+      new RoutingAssignments(
+        {} as never,
+        {} as never,
+        new AssignProviderUseCase(access),
+        {} as never,
+        {} as never,
+      ),
       {} as never,
       {} as never,
     );
@@ -129,10 +136,9 @@ describe('Litigation case authority', () => {
       actor(['manager'], 'assign'),
     ]) {
       await expect(
-        route.execute(who, {
-          requestType: 'litigation',
+        route.execute(who as AuthorizationActor, {
+          requestType: RequestType.LITIGATION,
           requestId: 'id',
-          subscriberId: 'other',
         }),
       ).rejects.toThrow(ForbiddenException);
     }
@@ -155,37 +161,56 @@ describe('Litigation case authority', () => {
     const matchesRequest = jest.fn().mockReturnValue(true),
       provider = { id: 'professional' };
     const rule = {
+      toObject: () => ({
+        name: 'Test',
+        requestType: 'litigation',
+        routingStrategy: 'load_balanced',
+        priority: 1,
+        conditions: {},
+        targetProviders: {},
+      }),
       matchesRequest,
       supportsAutoAssignment: () => true,
       getEligibleProviders: () => [provider],
       selectProvider: () => provider,
     };
-    const rules = { findActiveByRequestType: async () => [rule] };
+    const rules = {
+      transaction: (work: () => Promise<unknown>) => work(),
+      lockRule: async () => null,
+      findActiveByRequestType: async () => [rule],
+    };
     const data = {
-      getProviderInfoForRouting: async () => [provider],
-      getProviderUserDetails: async () => provider,
+      providers: async () => [provider],
       assignRequestToProvider: jest.fn(),
     };
     const route = new AutoAssignRequestUseCase(
-      {} as never,
-      {} as never,
-      new AssignProviderUseCase(access),
-      {} as never,
+      new RoutingAssignments(
+        {} as never,
+        {} as never,
+        new AssignProviderUseCase(access),
+        {} as never,
+        {} as never,
+      ),
       rules as never,
       data as never,
     );
-    await route.execute(actor(['platform'], 'assign'), {
-      requestType: 'litigation',
+    const authority = actor(['admin'], 'assign');
+    const admin = {
+      ...authority,
+      permissions: [...authority.permissions, 'routing:assign'],
+    };
+    const forged = {
+      requestType: RequestType.LITIGATION,
       requestId: 'id',
       subscriberId: 'other',
       category: 'fake',
       urgency: 'urgent',
-    });
+    } as const;
+    await route.execute(admin, forged);
     expect(matchesRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         subscriberId: 'owner',
         category: 'civil',
-        urgency: undefined,
       }),
     );
     expect(eligible).toHaveBeenCalledWith(provider.id, true);

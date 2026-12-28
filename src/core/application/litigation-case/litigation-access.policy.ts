@@ -1,3 +1,4 @@
+import { afterCommit } from '../after-commit';
 import {
   BadRequestException,
   ConflictException,
@@ -350,7 +351,7 @@ export class LitigationAccessPolicy {
       });
       return record;
     });
-    await this.notifications.send(m.action, saved);
+    await afterCommit(() => this.notifications.send(m.action, saved));
     return detail(saved);
   }
 }

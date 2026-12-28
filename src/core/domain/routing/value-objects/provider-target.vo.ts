@@ -37,7 +37,7 @@ export class ProviderTarget {
   private readonly target: ProviderTargetData;
 
   constructor(target: ProviderTargetData | null | undefined) {
-    this.target = target || {};
+    this.target = target ?? {};
   }
 
   /**
@@ -55,8 +55,11 @@ export class ProviderTarget {
     }
 
     // If specific provider IDs are set, only those are eligible
-    if (this.target.providerIds?.length) {
-      return this.target.providerIds.includes(provider.id);
+    if (
+      this.target.providerIds?.length &&
+      !this.target.providerIds.includes(provider.id)
+    ) {
+      return false;
     }
 
     // Check all other criteria
@@ -153,7 +156,7 @@ export class ProviderTarget {
    * Get the raw target data
    */
   toJSON(): ProviderTargetData {
-    return { ...this.target };
+    return structuredClone(this.target);
   }
 
   // ============================================

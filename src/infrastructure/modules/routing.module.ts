@@ -1,3 +1,4 @@
+import { ServiceAssignmentUseCase } from '../../core/application/routing/use-cases/service-assignment.use-case';
 import { CallOperationsModule } from './call-operations.module';
 import { LitigationCaseModule } from './litigation-case.module';
 import { LegalOpinionRequestModule } from './legal-opinion-request.module';
@@ -16,9 +17,9 @@ import {
   DeleteRoutingRuleUseCase,
   GetRoutingRuleByIdUseCase,
   GetRoutingRulesUseCase,
-  FindApplicableRuleUseCase,
   TestRoutingRuleUseCase,
   ToggleRoutingRuleActiveUseCase,
+  RoutingAssignments,
   AutoAssignRequestUseCase,
   ReassignRequestUseCase,
   GetProviderWorkloadUseCase,
@@ -37,6 +38,7 @@ import { RoutingController } from '../../interface/http/routing.controller';
   ],
   controllers: [RoutingController],
   providers: [
+    ServiceAssignmentUseCase,
     // Repository
     {
       provide: ROUTING_RULE_REPOSITORY,
@@ -53,10 +55,11 @@ import { RoutingController } from '../../interface/http/routing.controller';
     DeleteRoutingRuleUseCase,
     GetRoutingRuleByIdUseCase,
     GetRoutingRulesUseCase,
-    FindApplicableRuleUseCase,
+
     TestRoutingRuleUseCase,
     ToggleRoutingRuleActiveUseCase,
     // Use Cases - Auto Assignment
+    RoutingAssignments,
     AutoAssignRequestUseCase,
     ReassignRequestUseCase,
     GetProviderWorkloadUseCase,
@@ -64,22 +67,6 @@ import { RoutingController } from '../../interface/http/routing.controller';
     // Integration Service
     RoutingIntegrationService,
   ],
-  exports: [
-    ROUTING_RULE_REPOSITORY,
-    ROUTING_DATA_PROVIDER,
-    CreateRoutingRuleUseCase,
-    UpdateRoutingRuleUseCase,
-    DeleteRoutingRuleUseCase,
-    GetRoutingRuleByIdUseCase,
-    GetRoutingRulesUseCase,
-    FindApplicableRuleUseCase,
-    TestRoutingRuleUseCase,
-    ToggleRoutingRuleActiveUseCase,
-    AutoAssignRequestUseCase,
-    ReassignRequestUseCase,
-    GetProviderWorkloadUseCase,
-    GetRoutingStatsUseCase,
-    RoutingIntegrationService,
-  ],
+  exports: [RoutingIntegrationService],
 })
 export class RoutingModule {}

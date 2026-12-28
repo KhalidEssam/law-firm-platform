@@ -54,7 +54,7 @@ export class RoutingConditions {
   private readonly conditions: RoutingConditionsData;
 
   constructor(conditions: RoutingConditionsData | null | undefined) {
-    this.conditions = conditions || {};
+    this.conditions = conditions ?? {};
   }
 
   /**
@@ -125,7 +125,7 @@ export class RoutingConditions {
    * Get the raw conditions data
    */
   toJSON(): RoutingConditionsData {
-    return { ...this.conditions };
+    return structuredClone(this.conditions);
   }
 
   // ============================================
@@ -137,7 +137,11 @@ export class RoutingConditions {
 
     // Check exclusions first
     if (excludeCategories?.length && category) {
-      if (excludeCategories.includes(category.toLowerCase())) {
+      if (
+        excludeCategories.some(
+          (c) => c.toLowerCase() === category.toLowerCase(),
+        )
+      ) {
         return false;
       }
     }

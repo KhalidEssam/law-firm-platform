@@ -1,3 +1,4 @@
+import { RequestType } from '../../domain/routing/value-objects/request-type.vo';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -14,7 +15,10 @@ import {
   AssignProviderUseCase,
   EndCallUseCase,
 } from './use-cases/call-request.use-cases';
-import { AutoAssignRequestUseCase } from '../routing/use-cases/auto-assign.use-cases';
+import {
+  RoutingAssignments,
+  AutoAssignRequestUseCase,
+} from '../routing/use-cases/auto-assign.use-cases';
 import {
   CheckCallQuotaUseCase,
   CreateCallRequestWithMembershipUseCase,
@@ -228,30 +232,42 @@ describe('Call request authority', () => {
     const matchesRequest = jest.fn().mockReturnValue(true);
     const selected = { id: professional };
     const rule = {
+      toObject: () => ({
+        name: 'Test',
+        requestType: 'call',
+        routingStrategy: 'load_balanced',
+        priority: 1,
+        conditions: {},
+        targetProviders: {},
+      }),
       matchesRequest,
       supportsAutoAssignment: () => true,
       getEligibleProviders: () => [selected],
       selectProvider: () => selected,
     };
     const rules = {
+      transaction: (work: () => Promise<unknown>) => work(),
+      lockRule: async () => null,
       findActiveByRequestType: jest.fn().mockResolvedValue([rule]),
     };
     const data = {
-      getProviderInfoForRouting: async () => [selected],
-      getProviderUserDetails: async () => selected,
+      providers: async () => [selected],
       assignRequestToProvider: jest.fn(),
     };
     const routing = new AutoAssignRequestUseCase(
-      {} as never,
-      {} as never,
-      {} as never,
-      new AssignProviderUseCase(policy),
+      new RoutingAssignments(
+        {} as never,
+        {} as never,
+        {} as never,
+        new AssignProviderUseCase(policy),
+        {} as never,
+      ),
       rules as never,
       data as never,
     );
     const input = {
       requestId: id,
-      requestType: 'call',
+      requestType: RequestType.CALL as const,
       subscriberId: professional,
       category: 'other',
       urgency: 'urgent',
@@ -261,11 +277,15 @@ describe('Call request authority', () => {
       actor(owner, ['subscriber'], 'assign'),
       actor(owner, ['admin']),
     ])
-      await expect(routing.execute(who, input)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        routing.execute(who as AuthorizationActor, input),
+      ).rejects.toThrow(ForbiddenException);
     expect(rules.findActiveByRequestType).not.toHaveBeenCalled();
-    const admin = actor(randomUUID(), ['platform'], 'assign');
+    const authority = actor(randomUUID(), ['admin'], 'assign');
+    const admin = {
+      ...authority,
+      permissions: [...authority.permissions, 'routing:assign'],
+    };
     await routing.execute(admin, input);
     expect(matchesRequest).toHaveBeenCalledWith(
       expect.objectContaining({

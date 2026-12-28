@@ -1,341 +1,254 @@
-// src/core/application/routing/use-cases/routing-rule.use-cases.ts
-
 import {
   Injectable,
   Inject,
-  NotFoundException,
-  ConflictException,
   BadRequestException,
+  ConflictException,
+  NotFoundException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { type AuthorizationActor } from '../../auth/authorization-actor';
+import { requireRouting } from '../routing-access.policy';
 import {
   type IRoutingRuleRepository,
   ROUTING_RULE_REPOSITORY,
-  PaginatedResult,
 } from '../ports/routing-rule.repository';
+import {
+  type IRoutingDataProvider,
+  ROUTING_DATA_PROVIDER,
+} from '../ports/routing-data-provider';
 import { RoutingRule } from '../../../domain/routing/entities/routing-rule.entity';
-import {
-  RequestType,
-  isValidRequestType,
-} from '../../../domain/routing/value-objects/request-type.vo';
-import {
-  RoutingStrategy,
-  isValidRoutingStrategy,
-} from '../../../domain/routing/value-objects/routing-strategy.vo';
+import { RoutingStrategy } from '../../../domain/routing/value-objects/routing-strategy.vo';
 import {
   CreateRoutingRuleDto,
   UpdateRoutingRuleDto,
   FilterRoutingRulesDto,
   TestRoutingRuleDto,
 } from '../dto/routing-rule.dto';
-import { RequestContext } from '../../../domain/routing/value-objects/routing-conditions.vo';
 
-// ============================================
-// CREATE ROUTING RULE
-// ============================================
+async function load(
+  repo: IRoutingRuleRepository,
+  id: string,
+  version?: number,
+) {
+  const rule = await repo.findById(id);
+  if (!rule) throw new NotFoundException('Routing rule not found');
+  if (version !== undefined && rule.version !== version)
+    throw new ConflictException('Rule changed');
+  return rule;
+}
+function inactive(rule: RoutingRule) {
+  if (rule.isActive) throw new ConflictException('Deactivate the rule first');
+}
 
+export function validateRule(rule: RoutingRule) {
+  const {
+    name,
+    requestType,
+    priority,
+    conditions,
+    routingStrategy,
+    targetProviders: t,
+  } = rule.toObject();
+  // Guard the original JSON shape before transformation. A malformed legacy
+  // array or scalar must never collapse to an unrestricted empty object.
+  if (
+    [conditions, t].some(
+      (value) => !value || typeof value !== 'object' || Array.isArray(value),
+    )
+  )
+    throw new BadRequestException('Invalid routing configuration');
+  const dto = plainToInstance(CreateRoutingRuleDto, {
+    name,
+    requestType,
+    priority,
+    conditions,
+    routingStrategy,
+    targetProviders: t,
+  });
+  if (validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).length)
+    throw new BadRequestException('Invalid routing configuration');
+  if (
+    (conditions.minAmount ?? 0) > (conditions.maxAmount ?? Infinity) ||
+    conditions.categories?.some((c) =>
+      conditions.excludeCategories?.some(
+        (e) => e.toLowerCase() === c.toLowerCase(),
+      ),
+    ) ||
+    t.providerIds?.some((id) => t.excludeProviderIds?.includes(id)) ||
+    (routingStrategy === RoutingStrategy.SPECIALIZED &&
+      !t.specializations?.length)
+  )
+    throw new BadRequestException('Inconsistent routing configuration');
+}
 @Injectable()
 export class CreateRoutingRuleUseCase {
   constructor(
     @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
+    private readonly repo: IRoutingRuleRepository,
   ) {}
-
-  async execute(dto: CreateRoutingRuleDto): Promise<RoutingRule> {
-    // Validate request type
-    if (!isValidRequestType(dto.requestType)) {
-      throw new BadRequestException(
-        `Invalid request type: ${dto.requestType}. Valid values: ${Object.values(RequestType).join(', ')}`,
-      );
-    }
-
-    // Validate routing strategy
-    if (!isValidRoutingStrategy(dto.routingStrategy)) {
-      throw new BadRequestException(
-        `Invalid routing strategy: ${dto.routingStrategy}. Valid values: ${Object.values(RoutingStrategy).join(', ')}`,
-      );
-    }
-
-    // Check for duplicate name
-    if (await this.ruleRepo.existsByName(dto.name)) {
-      throw new ConflictException(
-        `A routing rule with name "${dto.name}" already exists`,
-      );
-    }
-
+  execute(actor: AuthorizationActor, dto: CreateRoutingRuleDto) {
+    requireRouting(actor, 'create');
+    const {
+      name,
+      requestType,
+      routingStrategy,
+      conditions,
+      targetProviders,
+      priority,
+    } = dto;
     const rule = RoutingRule.create({
-      name: dto.name,
-      requestType: dto.requestType,
-      routingStrategy: dto.routingStrategy,
-      conditions: dto.conditions,
-      priority: dto.priority ?? 0,
-      targetProviders: dto.targetProviders,
-      isActive: dto.isActive ?? true,
+      name,
+      requestType,
+      routingStrategy,
+      conditions,
+      targetProviders,
+      priority,
     });
-
-    return this.ruleRepo.create(rule);
+    validateRule(rule);
+    return this.repo.create(rule, actor.userId);
   }
 }
-
-// ============================================
-// UPDATE ROUTING RULE
-// ============================================
-
 @Injectable()
 export class UpdateRoutingRuleUseCase {
   constructor(
     @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
+    private readonly repo: IRoutingRuleRepository,
   ) {}
-
-  async execute(id: string, dto: UpdateRoutingRuleDto): Promise<RoutingRule> {
-    const rule = await this.ruleRepo.findById(id);
-    if (!rule) {
-      throw new NotFoundException(`Routing rule with ID ${id} not found`);
-    }
-
-    // Validate request type if provided
-    if (dto.requestType && !isValidRequestType(dto.requestType)) {
-      throw new BadRequestException(
-        `Invalid request type: ${dto.requestType}. Valid values: ${Object.values(RequestType).join(', ')}`,
-      );
-    }
-
-    // Validate routing strategy if provided
-    if (dto.routingStrategy && !isValidRoutingStrategy(dto.routingStrategy)) {
-      throw new BadRequestException(
-        `Invalid routing strategy: ${dto.routingStrategy}. Valid values: ${Object.values(RoutingStrategy).join(', ')}`,
-      );
-    }
-
-    // Check for duplicate name if changing
-    if (dto.name && dto.name !== rule.name) {
-      if (await this.ruleRepo.existsByName(dto.name)) {
-        throw new ConflictException(
-          `A routing rule with name "${dto.name}" already exists`,
-        );
-      }
-      rule.updateName(dto.name);
-    }
-
-    // Apply updates
-    if (dto.requestType) {
-      rule.updateRequestType(dto.requestType as RequestType);
-    }
-
-    if (dto.routingStrategy) {
-      rule.updateRoutingStrategy(dto.routingStrategy as RoutingStrategy);
-    }
-
-    if (dto.conditions !== undefined) {
-      rule.updateConditions(dto.conditions);
-    }
-
-    if (dto.priority !== undefined) {
-      rule.updatePriority(dto.priority);
-    }
-
-    if (dto.targetProviders !== undefined) {
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    dto: UpdateRoutingRuleDto,
+  ) {
+    requireRouting(actor, 'update');
+    const rule = await load(this.repo, id, dto.version);
+    inactive(rule);
+    if (
+      !dto.version ||
+      !Object.entries(dto).some(
+        ([key, value]) => key !== 'version' && value !== undefined,
+      )
+    )
+      throw new BadRequestException('Missing changes or version');
+    if (dto.name !== undefined) rule.updateName(dto.name);
+    if (dto.requestType !== undefined) rule.updateRequestType(dto.requestType);
+    if (dto.routingStrategy !== undefined)
+      rule.updateRoutingStrategy(dto.routingStrategy);
+    if (dto.conditions !== undefined) rule.updateConditions(dto.conditions);
+    if (dto.targetProviders !== undefined)
       rule.updateTargetProviders(dto.targetProviders);
-    }
-
-    if (dto.isActive !== undefined) {
-      if (dto.isActive) {
-        rule.activate();
-      } else {
-        rule.deactivate();
-      }
-    }
-
-    return this.ruleRepo.update(rule);
+    if (dto.priority !== undefined) rule.updatePriority(dto.priority);
+    validateRule(rule);
+    return this.repo.update(rule, actor.userId, 'update');
   }
 }
-
-// ============================================
-// DELETE ROUTING RULE
-// ============================================
-
 @Injectable()
 export class DeleteRoutingRuleUseCase {
   constructor(
     @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
+    private readonly repo: IRoutingRuleRepository,
   ) {}
-
-  async execute(id: string): Promise<void> {
-    const rule = await this.ruleRepo.findById(id);
-    if (!rule) {
-      throw new NotFoundException(`Routing rule with ID ${id} not found`);
-    }
-
-    await this.ruleRepo.delete(id);
+  async execute(actor: AuthorizationActor, id: string, version: number) {
+    requireRouting(actor, 'delete');
+    if (!version) throw new BadRequestException();
+    const rule = await load(this.repo, id, version);
+    inactive(rule);
+    await this.repo.delete(rule, actor.userId);
   }
 }
-
-// ============================================
-// GET ROUTING RULE BY ID
-// ============================================
-
-@Injectable()
-export class GetRoutingRuleByIdUseCase {
-  constructor(
-    @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
-  ) {}
-
-  async execute(id: string): Promise<RoutingRule> {
-    const rule = await this.ruleRepo.findById(id);
-    if (!rule) {
-      throw new NotFoundException(`Routing rule with ID ${id} not found`);
-    }
-    return rule;
-  }
-}
-
-// ============================================
-// GET ROUTING RULES (LIST)
-// ============================================
-
-@Injectable()
-export class GetRoutingRulesUseCase {
-  constructor(
-    @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
-  ) {}
-
-  async execute(
-    dto?: FilterRoutingRulesDto,
-  ): Promise<PaginatedResult<RoutingRule>> {
-    return this.ruleRepo.findAll(
-      {
-        requestType: dto?.requestType as RequestType,
-        isActive: dto?.isActive,
-        search: dto?.search,
-      },
-      {
-        limit: dto?.limit,
-        offset: dto?.offset,
-      },
-    );
-  }
-}
-
-// ============================================
-// FIND APPLICABLE RULE
-// ============================================
-
-@Injectable()
-export class FindApplicableRuleUseCase {
-  constructor(
-    @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
-  ) {}
-
-  /**
-   * Find the first matching routing rule for a request context
-   */
-  async execute(context: RequestContext): Promise<RoutingRule | null> {
-    // Get all active rules for this request type, ordered by priority
-    const rules = await this.ruleRepo.findActiveByRequestType(
-      context.requestType,
-    );
-
-    // Find the first rule that matches all conditions
-    for (const rule of rules) {
-      if (rule.matchesRequest(context)) {
-        return rule;
-      }
-    }
-
-    return null;
-  }
-}
-
-// ============================================
-// TEST ROUTING RULE
-// ============================================
-
-@Injectable()
-export class TestRoutingRuleUseCase {
-  constructor(
-    @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
-  ) {}
-
-  /**
-   * Test which routing rule would match for a given request context
-   */
-  async execute(dto: TestRoutingRuleDto): Promise<{
-    matchingRule: RoutingRule | null;
-    allEvaluatedRules: {
-      rule: RoutingRule;
-      matched: boolean;
-      reason?: string;
-    }[];
-  }> {
-    const context: RequestContext = {
-      requestType: dto.requestType,
-      category: dto.category,
-      urgency: dto.urgency,
-      subscriberTier: dto.subscriberTier,
-      subscriberId: dto.subscriberId,
-      amount: dto.amount,
-      region: dto.region,
-      specializations: dto.specializations,
-      metadata: dto.metadata,
-    };
-
-    const rules = await this.ruleRepo.findActiveByRequestType(dto.requestType);
-    const evaluatedRules: {
-      rule: RoutingRule;
-      matched: boolean;
-      reason?: string;
-    }[] = [];
-
-    let matchingRule: RoutingRule | null = null;
-
-    for (const rule of rules) {
-      const matched = rule.matchesRequest(context);
-      evaluatedRules.push({
-        rule,
-        matched,
-        reason: matched ? 'All conditions matched' : 'Conditions did not match',
-      });
-
-      if (matched && !matchingRule) {
-        matchingRule = rule;
-      }
-    }
-
-    return {
-      matchingRule,
-      allEvaluatedRules: evaluatedRules,
-    };
-  }
-}
-
-// ============================================
-// ACTIVATE/DEACTIVATE ROUTING RULE
-// ============================================
-
 @Injectable()
 export class ToggleRoutingRuleActiveUseCase {
   constructor(
     @Inject(ROUTING_RULE_REPOSITORY)
-    private readonly ruleRepo: IRoutingRuleRepository,
+    private readonly repo: IRoutingRuleRepository,
+    @Inject(ROUTING_DATA_PROVIDER) private readonly data: IRoutingDataProvider,
   ) {}
-
-  async execute(id: string, isActive: boolean): Promise<RoutingRule> {
-    const rule = await this.ruleRepo.findById(id);
-    if (!rule) {
-      throw new NotFoundException(`Routing rule with ID ${id} not found`);
-    }
-
-    if (isActive) {
-      rule.activate();
-    } else {
-      rule.deactivate();
-    }
-
-    return this.ruleRepo.update(rule);
+  execute(
+    actor: AuthorizationActor,
+    id: string,
+    version: number,
+    active: boolean,
+  ) {
+    requireRouting(actor, 'activate');
+    if (!version) throw new BadRequestException();
+    return this.repo.transaction(async () => {
+      const rule = await load(this.repo, id, version);
+      if (rule.isActive === active)
+        throw new ConflictException('Rule already in requested state');
+      if (active) {
+        validateRule(rule);
+        const targets = rule.targetProviders.getSpecificProviderIds();
+        if (rule.supportsAutoAssignment() || targets.length) {
+          const eligible = rule.getEligibleProviders(
+            await this.data.providers(rule.requestType),
+          );
+          if (
+            !eligible.length ||
+            targets.some((id) => !eligible.some((p) => p.id === id))
+          )
+            throw new BadRequestException('Unavailable routing target');
+        }
+        rule.activate();
+      } else rule.deactivate();
+      return this.repo.update(
+        rule,
+        actor.userId,
+        active ? 'activate' : 'deactivate',
+      );
+    });
+  }
+}
+@Injectable()
+export class GetRoutingRuleByIdUseCase {
+  constructor(
+    @Inject(ROUTING_RULE_REPOSITORY)
+    private readonly repo: IRoutingRuleRepository,
+  ) {}
+  execute(actor: AuthorizationActor, id: string) {
+    requireRouting(actor, 'read');
+    return load(this.repo, id);
+  }
+}
+@Injectable()
+export class GetRoutingRulesUseCase {
+  constructor(
+    @Inject(ROUTING_RULE_REPOSITORY)
+    private readonly repo: IRoutingRuleRepository,
+  ) {}
+  execute(actor: AuthorizationActor, dto: FilterRoutingRulesDto) {
+    requireRouting(actor, 'read');
+    return this.repo.findAll(
+      {
+        requestType: dto.requestType,
+        search: dto.search,
+        isActive:
+          dto.isActive === undefined ? undefined : dto.isActive === 'true',
+      },
+      { limit: dto.limit, offset: dto.offset },
+    );
+  }
+}
+@Injectable()
+export class TestRoutingRuleUseCase {
+  constructor(
+    @Inject(ROUTING_RULE_REPOSITORY)
+    private readonly repo: IRoutingRuleRepository,
+  ) {}
+  async execute(actor: AuthorizationActor, dto: TestRoutingRuleDto) {
+    requireRouting(actor, 'test');
+    const rules = await this.repo.findActiveByRequestType(dto.requestType);
+    const allEvaluatedRules = rules.map((rule) => {
+      validateRule(rule);
+      const matched = rule.matchesRequest(dto);
+      return {
+        rule,
+        matched,
+        reason: matched ? 'All conditions matched' : 'Conditions did not match',
+      };
+    });
+    return {
+      matchingRule: allEvaluatedRules.find((r) => r.matched)?.rule,
+      allEvaluatedRules,
+    };
   }
 }

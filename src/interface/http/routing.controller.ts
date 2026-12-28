@@ -1,3 +1,8 @@
+import {
+  requireRouting,
+  routingRoles,
+  workloadReads,
+} from '../../core/application/routing/routing-access.policy';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
@@ -15,6 +20,7 @@ import {
   Body,
   Param,
   Query,
+  ParseUUIDPipe,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -24,7 +30,6 @@ import {
   DeleteRoutingRuleUseCase,
   GetRoutingRuleByIdUseCase,
   GetRoutingRulesUseCase,
-  // FindApplicableRuleUseCase,
   TestRoutingRuleUseCase,
   ToggleRoutingRuleActiveUseCase,
   AutoAssignRequestUseCase,
@@ -33,12 +38,14 @@ import {
   GetRoutingStatsUseCase,
 } from '../../core/application/routing/use-cases';
 import {
-  type CreateRoutingRuleDto,
-  type UpdateRoutingRuleDto,
+  RuleVersionDto,
+  DeleteRuleQuery,
+  CreateRoutingRuleDto,
+  UpdateRoutingRuleDto,
   FilterRoutingRulesDto,
-  type TestRoutingRuleDto,
-  type AutoAssignRequestDto,
-  type ReassignRequestDto,
+  TestRoutingRuleDto,
+  AutoAssignRequestDto,
+  ReassignRequestDto,
 } from '../../core/application/routing/dto/routing-rule.dto';
 import {
   RequestType,
@@ -58,7 +65,6 @@ export class RoutingController {
     private readonly deleteRoutingRule: DeleteRoutingRuleUseCase,
     private readonly getRoutingRuleById: GetRoutingRuleByIdUseCase,
     private readonly getRoutingRules: GetRoutingRulesUseCase,
-    // private readonly findApplicableRule: FindApplicableRuleUseCase,
     private readonly testRoutingRule: TestRoutingRuleUseCase,
     private readonly toggleRoutingRuleActive: ToggleRoutingRuleActiveUseCase,
     private readonly autoAssignRequest: AutoAssignRequestUseCase,
@@ -67,16 +73,17 @@ export class RoutingController {
     private readonly getRoutingStats: GetRoutingStatsUseCase,
   ) {}
 
-  // ============================================
-  // ROUTING RULES CRUD
-  // ============================================
-
   /**
    * Create a new routing rule
    */
   @Post('rules')
-  async createRule(@Body() dto: CreateRoutingRuleDto) {
-    const rule = await this.createRoutingRule.execute(dto);
+  @Roles(...routingRoles)
+  @Permissions('routing:create')
+  async createRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() dto: CreateRoutingRuleDto,
+  ) {
+    const rule = await this.createRoutingRule.execute(actor, dto);
     return {
       message: 'Routing rule created successfully',
       rule: rule.toObject(),
@@ -87,23 +94,13 @@ export class RoutingController {
    * Get all routing rules with optional filters
    */
   @Get('rules')
+  @Roles(...routingRoles)
+  @Permissions('routing:read')
   async getRules(
-    @Query('requestType') requestType?: string,
-    @Query('isActive') isActive?: string,
-    @Query('search') search?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() filters: FilterRoutingRulesDto,
   ) {
-    const filters: FilterRoutingRulesDto = {
-      requestType,
-      isActive:
-        isActive === 'true' ? true : isActive === 'false' ? false : undefined,
-      search,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    };
-
-    const result = await this.getRoutingRules.execute(filters);
+    const result = await this.getRoutingRules.execute(actor, filters);
     return {
       rules: result.data.map((r) => r.toObject()),
       total: result.total,
@@ -116,8 +113,13 @@ export class RoutingController {
    * Get a routing rule by ID
    */
   @Get('rules/:id')
-  async getRuleById(@Param('id') id: string) {
-    const rule = await this.getRoutingRuleById.execute(id);
+  @Roles(...routingRoles)
+  @Permissions('routing:read')
+  async getRuleById(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const rule = await this.getRoutingRuleById.execute(actor, id);
     return {
       rule: rule.toObject(),
     };
@@ -127,8 +129,14 @@ export class RoutingController {
    * Update a routing rule
    */
   @Put('rules/:id')
-  async updateRule(@Param('id') id: string, @Body() dto: UpdateRoutingRuleDto) {
-    const rule = await this.updateRoutingRule.execute(id, dto);
+  @Roles(...routingRoles)
+  @Permissions('routing:update')
+  async updateRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoutingRuleDto,
+  ) {
+    const rule = await this.updateRoutingRule.execute(actor, id, dto);
     return {
       message: 'Routing rule updated successfully',
       rule: rule.toObject(),
@@ -139,9 +147,15 @@ export class RoutingController {
    * Delete a routing rule
    */
   @Delete('rules/:id')
+  @Roles('system admin')
+  @Permissions('routing:delete')
   @HttpCode(HttpStatus.OK)
-  async deleteRule(@Param('id') id: string) {
-    await this.deleteRoutingRule.execute(id);
+  async deleteRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() dto: DeleteRuleQuery,
+  ) {
+    await this.deleteRoutingRule.execute(actor, id, dto.version);
     return {
       message: 'Routing rule deleted successfully',
     };
@@ -151,8 +165,19 @@ export class RoutingController {
    * Activate a routing rule
    */
   @Patch('rules/:id/activate')
-  async activateRule(@Param('id') id: string) {
-    const rule = await this.toggleRoutingRuleActive.execute(id, true);
+  @Roles('system admin')
+  @Permissions('routing:activate')
+  async activateRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RuleVersionDto,
+  ) {
+    const rule = await this.toggleRoutingRuleActive.execute(
+      actor,
+      id,
+      dto.version,
+      true,
+    );
     return {
       message: 'Routing rule activated successfully',
       rule: rule.toObject(),
@@ -163,29 +188,47 @@ export class RoutingController {
    * Deactivate a routing rule
    */
   @Patch('rules/:id/deactivate')
-  async deactivateRule(@Param('id') id: string) {
-    const rule = await this.toggleRoutingRuleActive.execute(id, false);
+  @Roles('system admin')
+  @Permissions('routing:activate')
+  async deactivateRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RuleVersionDto,
+  ) {
+    const rule = await this.toggleRoutingRuleActive.execute(
+      actor,
+      id,
+      dto.version,
+      false,
+    );
     return {
       message: 'Routing rule deactivated successfully',
       rule: rule.toObject(),
     };
   }
 
-  // ============================================
-  // ROUTING OPERATIONS
-  // ============================================
-
   /**
    * Test a routing rule against a sample request
    */
   @Post('rules/test')
-  async testRule(@Body() dto: TestRoutingRuleDto) {
-    const result = await this.testRoutingRule.execute(dto);
+  @Roles(...routingRoles)
+  @Permissions('routing:test')
+  async testRule(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() dto: TestRoutingRuleDto,
+  ) {
+    const result = await this.testRoutingRule.execute(actor, dto);
     return {
-      matchingRule: result.matchingRule?.toObject() || null,
+      matchingRule: result.matchingRule
+        ? {
+            id: result.matchingRule.id,
+            priority: result.matchingRule.priority,
+            strategy: result.matchingRule.routingStrategy,
+          }
+        : null,
       evaluatedRules: result.allEvaluatedRules.map((r) => ({
         id: r.rule.id,
-        name: r.rule.name,
+
         priority: r.rule.priority,
         strategy: r.rule.routingStrategy,
         matched: r.matched,
@@ -198,6 +241,8 @@ export class RoutingController {
    * Auto-assign a request to a provider
    */
   @Post('auto-assign')
+  @Roles(...routingRoles)
+  @Permissions('routing:assign')
   async autoAssign(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: AutoAssignRequestDto,
@@ -210,6 +255,8 @@ export class RoutingController {
    * Reassign a request to a different provider
    */
   @Post('reassign')
+  @Roles(...routingRoles)
+  @Permissions('routing:reassign')
   async reassign(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: ReassignRequestDto,
@@ -218,16 +265,12 @@ export class RoutingController {
     return result;
   }
 
-  // ============================================
-  // PROVIDER & STATS
-  // ============================================
-
   /**
    * Get workload information for all providers
    */
   @Get('providers/workload')
-  @Roles('admin')
-  @Permissions('consultation:read', 'opinion:read', 'case:read', 'call:read')
+  @Roles(...routingRoles)
+  @Permissions('routing:workload', ...workloadReads)
   async getWorkload(@CurrentUser() actor: AuthorizationActor) {
     const workload = await this.getProviderWorkload.execute(actor);
     return {
@@ -240,22 +283,23 @@ export class RoutingController {
    * Get routing statistics
    */
   @Get('stats')
-  async getStats() {
-    const stats = await this.getRoutingStats.execute();
+  @Roles(...routingRoles)
+  @Permissions('routing:statistics')
+  async getStats(@CurrentUser() actor: AuthorizationActor) {
+    const stats = await this.getRoutingStats.execute(actor);
     return {
       stats,
     };
   }
 
-  // ============================================
-  // REFERENCE DATA
-  // ============================================
-
   /**
    * Get available request types
    */
   @Get('reference/request-types')
-  getRequestTypes() {
+  @Roles(...routingRoles)
+  @Permissions('routing:read')
+  getRequestTypes(@CurrentUser() actor: AuthorizationActor) {
+    requireRouting(actor, 'read');
     return {
       requestTypes: Object.values(RequestType).map((type) => ({
         value: type,
@@ -268,7 +312,10 @@ export class RoutingController {
    * Get available routing strategies
    */
   @Get('reference/strategies')
-  getStrategies() {
+  @Roles(...routingRoles)
+  @Permissions('routing:read')
+  getStrategies(@CurrentUser() actor: AuthorizationActor) {
+    requireRouting(actor, 'read');
     return {
       strategies: Object.values(RoutingStrategy).map((strategy) => ({
         value: strategy,

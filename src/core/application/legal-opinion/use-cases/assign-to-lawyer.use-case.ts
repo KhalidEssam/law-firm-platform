@@ -1,3 +1,4 @@
+import { afterCommit } from '../../after-commit';
 import { Injectable, Logger } from '@nestjs/common';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { LegalOpinionAccessPolicy } from '../legal-opinion-access.policy';
@@ -31,17 +32,19 @@ export class AssignToLawyerUseCase {
       subject: result.subject,
       lawyerId: target,
     };
-    try {
-      await Promise.all([
-        this.notifications.notifyLegalOpinionAssignedToSubscriber(payload),
-        this.notifications.notifyLegalOpinionAssignedToLawyer(payload),
-      ]);
-    } catch {
-      Logger.warn(
-        'Opinion notification failed after commit',
-        AssignToLawyerUseCase.name,
-      );
-    }
+    await afterCommit(async () => {
+      try {
+        await Promise.all([
+          this.notifications.notifyLegalOpinionAssignedToSubscriber(payload),
+          this.notifications.notifyLegalOpinionAssignedToLawyer(payload),
+        ]);
+      } catch {
+        Logger.warn(
+          'Opinion notification failed after commit',
+          AssignToLawyerUseCase.name,
+        );
+      }
+    });
     return result;
   }
   async routingContext(actor: AuthorizationActor, id: string) {

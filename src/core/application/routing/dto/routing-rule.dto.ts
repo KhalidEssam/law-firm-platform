@@ -1,95 +1,136 @@
-// src/core/application/routing/dto/routing-rule.dto.ts
+import { applyDecorators } from '@nestjs/common';
+import { PartialType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { RequestType } from '../../../domain/routing/value-objects/request-type.vo';
+import { RoutingStrategy } from '../../../domain/routing/value-objects/routing-strategy.vo';
 
-import { RoutingConditionsData } from '../../../domain/routing/value-objects/routing-conditions.vo';
-import { ProviderTargetData } from '../../../domain/routing/value-objects/provider-target.vo';
+const optional = () => ValidateIf((_, value) => value !== undefined);
+// Disable implicit primitive coercion for JSON. In particular, Boolean("false") is true.
+const strict = () => Type(() => Object);
+const text = (limit = 100) =>
+  applyDecorators(
+    strict(),
+    Transform(({ value }: { value: unknown }) =>
+      typeof value === 'string' ? value.trim() : value,
+    ),
+    IsString(),
+    Matches(/\S/),
+    MaxLength(limit),
+  );
+const list = (ids = false) =>
+  applyDecorators(
+    optional(),
+    IsArray(),
+    ArrayNotEmpty(),
+    ArrayMaxSize(50),
+    ArrayUnique(),
+    IsString({ each: true }),
+    MaxLength(100, { each: true }),
+    ids
+      ? IsUUID('all', { each: true })
+      : Matches(/^\S(?:.*\S)?$/, { each: true }),
+  );
+const amount = () =>
+  applyDecorators(optional(), strict(), IsNumber(), Min(0), Max(1e12));
+const versionField = () => applyDecorators(IsInt(), Min(1), Max(2147483646));
 
-/**
- * DTO for creating a new routing rule
- */
-export interface CreateRoutingRuleDto {
-  name: string;
-  requestType: string;
-  routingStrategy: string;
-  conditions?: RoutingConditionsData | null;
-  priority?: number;
-  targetProviders?: ProviderTargetData | null;
-  isActive?: boolean;
+class Conditions {
+  @list() categories?: string[];
+  @list() excludeCategories?: string[];
+  @list() urgencies?: string[];
+  @list() subscriberTiers?: string[];
+  @list() regions?: string[];
+  @list() specializations?: string[];
+  @amount() minAmount?: number;
+  @amount() maxAmount?: number;
+}
+class Targets {
+  @list(true) providerIds?: string[];
+  @list(true) excludeProviderIds?: string[];
+  @list() specializations?: string[];
+  @list() regions?: string[];
+  @optional() @strict() @IsNumber() @Min(1) @Max(5) minRating?: number;
+  @optional() @strict() @IsInt() @Min(1) @Max(10000) maxActiveRequests?: number;
+  @optional() @strict() @IsBoolean() requireCertification?: boolean;
+  @optional() @strict() @IsInt() @Min(0) @Max(100) minExperienceYears?: number;
 }
 
-/**
- * DTO for updating an existing routing rule
- */
-export interface UpdateRoutingRuleDto {
-  name?: string;
-  requestType?: string;
-  routingStrategy?: string;
-  conditions?: RoutingConditionsData | null;
-  priority?: number;
-  targetProviders?: ProviderTargetData | null;
-  isActive?: boolean;
+export class CreateRoutingRuleDto {
+  @text(150) name!: string;
+  @IsEnum(RequestType) requestType!: RequestType;
+  @IsEnum(RoutingStrategy) routingStrategy!: RoutingStrategy;
+  @optional() @strict() @IsInt() @Min(0) @Max(10000) priority?: number;
+  @optional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => Conditions)
+  conditions?: Conditions;
+  @optional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => Targets)
+  targetProviders?: Targets;
 }
-
-/**
- * DTO for filtering routing rules
- */
-export interface FilterRoutingRulesDto {
-  requestType?: string;
-  isActive?: boolean;
-  search?: string;
-  limit?: number;
-  offset?: number;
+export class UpdateRoutingRuleDto extends PartialType(CreateRoutingRuleDto, {
+  skipNullProperties: false,
+}) {
+  @strict() @versionField() version!: number;
 }
-
-/**
- * DTO for testing a routing rule against a request
- */
-export interface TestRoutingRuleDto {
-  requestType: string;
-  category?: string;
-  urgency?: string;
-  subscriberTier?: string;
-  subscriberId?: string;
-  amount?: number;
-  region?: string;
-  specializations?: string[];
-  metadata?: Record<string, any>;
+export class RuleVersionDto {
+  @strict() @versionField() version!: number;
 }
-
-/**
- * DTO for auto-assignment request
- */
-export interface AutoAssignRequestDto {
-  requestId: string;
-  requestType: string;
-  category?: string;
-  urgency?: string;
-  subscriberTier?: string;
-  subscriberId: string;
-  amount?: number;
-  region?: string;
-  specializations?: string[];
+export class DeleteRuleQuery {
+  @Type(() => Number) @versionField() version!: number;
 }
-
-/**
- * DTO for reassigning a request
- */
-export interface ReassignRequestDto {
-  requestId: string;
-  requestType: string;
-  newProviderId: string;
-  reason?: string;
+export class FilterRoutingRulesDto {
+  @optional() @IsEnum(RequestType) requestType?: RequestType;
+  @optional() @IsIn(['true', 'false']) isActive?: string;
+  @optional() @text() search?: string;
+  @optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
+  @optional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
 }
-
-/**
- * Result of an auto-assignment operation
- */
+export class TestRoutingRuleDto {
+  @IsEnum(RequestType) requestType!: RequestType;
+  @optional() @text() category?: string;
+  @optional() @text() urgency?: string;
+  @optional() @text() subscriberTier?: string;
+  @amount() amount?: number;
+  @optional() @text() region?: string;
+  @list() specializations?: string[];
+}
+export class AutoAssignRequestDto {
+  @strict() @IsUUID() requestId!: string;
+  @IsEnum(RequestType) requestType!: RequestType;
+}
+export class ReassignRequestDto extends AutoAssignRequestDto {
+  @strict() @IsUUID() newProviderId!: string;
+  @text(500) reason!: string;
+}
 export interface AssignmentResult {
   success: boolean;
   requestId: string;
   providerId?: string;
-  providerName?: string;
   ruleId?: string;
-  ruleName?: string;
   strategy?: string;
   reason?: string;
 }
@@ -107,22 +148,4 @@ export interface ProviderWorkload {
   rating?: number;
   specializations?: string[];
   isAvailable: boolean;
-}
-
-/**
- * Routing statistics
- */
-export interface RoutingStats {
-  totalRules: number;
-  activeRules: number;
-  rulesByRequestType: Record<string, number>;
-  rulesByStrategy: Record<string, number>;
-  assignmentsToday: number;
-  assignmentsThisWeek: number;
-  averageAssignmentTime?: number;
-  topProviders: {
-    providerId: string;
-    providerName: string;
-    assignmentCount: number;
-  }[];
 }

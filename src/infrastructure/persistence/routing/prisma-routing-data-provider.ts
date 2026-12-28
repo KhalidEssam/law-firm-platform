@@ -1,375 +1,234 @@
-// ============================================
-// PRISMA ROUTING DATA PROVIDER
-// src/infrastructure/persistence/routing/prisma-routing-data-provider.ts
-// ============================================
-
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
-import { RequestStatus, VerificationStatus } from '@prisma/client';
 import {
+  Injectable,
+  ConflictException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../../../prisma/prisma.service';
+import type {
   IRoutingDataProvider,
-  ProviderDetails,
-  RequestAssignmentData,
-  RequestStatusType,
+  ServiceState,
 } from '../../../core/application/routing/ports/routing-data-provider';
-import { ProviderInfo } from '../../../core/domain/routing/value-objects/provider-target.vo';
+import { RequestType } from '../../../core/domain/routing/value-objects/request-type.vo';
+import { currentAssignment } from '../shared/assignment-transaction';
+import { eligibleProfessional } from '../shared/eligible-professional';
 
-/**
- * Map domain status to Prisma status
- */
-function mapStatusToPrisma(status: RequestStatusType): RequestStatus {
-  const mapping: Record<RequestStatusType, RequestStatus> = {
-    pending: RequestStatus.pending,
-    assigned: RequestStatus.assigned,
-    in_progress: RequestStatus.in_progress,
-    quote_sent: RequestStatus.quote_sent,
-    completed: RequestStatus.completed,
-    cancelled: RequestStatus.cancelled,
-    closed: RequestStatus.closed,
-  };
-  return mapping[status];
+interface Totals {
+  id: string;
+  active: number;
+  pending: number;
+  progress: number;
+  completed: number;
 }
 
 @Injectable()
 export class PrismaRoutingDataProvider implements IRoutingDataProvider {
   constructor(private readonly prisma: PrismaService) {}
+  private get db() {
+    return currentAssignment() ?? this.prisma;
+  }
 
-  async getAvailableProviders(): Promise<ProviderDetails[]> {
-    const providerUsers = await this.prisma.providerUser.findMany({
+  private async candidates(type?: RequestType) {
+    const names =
+      type === RequestType.CONSULTATION ? ['provider'] : ['provider', 'lawyer'];
+    const teams = await this.db.providerUser.findMany({
       where: {
+        deletedAt: null,
         isActive: true,
         canAcceptRequests: true,
-        deletedAt: null,
-        provider: {
-          isActive: true,
-          verificationStatus: VerificationStatus.approved,
-        },
-      },
-      include: {
         user: {
-          select: {
-            id: true,
-            fullName: true,
-            username: true,
+          profileStatus: 'active',
+          deletedAt: null,
+          roles: {
+            some: {
+              deletedAt: null,
+              role: { deletedAt: null, name: { in: names } },
+            },
           },
         },
         provider: {
-          include: {
+          isActive: true,
+          deletedAt: null,
+          verificationStatus: 'approved',
+        },
+      },
+      select: {
+        userId: true,
+        providerId: true,
+        user: { select: { fullName: true, username: true, city: true } },
+        provider: {
+          select: {
             specializations: {
-              include: {
-                specialization: true,
+              where: { specialization: { isActive: true } },
+              select: {
+                specialization: { select: { name: true } },
+                experienceYears: true,
+                isCertified: true,
               },
             },
           },
         },
       },
+      orderBy: [{ userId: 'asc' }, { providerId: 'asc' }],
     });
-
-    return providerUsers.map((pu) => ({
-      userId: pu.userId,
-      fullName: pu.user.fullName,
-      username: pu.user.username,
-      providerId: pu.providerId,
-      isActive: pu.isActive,
-      canAcceptRequests: pu.canAcceptRequests,
-      specializations: pu.provider.specializations.map(
-        (ps) => ps.specialization.name,
-      ),
-      isCertified: pu.provider.specializations.some((s) => s.isCertified),
-      experienceYears: pu.provider.specializations.reduce(
-        (max, s) => Math.max(max, s.experienceYears || 0),
-        0,
-      ),
-    }));
+    const [ratings, counts] = await Promise.all([
+      this.db.providerReview.groupBy({
+        by: ['providerId'],
+        where: {
+          isPublic: true,
+          providerId: { in: teams.map((t) => t.providerId) },
+        },
+        _avg: { rating: true },
+      }),
+      this.totals(),
+    ]);
+    const scores = new Map(
+      ratings.map((r) => [r.providerId, r._avg.rating ?? undefined]),
+    );
+    const workloads = new Map(counts.map((c) => [c.id, c]));
+    return teams.map(
+      ({
+        userId: id,
+        user,
+        providerId,
+        provider: { specializations: specs },
+      }) => {
+        const totals = workloads.get(id);
+        return {
+          id,
+          isActive: true,
+          canAcceptRequests: true,
+          activeRequestCount: totals?.active ?? 0,
+          rating: scores.get(providerId),
+          region: user.city ?? undefined,
+          specializations: specs.map((s) => s.specialization.name),
+          isCertified: specs.some((s) => s.isCertified),
+          experienceYears: specs.reduce(
+            (n, s) => Math.max(n, s.experienceYears ?? 0),
+            0,
+          ),
+          name: user.fullName || user.username || 'Provider',
+          totals,
+        };
+      },
+    );
   }
-
-  async getProviderActiveRequestCount(providerId: string): Promise<number> {
-    const activeStatuses = [
-      RequestStatus.pending,
-      RequestStatus.assigned,
-      RequestStatus.in_progress,
-      RequestStatus.quote_sent,
-    ];
-
-    const [consultations, opinions, services, litigations, calls] =
-      await Promise.all([
-        this.prisma.consultationRequest.count({
-          where: {
-            assignedProviderId: providerId,
-            status: { in: activeStatuses },
-          },
-        }),
-        this.prisma.legalOpinionRequest.count({
-          where: {
-            assignedProviderId: providerId,
-            status: { in: activeStatuses },
-          },
-        }),
-        this.prisma.serviceRequest.count({
-          where: {
-            assignedProviderId: providerId,
-            status: { in: activeStatuses },
-          },
-        }),
-        this.prisma.litigationCase.count({
-          where: {
-            deletedAt: null,
-            assignedProviderId: providerId,
-            status: { in: activeStatuses },
-          },
-        }),
-        this.prisma.callRequest.count({
-          where: {
-            deletedAt: null,
-            assignedProviderId: providerId,
-            status: {
-              in: [
-                ...activeStatuses,
-                RequestStatus.scheduled,
-                RequestStatus.rescheduled,
-              ],
-            },
-          },
-        }),
-      ]);
-
-    return consultations + opinions + services + litigations + calls;
+  providers(type: RequestType) {
+    return this.candidates(type);
   }
-
-  async getProviderRequestCountByStatus(
+  async workload() {
+    const rows = await this.candidates();
+    const unique = new Map(rows.map((p) => [p.id, p]));
+    return [...unique.values()]
+      .map((p) => ({
+        providerId: p.id,
+        providerName: p.name,
+        activeRequests: p.activeRequestCount,
+        pendingRequests: p.totals?.pending ?? 0,
+        inProgressRequests: p.totals?.progress ?? 0,
+        completedToday: p.totals?.completed ?? 0,
+        rating: p.rating,
+        specializations: p.specializations,
+        isAvailable: true,
+      }))
+      .sort((a, b) => a.activeRequests - b.activeRequests);
+  }
+  private totals() {
+    return this.db.$queryRaw<Totals[]>`
+ WITH requests AS (
+ SELECT "assignedProviderId" id,status,"completedAt" finished FROM "ConsultationRequest" WHERE "deletedAt" IS NULL
+ UNION ALL SELECT "assignedProviderId",status,"completedAt" FROM "LegalOpinionRequest" WHERE "deletedAt" IS NULL
+ UNION ALL SELECT "assignedProviderId",status,"completedAt" FROM "ServiceRequest" WHERE "deletedAt" IS NULL
+ UNION ALL SELECT "assignedProviderId",status,"closedAt" FROM "LitigationCase" WHERE "deletedAt" IS NULL
+ UNION ALL SELECT "assignedProviderId",status,"completedAt" FROM "CallRequest" WHERE "deletedAt" IS NULL
+ )
+ SELECT id, count(*) FILTER(WHERE status IN ('pending','assigned','in_progress','scheduled','rescheduled','quote_sent','quote_accepted'))::int active,
+ count(*) FILTER(WHERE status='pending')::int pending,
+ count(*) FILTER(WHERE status='in_progress')::int progress,
+ count(*) FILTER(WHERE status IN ('closed','completed') AND finished>=date_trunc('day',now() AT TIME ZONE 'UTC'))::int completed
+ FROM requests WHERE id IS NOT NULL GROUP BY id`;
+  }
+  async activeWorker(userId: string) {
+    // Internal jobs have no HTTP guard. Recheck the persisted principal inside the assignment transaction.
+    const rows = await this.db.$queryRaw<{ name: string }[]>`
+ SELECT p.name FROM "User" u
+ JOIN "UserRole" ur ON ur."userId"=u.id
+ JOIN "Role" r ON r.id=ur."roleId"
+ JOIN "RolePermission" rp ON rp."roleId"=r.id
+ JOIN "Permission" p ON p.id=rp."permissionId"
+ WHERE u.id=${userId} AND u."profileStatus"='active' AND u."deletedAt" IS NULL
+ AND r.name='system' AND r."deletedAt" IS NULL AND ur."deletedAt" IS NULL
+ AND p.name IN ('routing:automate','service:assign') AND p."deletedAt" IS NULL AND rp."deletedAt" IS NULL
+ FOR SHARE OF u,ur,r,rp,p`;
+    return rows.length === 2;
+  }
+  async service(id: string) {
+    const [row] = await this.db.$queryRaw<ServiceState[]>`
+ SELECT id,"subscriberId",category,status,"assignedProviderId" FROM "ServiceRequest"
+ WHERE id=${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    return row ?? null;
+  }
+  async recordServiceAssignment(
+    previous: ServiceState,
     providerId: string,
-    statuses: RequestStatusType[],
-  ): Promise<number> {
-    const prismaStatuses = statuses.map(mapStatusToPrisma);
-
-    const [c, o, s, l, call] = await Promise.all([
-      this.prisma.consultationRequest.count({
+    actorId: string,
+    reason?: string,
+  ) {
+    const db = currentAssignment();
+    if (!db) throw new Error('Assignment requires a transaction');
+    if (
+      !(await eligibleProfessional(db, providerId, true)) ||
+      !(await db.providerUser.findFirst({
         where: {
-          assignedProviderId: providerId,
-          status: { in: prismaStatuses },
-        },
-      }),
-      this.prisma.legalOpinionRequest.count({
-        where: {
-          assignedProviderId: providerId,
-          status: { in: prismaStatuses },
-        },
-      }),
-      this.prisma.serviceRequest.count({
-        where: {
-          assignedProviderId: providerId,
-          status: { in: prismaStatuses },
-        },
-      }),
-      this.prisma.litigationCase.count({
-        where: {
+          userId: providerId,
           deletedAt: null,
-          assignedProviderId: providerId,
-          status: { in: prismaStatuses },
-        },
-      }),
-      this.prisma.callRequest.count({
-        where: {
-          deletedAt: null,
-          assignedProviderId: providerId,
-          status: { in: prismaStatuses },
-        },
-      }),
-    ]);
-
-    return c + o + s + l + call;
-  }
-
-  async getProviderCompletedTodayCount(providerId: string): Promise<number> {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-
-    const [c, o, s, l, call] = await Promise.all([
-      this.prisma.consultationRequest.count({
-        where: {
-          assignedProviderId: providerId,
-          status: RequestStatus.completed,
-          completedAt: { gte: startOfDay },
-        },
-      }),
-      this.prisma.legalOpinionRequest.count({
-        where: {
-          assignedProviderId: providerId,
-          status: RequestStatus.completed,
-          completedAt: { gte: startOfDay },
-        },
-      }),
-      this.prisma.serviceRequest.count({
-        where: {
-          assignedProviderId: providerId,
-          status: RequestStatus.completed,
-          completedAt: { gte: startOfDay },
-        },
-      }),
-      this.prisma.litigationCase.count({
-        where: {
-          deletedAt: null,
-          assignedProviderId: providerId,
-          status: RequestStatus.closed,
-          closedAt: { gte: startOfDay },
-        },
-      }),
-      this.prisma.callRequest.count({
-        where: {
-          deletedAt: null,
-          assignedProviderId: providerId,
-          status: RequestStatus.completed,
-          completedAt: { gte: startOfDay },
-        },
-      }),
-    ]);
-
-    return c + o + s + l + call;
-  }
-
-  async getProviderRating(providerId: string): Promise<number | undefined> {
-    const result = await this.prisma.providerReview.aggregate({
-      where: { providerId, isPublic: true },
-      _avg: { rating: true },
-    });
-    return result._avg.rating || undefined;
-  }
-
-  async getProviderUserDetails(userId: string): Promise<{
-    fullName: string | null;
-    username: string | null;
-  } | null> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { fullName: true, username: true },
-    });
-    return user;
-  }
-
-  async verifyProviderAvailable(userId: string): Promise<{
-    isAvailable: boolean;
-    fullName?: string;
-    username?: string;
-  }> {
-    const provider = await this.prisma.providerUser.findFirst({
-      where: {
-        userId,
-        isActive: true,
-        canAcceptRequests: true,
-      },
-      include: {
-        user: {
-          select: { fullName: true, username: true },
-        },
-      },
-    });
-
-    if (!provider) {
-      return { isAvailable: false };
-    }
-
-    return {
-      isAvailable: true,
-      fullName: provider.user.fullName || undefined,
-      username: provider.user.username || undefined,
-    };
-  }
-
-  async assignRequestToProvider(data: RequestAssignmentData): Promise<void> {
-    switch (data.requestType) {
-      case 'consultation':
-        throw new BadRequestException(
-          'Consultations must use the assignment command',
-        );
-
-      case 'legal_opinion':
-        throw new BadRequestException(
-          'Legal opinions require the authorized assignment command',
-        );
-
-      case 'service':
-        await this.prisma.serviceRequest.update({
-          where: { id: data.requestId },
-          data: {
-            assignedProviderId: data.providerId,
-            status: RequestStatus.assigned,
+          isActive: true,
+          canAcceptRequests: true,
+          provider: {
+            isActive: true,
+            deletedAt: null,
+            verificationStatus: 'approved',
           },
-        });
-        break;
-
-      case 'litigation':
-        throw new BadRequestException('Use the litigation assignment policy');
-
-      case 'call':
-        throw new BadRequestException(
-          'Use the authorized call assignment command',
-        );
-
-      default:
-        throw new BadRequestException(
-          `Unknown request type: ${data.requestType}`,
-        );
-    }
-  }
-
-  async updateRequestProvider(data: RequestAssignmentData): Promise<void> {
-    switch (data.requestType) {
-      case 'consultation':
-        throw new BadRequestException(
-          'Consultations must use the assignment command',
-        );
-
-      case 'legal_opinion':
-        throw new BadRequestException(
-          'Legal opinions require the authorized assignment command',
-        );
-
-      case 'service':
-        await this.prisma.serviceRequest.update({
-          where: { id: data.requestId },
-          data: { assignedProviderId: data.providerId },
-        });
-        break;
-
-      case 'litigation':
-        throw new BadRequestException('Use the litigation assignment policy');
-
-      case 'call':
-        throw new BadRequestException(
-          'Use the authorized call assignment command',
-        );
-
-      default:
-        throw new BadRequestException(
-          `Unknown request type: ${data.requestType}`,
-        );
-    }
-  }
-
-  async getProviderInfoForRouting() // requestType: string,
-  : Promise<ProviderInfo[]> {
-    const providers = await this.getAvailableProviders();
-    const providerInfos: ProviderInfo[] = [];
-
-    for (const provider of providers) {
-      const [activeRequestCount, rating] = await Promise.all([
-        this.getProviderActiveRequestCount(provider.userId),
-        this.getProviderRating(provider.providerId),
-      ]);
-
-      providerInfos.push({
-        id: provider.userId,
-        isActive: provider.isActive,
-        canAcceptRequests: provider.canAcceptRequests,
-        activeRequestCount,
-        rating,
-        specializations: provider.specializations,
-        region: undefined,
-        isCertified: provider.isCertified,
-        experienceYears: provider.experienceYears,
-      });
-    }
-
-    return providerInfos;
+        },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('Provider unavailable');
+    const { id, assignedProviderId, subscriberId } = previous;
+    const status =
+      previous.status === 'in_progress' ? 'in_progress' : 'assigned';
+    const saved = await db.serviceRequest.updateMany({
+      where: {
+        id,
+        deletedAt: null,
+        subscriberId,
+        assignedProviderId,
+        status: assignedProviderId ? status : 'pending',
+      },
+      data: { assignedProviderId: providerId, status },
+    });
+    if (!saved.count) throw new ConflictException('Request changed');
+    await db.requestStatusHistory.create({
+      data: {
+        serviceRequestId: id,
+        fromStatus: previous.status,
+        toStatus: status,
+        reason: reason ?? 'Provider assigned',
+        changedBy: actorId,
+      },
+    });
+    await db.auditLog.create({
+      data: {
+        userId: actorId,
+        entityType: 'service',
+        entityId: id,
+        action: assignedProviderId ? 'service.reassign' : 'service.assign',
+        details: {
+          previousProviderId: assignedProviderId,
+          providerId,
+          from: previous.status,
+          to: status,
+        },
+      },
+    });
   }
 }
