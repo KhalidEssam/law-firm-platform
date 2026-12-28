@@ -134,6 +134,7 @@ import { ConsultationRequestController } from '../../interface/http/consultation
     UpdateConsultationSLAStatusUseCase,
   ],
   exports: [
+    ConsultationAccessPolicy,
     // Export use cases if other modules need to use them
     CreateConsultationRequestUseCase,
     GetConsultationRequestUseCase,

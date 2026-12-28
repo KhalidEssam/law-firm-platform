@@ -86,9 +86,7 @@ export class VerifyDocumentUseCase {
     document.reject(dto.rejectedBy, dto.reason);
     const updatedDocument = await this.repository.update(document);
 
-    this.logger.log(
-      `Document ${dto.documentId} rejected by ${dto.rejectedBy}: ${dto.reason}`,
-    );
+    this.logger.log(`Document ${dto.documentId} rejected by ${dto.rejectedBy}`);
 
     return updatedDocument;
   }

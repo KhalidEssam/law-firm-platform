@@ -1,3 +1,4 @@
+import { documentAudit } from '../document/document-access.policy';
 import {
   Injectable,
   Inject,
@@ -429,7 +430,8 @@ export class SupportTicketAccessPolicy {
     actor: Actor,
     id: string,
     fileId: string,
-    action: 'verify' | 'delete',
+    action: 'verify' | 'delete' | 'restore',
+    correlationId?: string,
   ) {
     return this.withTicket(actor, { id }, 'manage-file', async (tx, s, r) => {
       requireAccess(r.can(['admin'], 'documents:' + action));
@@ -439,10 +441,17 @@ export class SupportTicketAccessPolicy {
       const saved = await tx.save(s, s.ticket);
       await tx.record(
         actor.userId,
-        action === 'verify' ? 'document-verify' : 'document-delete',
+        action === 'verify'
+          ? 'document-verify'
+          : action === 'restore'
+            ? 'document-restore'
+            : 'document-delete',
         saved,
         s.ticket,
         fileId,
+        action !== 'verify' && correlationId
+          ? documentAudit(action, correlationId)
+          : undefined,
       );
     });
   }

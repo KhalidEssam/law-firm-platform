@@ -39,9 +39,9 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 
 [Document evidence](NESTJS_FEATURE_AUDIT.md#3-stop-document-operations-from-losing-their-scope-or-verification-record)
 
-- [ ] **DOC-01 · Prevent unbounded deletion.** Phase 4C rejects unknown document types and missing parent IDs in the generic repository. Authorize each parent and separate purge from routine removal. **Verify** using disposable fixtures that invalid input changes zero rows and a valid operation touches only the requested parent.
-- [ ] **DOC-02 · Protect downloads.** Phase 4C excludes consultation attachments and protects staged files on generic reads. Phases 4D and 4E check the opinion or litigation parent and file audience. [Phase 4G](#auth-04-phase-4g) scopes ticket files by parent and audience. Download handling can still return stored URLs. Enforce matter-level authorization on list, detail, statistics and download. Use private storage with bounded link expiry. **Verify** that unrelated users and deleted records receive no URL, and issued links expire.
-- [ ] **DOC-03 · Preserve document history.** [Phase 4G](#auth-04-phase-4g) records ticket attachment actions. The adapter drops storage identifiers, category, reviewer, status, timestamps, notes, metadata and checksum. Migrate and map these fields, preserve review events and retry failed storage cleanup. **Verify** upload, approve, reject, restore and purge with fresh reads and simulated storage failure.
+- [ ] **DOC-01 · Prevent unbounded deletion.** [All nine phases](#doc-01-document-lifecycle) implemented locally. Keep open for staging, historical association review and grant alignment. Permanent purge is disabled.
+- [ ] **DOC-02 · Protect downloads.** Remains open after DOC-01. Soft deletion cannot revoke previously shared links. Phase 4C excludes consultation attachments and protects staged files on generic reads. Phases 4D and 4E check the opinion or litigation parent and file audience. [Phase 4G](#auth-04-phase-4g) scopes ticket files by parent and audience. Download handling can still return stored URLs. Enforce matter-level authorization on list, detail, statistics and download. Use private storage with bounded link expiry. **Verify** that unrelated users and deleted records receive no URL, and issued links expire.
+- [ ] **DOC-03 · Preserve document history.** Remains open after DOC-01. Lifecycle changes now have transactional audit records and removal never deletes storage objects. [Phase 4G](#auth-04-phase-4g) records ticket attachment actions. The adapter drops storage identifiers, category, reviewer, status, timestamps, notes, metadata and checksum. Migrate and map these fields, preserve review events and retry failed storage cleanup. **Verify** upload, approve, reject, restore and purge with fresh reads and simulated storage failure.
 
 ## P0 · Financial integrity
 
@@ -489,6 +489,22 @@ The default financial controls deny settlement and paid benefit changes pending 
 | 8. Dashboard and audit | Checked active membership and metric attribution. Scoped mutations and redacted audit entries share a transaction. Forced rollback passed on disposable PostgreSQL. |
 | 9. Regression | [Signed HTTP checks](../test/support/provider-access.ts) passed all 46 routes, including anonymous and missing-grant denials on all 28 protected endpoints. Staging, hosted CI, production grant alignment and the standalone schema comparison remain outstanding. |
 
+## DOC-01 document lifecycle
+
+**Open pending staging.** Keep DOC-02 and DOC-03 open. Permanent purge remains disabled. See the [client contract, verification evidence and rollout checklist](DOC_01_VERIFICATION_REPORT.md).
+
+| Phase | Local changes |
+|---|---|
+| 1. Containment | Removed the generic hard-delete and raw batch deletion methods. Reject purge parameters, unexpected bodies, invalid UUIDs and ambiguous selectors. |
+| 2. Authorization | [DocumentAccessPolicy](../src/core/application/document/document-access.policy.ts) checks operation, scope and active actor with current permissions. |
+| 3. Parent checks | Standalone uploads require the uploader. Consultation, opinion, litigation and ticket operations use dedicated policies. Service requests require an explicitly assigned independent administrator. |
+| 4. Bulk removal | [Serializable transaction](../src/infrastructure/persistence/document/prisma-document-lifecycle.ts) locks the managed parent, selects only active documents, verifies the affected count and commits the entire batch or rolls it back. |
+| 5. Permissions | Separate personal, administrative and bulk grants. No purge grant. Review the seven new role mappings against actual Auth0 scopes. |
+| 6. Restoration | Treat null as active, write SQL null on restore and recheck parent scope. Verification writes cannot restore or reparent a file. |
+| 7. Referential integrity | [Migration](../prisma/migrations/20261228080000_document_lifecycle/migration.sql) restricts all five parent deletes and prevents new multi-parent links. Check historical rows before validating the constraint. |
+| 8. Audit | Record actor, document, parent, transition and correlation UUID with the mutation. No storage calls or private file payloads. |
+| 9. Regression | [Signed requests](../test/support/document-access.ts) exercise all 15 routes and five parent types. Dedicated consultation, opinion, litigation and support suites passed. |
+
 ## Review log
 
 Add a row when an item is assigned, contained, changed, verified or explicitly deferred. Keep the item open while verification is pending.
@@ -526,3 +542,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | ACCESS-02 · Phases 1–9 | Codex | [Protected routing administration](#access-02-routing-administration). ACCESS-02 stays open pending staging. | Local working tree | Passed all 14 routing endpoints within 1,794 project and 1,796 disposable PostgreSQL requests, 355 unit tests and the Nest build. [Grant review, client changes and remaining evidence](ACCESS_02_VERIFICATION_REPORT.md). | 2026-12-28 |
 | ACCESS-03 · Phases 1–9 and NEST-03 | Codex | [Protected notifications and template publication](#access-03-notification-and-template-access). NEST-03 closed locally. ACCESS-03 stays open for staging. | Local working tree | Verified 33 handlers within 2,171 project and 2,181 disposable PostgreSQL requests. Passed 373 unit tests, four HTTP tests, TypeScript, scoped lint, Nest build and Prisma comparison. [Remaining evidence and client changes](ACCESS_03_VERIFICATION_REPORT.md). | 2026-12-28 |
 | ACCESS-04 · Phases 1–9 | Codex | [Enforced provider organization boundaries](#access-04-provider-organization-boundaries). ACCESS-04 stays open pending staging. PROV-01 remains open. | Local working tree | Passed all 46 routes within 2,360 project and 2,371 disposable PostgreSQL requests. Passed 383 Jest tests, 4 HTTP tests, TypeScript, scoped lint and the Nest build. [Deployment dependencies and verification limits](ACCESS_04_VERIFICATION_REPORT.md). | 2026-12-28 |
+| DOC-01 · Phases 1–9 | Codex | [Scoped document deletion and restoration](#doc-01-document-lifecycle). DOC-01, DOC-02 and DOC-03 stay open. Permanent purge disabled. | Local working tree | All 15 routes passed within 2,466 project and 2,484 disposable PostgreSQL requests. Passed all four parent suites, 395 Jest tests, TypeScript, scoped lint and Nest build. [Rollout and remaining verification](DOC_01_VERIFICATION_REPORT.md). | 2026-12-28 |

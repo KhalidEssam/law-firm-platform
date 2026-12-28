@@ -15,11 +15,7 @@ export {
   type BulkVerifyDocumentsDTO,
 } from './verify-document.use-case';
 
-export {
-  DeleteDocumentUseCase,
-  type DeleteDocumentDTO,
-  type DeleteDocumentsByRequestDTO,
-} from './delete-document.use-case';
+export { DeleteDocumentUseCase } from './delete-document.use-case';
 
 export { GetDocumentUseCase } from './get-document.use-case';
 

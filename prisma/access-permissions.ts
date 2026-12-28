@@ -34,11 +34,22 @@ const routing = [
 // automatically give human administrators service-only verification rights.
 export const accessGrants: Record<string, string[]> = {
   user: [
+    'documents:delete-own',
+    'documents:restore-own',
     'create:provider-profile',
     'update:provider-profile',
     'delete:provider-profile',
   ],
-  admin: [...routing, ...notifications, ...catalog],
+  admin: [
+    ...routing,
+    ...notifications,
+    ...catalog,
+    'documents:delete',
+    'documents:restore',
+    'documents:delete-bulk',
+    'consultation:manage-documents',
+    'service:manage-documents',
+  ],
   platform_admin: [...review],
   system_admin: [
     ...review,

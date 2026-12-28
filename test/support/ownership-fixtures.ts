@@ -126,6 +126,23 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(sql);
           }
+          const lifecycle = await tx.$queryRaw<
+            { ready: boolean }[]
+          >`SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='ServiceRequest' AND column_name='documentManagerId') AS ready`;
+          if (!lifecycle[0].ready) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261228080000_document_lifecycle/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(';')
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -218,6 +235,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     staff: ['system_admin'],
     platform: ['platform'],
     admin: ['admin'],
+    documentAdmin: ['admin'],
     operator: ['system'],
     partner: ['partner'],
     provider: ['provider'],

@@ -60,8 +60,6 @@ export interface IDocumentRepository {
   create(document: Document): Promise<Document>;
   findById(id: string): Promise<Document | null>;
   update(document: Document): Promise<Document>;
-  delete(id: string): Promise<void>;
-  softDelete(id: string): Promise<void>;
 
   // Queries
   list(options?: ListDocumentsOptions): Promise<Document[]>;
@@ -100,10 +98,6 @@ export interface IDocumentRepository {
     ids: string[],
     verifiedBy: string,
     notes?: string,
-  ): Promise<number>;
-  deleteByRequest(
-    requestType: DocumentRequestType,
-    requestId: string,
   ): Promise<number>;
 
   // Statistics

@@ -272,6 +272,7 @@ enum Severity {
 // USER & AUTH
 // ============================================
 model User {
+  managedDocumentRequests ServiceRequest[] @relation("DocumentManager")
   id               String        @id @default(uuid())
   // Frozen migration evidence. Excluded from Prisma Client.
   auth0Id          String?       @unique @ignore
@@ -1221,6 +1222,9 @@ model ServiceUsage {
 }
 
 model ServiceRequest {
+  documentManagerId String?
+  documentManager User? @relation("DocumentManager", fields: [documentManagerId], references: [id], onDelete: SetNull)
+  @@index([documentManagerId])
   id                 String        @id @default(uuid())
   requestNumber      String        @unique
   subscriberId       String
@@ -1488,11 +1492,11 @@ model Document {
   deletedAt   DateTime?
 
   uploader       User                 @relation(fields: [uploadedBy], references: [id])
-  consultation   ConsultationRequest? @relation(fields: [consultationId], references: [id], onDelete: Cascade)
-  legalOpinion   LegalOpinionRequest? @relation(fields: [legalOpinionId], references: [id], onDelete: Cascade)
-  serviceRequest ServiceRequest?      @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
-  litigationCase LitigationCase?      @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
-  supportTicket  SupportTicket?       @relation(fields: [supportTicketId], references: [id], onDelete: Cascade)
+  consultation   ConsultationRequest? @relation(fields: [consultationId], references: [id], onDelete: Restrict)
+  legalOpinion   LegalOpinionRequest? @relation(fields: [legalOpinionId], references: [id], onDelete: Restrict)
+  serviceRequest ServiceRequest?      @relation(fields: [serviceRequestId], references: [id], onDelete: Restrict)
+  litigationCase LitigationCase?      @relation(fields: [litigationCaseId], references: [id], onDelete: Restrict)
+  supportTicket  SupportTicket?       @relation(fields: [supportTicketId], references: [id], onDelete: Restrict)
 
   @@index([supportTicketId, ticketAudience])
   @@index([uploadedBy])

@@ -96,7 +96,15 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
                   deletedAt: null,
                   OR: [
                     { name: { endsWith: ':support-tickets' } },
-                    { name: { in: ['documents:verify', 'documents:delete'] } },
+                    {
+                      name: {
+                        in: [
+                          'documents:verify',
+                          'documents:delete',
+                          'documents:restore',
+                        ],
+                      },
+                    },
                   ],
                 },
               },
@@ -243,6 +251,7 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     { ticket: t, version }: TicketSnapshot,
     previous?: SupportTicket,
     documentId?: string,
+    lifecycle?: { from: string; to: string; correlationId: string },
   ) {
     await this.db.supportTicketHistory.create({
       data: {
@@ -271,7 +280,12 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
         userId: actorId,
         action: 'support_ticket.' + action,
         entityId: t.id,
-        details: { version, status: t.status.getValue(), documentId },
+        details: {
+          version,
+          status: t.status.getValue(),
+          documentId,
+          ...lifecycle,
+        },
       },
     });
   }
@@ -321,15 +335,23 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
       },
     });
   }
-  async changeFile(id: string, fileId: string, action: 'verify' | 'delete') {
+  async changeFile(
+    id: string,
+    fileId: string,
+    action: 'verify' | 'delete' | 'restore',
+  ) {
     const { count } = await this.db.document.updateMany({
       where: {
         ...this.fileScope(id),
         id: fileId,
+        supportTicket: { deletedAt: null },
+        deletedAt: action === 'restore' ? { not: null } : null,
         ticketAudience: { not: null },
       },
       data:
-        action === 'verify' ? { isVerified: true } : { deletedAt: new Date() },
+        action === 'verify'
+          ? { isVerified: true }
+          : { deletedAt: action === 'restore' ? null : new Date() },
     });
     return count === 1;
   }

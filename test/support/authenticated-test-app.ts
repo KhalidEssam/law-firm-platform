@@ -88,6 +88,11 @@ export async function startApp(db: PrismaClient) {
     },
   };
   const storage = {
+    getStatus: () => ({ s3: { configured: true } }),
+    delete: async () => {
+      effects.push({ name: 'storage-delete', payload: null });
+      return false;
+    },
     hasAvailableProvider: () => true,
     upload: async () => {
       effects.push({ name: 'upload', payload: null });

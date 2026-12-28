@@ -47,7 +47,7 @@ export interface DocumentProps {
 
   // Timestamps
   uploadedAt: Date;
-  deletedAt?: Date;
+  deletedAt?: Date | null;
 }
 
 export class Document extends AggregateRoot<DocumentProps> {
@@ -140,11 +140,11 @@ export class Document extends AggregateRoot<DocumentProps> {
   }
 
   get deletedAt(): Date | undefined {
-    return this.props.deletedAt;
+    return this.props.deletedAt ?? undefined;
   }
 
   get isDeleted(): boolean {
-    return this.props.deletedAt !== undefined;
+    return this.props.deletedAt != null;
   }
 
   /**
@@ -245,6 +245,6 @@ export class Document extends AggregateRoot<DocumentProps> {
    * Restore deleted document
    */
   public restore(): void {
-    this.props.deletedAt = undefined;
+    this.props.deletedAt = null;
   }
 }

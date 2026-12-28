@@ -22,7 +22,12 @@ import {
 } from '../../../domain/consultation/value-objects/consultation-request-domain';
 import { RequestStatusHistory } from '../../../domain/consultation/entities/consultation-request-entities';
 
+import {
+  documentAudit,
+  type DocumentAction,
+} from '../../document/document-access.policy';
 const operations = {
+  'manage-documents': ['admin'],
   read: ['subscriber', 'provider', 'admin'],
   'send-message': ['subscriber', 'provider', 'admin'],
   'upload-document': ['subscriber', 'provider', 'admin'],
@@ -162,6 +167,23 @@ export class ConsultationAccessPolicy {
     });
   }
 
+  changeDocument(
+    actor: AuthorizationActor,
+    id: string,
+    documentId: string,
+    action: DocumentAction,
+    correlationId: string,
+  ) {
+    requirePermission(actor, ['admin'], 'documents:' + action);
+    return this.withRecord(actor, id, 'manage-documents', async (tx) => {
+      if (!(await tx.changeDocument(id, documentId, action)))
+        throw new NotFoundException();
+      await tx.audit(actor.userId, 'document-' + action, id, {
+        documentId,
+        ...documentAudit(action, correlationId),
+      });
+    });
+  }
   async get(actor: AuthorizationActor, id: string) {
     return this.withRecord(actor, id, 'read', (_tx, request) =>
       Promise.resolve(request),

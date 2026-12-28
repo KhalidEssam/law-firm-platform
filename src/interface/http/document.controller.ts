@@ -1,3 +1,5 @@
+import { DocumentAccessPolicy } from '../../core/application/document/document-access.policy';
+import type { Request } from 'express';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { SupportTicketAccessPolicy } from '../../core/application/support-ticket/support-ticket-access.policy';
 import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
@@ -10,6 +12,7 @@ import type { AuthorizationActor } from '../../core/application/auth/authorizati
 
 import {
   Controller,
+  Req,
   Get,
   Post,
   Put,
@@ -442,61 +445,60 @@ export class DocumentController {
   // ============================================
 
   @Delete(':id')
-  @Permissions('documents:delete')
+  @Roles('user', 'admin')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('legalOpinionId') opinionId: string,
-    @Query('litigationCaseId') litigationId: string,
-    @Query('supportTicketId') ticketId: string,
-    @CurrentUser('userId') userId: string,
     @Param('id') id: string,
-    @Query('hardDelete') hardDelete?: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: Request,
   ) {
-    if (ticketId !== undefined) {
-      if (litigationId || opinionId || hardDelete === 'true')
-        throw new BadRequestException();
-      return this.tickets.changeFile(actor, ticketId, id, 'delete');
-    }
-    if (litigationId) {
-      if (opinionId || hardDelete === 'true') throw new BadRequestException();
-      return this.litigation.change(actor, litigationId, id, 'delete');
-    }
-    if (opinionId) {
-      if (hardDelete === 'true')
-        throw new BadRequestException('Opinion purge is disabled');
-      return this.opinions.change(actor, opinionId, id, 'delete');
-    }
-    await this.deleteDocument.execute({
-      documentId: id,
-      deletedBy: userId,
-      hardDelete: hardDelete === 'true',
-    });
+    DocumentAccessPolicy.empty(req.body);
+    await this.deleteDocument.execute(
+      actor,
+      id,
+      'delete',
+      query,
+      req.correlationId,
+    );
   }
-
   @Delete('request/:requestType/:requestId')
-  @Permissions('documents:delete')
+  @Roles('admin')
+  @Permissions('documents:delete-bulk', 'service:manage-documents')
   async removeByRequest(
-    @CurrentUser('userId') userId: string,
+    @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
-    @Query('hardDelete') hardDelete?: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: Request,
   ) {
-    const count = await this.deleteDocument.deleteByRequest({
-      requestType: requestType as DocumentRequestType,
-      requestId,
-      deletedBy: userId,
-      hardDelete: hardDelete === 'true',
-    });
-
-    return { deleted: count };
+    DocumentAccessPolicy.empty(query);
+    DocumentAccessPolicy.empty(req.body);
+    return {
+      deleted: await this.deleteDocument.deleteByRequest(
+        actor,
+        requestType,
+        requestId,
+        req.correlationId,
+      ),
+    };
   }
-
   @Put(':id/restore')
-  @Roles('admin')
-  @Permissions('documents:restore')
-  async restore(@Param('id') id: string) {
-    await this.deleteDocument.restore(id);
+  @Roles('user', 'admin')
+  async restore(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: Request,
+  ) {
+    DocumentAccessPolicy.empty(req.body);
+    await this.deleteDocument.execute(
+      actor,
+      id,
+      'restore',
+      query,
+      req.correlationId,
+    );
     return { restored: true };
   }
 }

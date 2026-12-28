@@ -361,6 +361,11 @@ export type ConsultationScope =
   | { kind: 'subscriber' | 'provider' | 'participant'; userId: string };
 
 export interface ConsultationTransaction {
+  changeDocument(
+    id: string,
+    documentId: string,
+    action: 'delete' | 'restore',
+  ): Promise<boolean>;
   findScoped(
     id: string,
     scope: ConsultationScope,

@@ -1,3 +1,4 @@
+import { documentAudit } from '../document/document-access.policy';
 import {
   Injectable,
   ConflictException,
@@ -78,7 +79,8 @@ export class OpinionDocuments {
     actor: AuthorizationActor,
     id: string,
     fileId: string,
-    action: 'verify' | 'delete',
+    action: 'verify' | 'delete' | 'restore',
+    correlationId?: string,
   ) {
     requirePermission(actor, ['admin'], 'documents:' + action);
     if (!fileId?.trim()) throw new NotFoundException();
@@ -87,6 +89,9 @@ export class OpinionDocuments {
         throw new NotFoundException();
       await tx.audit(id, actor.userId, 'document-' + action, {
         documentId: fileId,
+        ...(action !== 'verify' && correlationId
+          ? documentAudit(action, correlationId)
+          : {}),
       });
     });
   }

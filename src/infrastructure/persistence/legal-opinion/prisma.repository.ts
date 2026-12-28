@@ -363,15 +363,23 @@ export class OpinionRepository implements OpinionTransaction {
       },
     });
   }
-  async changeFile(id: string, fileId: string, action: 'verify' | 'delete') {
+  async changeFile(
+    id: string,
+    fileId: string,
+    action: 'verify' | 'delete' | 'restore',
+  ) {
     const { count } = await this.db.document.updateMany({
       where: {
         ...this.fileScope(id),
         id: fileId,
+        legalOpinion: { deletedAt: null },
+        deletedAt: action === 'restore' ? { not: null } : null,
         opinionAudience: { not: null },
       },
       data:
-        action === 'delete' ? { deletedAt: new Date() } : { isVerified: true },
+        action === 'verify'
+          ? { isVerified: true }
+          : { deletedAt: action === 'restore' ? null : new Date() },
     });
     return count === 1;
   }

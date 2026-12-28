@@ -1,3 +1,6 @@
+import { ConsultationRequestModule } from './consultation.module';
+import { DOCUMENT_LIFECYCLE } from '../../core/application/document/document-access.policy';
+import { PrismaDocumentLifecycle } from '../persistence/document/prisma-document-lifecycle';
 import { SupportTicketModule } from './support-ticket.module';
 import { LitigationCaseModule } from './litigation-case.module';
 import { LegalOpinionRequestModule } from './legal-opinion-request.module';
@@ -46,6 +49,7 @@ import { NotificationModule } from '../../interface/notification/notification.mo
 
 @Module({
   imports: [
+    ConsultationRequestModule,
     LegalOpinionRequestModule,
     LitigationCaseModule,
     SupportTicketModule,
@@ -55,6 +59,7 @@ import { NotificationModule } from '../../interface/notification/notification.mo
   ],
   controllers: [DocumentController],
   providers: [
+    { provide: DOCUMENT_LIFECYCLE, useClass: PrismaDocumentLifecycle },
     // ============================================
     // REPOSITORIES
     // ============================================

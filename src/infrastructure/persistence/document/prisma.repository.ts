@@ -108,6 +108,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     )
       throw new ForbiddenException();
     const data = DocumentMapper.toPersistence(document);
+    delete data.deletedAt;
     // Remove fields not in schema
     delete data.storageProvider;
     delete data.publicId;
@@ -136,63 +137,28 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     return record ? DocumentMapper.toDomain(record) : null;
   }
 
+  // Review writes must never restore a file or move it between parents.
   async update(document: Document): Promise<Document> {
     if (
-      document.consultationId ||
-      document.legalOpinionId ||
-      document.litigationCaseId ||
-      (document.supportTicketId !== undefined &&
-        document.supportTicketId !== null)
+      document.requestType &&
+      document.requestType !== DocumentRequestType.SERVICE_REQUEST
     )
       throw new ForbiddenException();
-    const data = DocumentMapper.toPersistence(document);
-    // Remove fields not in schema
-    delete data.storageProvider;
-    delete data.publicId;
-    delete data.category;
-    delete data.verificationStatus;
-    delete data.verifiedBy;
-    delete data.verifiedAt;
-    delete data.verificationNotes;
-    delete data.metadata;
-    delete data.checksum;
-
-    const updated = await this.prisma.document.update({
+    const result = await this.prisma.document.updateMany({
       where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
         id: document.id,
-      },
-      data,
-    });
-    return DocumentMapper.toDomain(updated);
-  }
-
-  async delete(id: string): Promise<void> {
-    await this.prisma.document.delete({
-      where: {
+        uploadedBy: document.uploadedBy,
+        deletedAt: null,
         consultationId: null,
+        legalOpinionId: null,
         litigationCaseId: null,
         supportTicketId: null,
-        legalOpinionId: null,
-        id,
+        serviceRequestId: document.serviceRequestId ?? null,
       },
+      data: { isVerified: document.isVerified },
     });
-  }
-
-  async softDelete(id: string): Promise<void> {
-    await this.prisma.document.update({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        id,
-      },
-      data: { deletedAt: new Date() },
-    });
+    if (result.count !== 1) throw new ForbiddenException();
+    return document;
   }
 
   async list(options?: ListDocumentsOptions): Promise<Document[]> {
@@ -398,25 +364,6 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       data: {
         isVerified: true,
       },
-    });
-    return result.count;
-  }
-
-  async deleteByRequest(
-    requestType: DocumentRequestType,
-    requestId: string,
-  ): Promise<number> {
-    const whereClause = this.getRequestWhereClause(requestType, requestId);
-
-    const result = await this.prisma.document.updateMany({
-      where: {
-        ...whereClause,
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-      },
-      data: { deletedAt: new Date() },
     });
     return result.count;
   }

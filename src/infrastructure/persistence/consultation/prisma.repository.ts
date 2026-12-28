@@ -244,6 +244,26 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
     });
   }
 
+  async changeDocument(
+    consultationId: string,
+    id: string,
+    action: 'delete' | 'restore',
+  ) {
+    const { count } = await this.prisma.document.updateMany({
+      where: {
+        id,
+        consultationId,
+        legalOpinionId: null,
+        serviceRequestId: null,
+        litigationCaseId: null,
+        supportTicketId: null,
+        consultation: { deletedAt: null },
+        deletedAt: action === 'restore' ? { not: null } : null,
+      },
+      data: { deletedAt: action === 'restore' ? null : new Date() },
+    });
+    return count === 1;
+  }
   async attachDocument(id: string, consultationId: string, userId: string) {
     if (!id?.trim() || !consultationId?.trim() || !userId?.trim()) return null;
     const { count } = await this.prisma.document.updateMany({

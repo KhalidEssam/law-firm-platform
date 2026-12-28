@@ -65,7 +65,8 @@ export type TicketAction =
   | 'delete'
   | 'document-upload'
   | 'document-verify'
-  | 'document-delete';
+  | 'document-delete'
+  | 'document-restore';
 export interface ISupportTicketRepository {
   grants(userId: string): Promise<{ role: string; permissions: string[] }[]>;
   find(
@@ -95,6 +96,7 @@ export interface ISupportTicketRepository {
     current: TicketSnapshot,
     previous?: SupportTicket,
     documentId?: string,
+    lifecycle?: { from: string; to: string; correlationId: string },
   ): Promise<void>;
   files(
     id: string,
@@ -108,7 +110,7 @@ export interface ISupportTicketRepository {
   changeFile(
     id: string,
     fileId: string,
-    action: 'verify' | 'delete',
+    action: 'verify' | 'delete' | 'restore',
   ): Promise<boolean>;
 }
 export const SUPPORT_TICKET_UOW = Symbol('SUPPORT_TICKET_UOW');

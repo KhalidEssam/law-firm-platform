@@ -93,7 +93,7 @@ export interface LitigationTransaction {
   changeFile(
     id: string,
     fileId: string,
-    action: 'verify' | 'delete',
+    action: 'verify' | 'delete' | 'restore',
   ): Promise<boolean>;
 }
 export interface ILitigationUnitOfWork {
