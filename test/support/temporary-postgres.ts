@@ -71,7 +71,10 @@ export async function temporaryPostgres() {
       '-l',
       log,
       '-o',
-      '-h 127.0.0.1 -p ' + config.port,
+      // On Linux, keep the socket inside this cluster's own data directory.
+      '-h 127.0.0.1 -p ' +
+        config.port +
+        (process.platform === 'win32' ? '' : ' -k .'),
       '-w',
       'start',
     ]);

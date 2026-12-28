@@ -242,7 +242,9 @@ export class WhatsAppService
           if (shouldReconnect) {
             this.logger.log('⏳ Reconnecting in 5 seconds...');
             setTimeout(() => {
-              this.connectToWhatsApp();
+              this.connectToWhatsApp().catch(() => {
+                this.logger.error('WhatsApp reconnect failed');
+              });
             }, 5000);
           } else {
             this.logger.warn('🚫 Logged out. Please restart and scan QR code.');

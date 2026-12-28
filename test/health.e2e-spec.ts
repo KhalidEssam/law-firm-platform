@@ -10,15 +10,18 @@ describe('Health Controller (e2e)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider('IWhatsAppService')
+      .useValue({})
+      .compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ rawBody: true });
     configureHttp(app);
     await app.init();
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   describe('/health/live (GET)', () => {
@@ -38,7 +41,7 @@ describe('Health Controller (e2e)', () => {
         .expect((res) => {
           expect(res.body).toHaveProperty('status');
           expect(res.body).toHaveProperty('database');
-          expect(typeof res.body.database).toBe('boolean');
+          expect(res.body.database).toBe(true);
         });
     });
   });
@@ -55,7 +58,7 @@ describe('Health Controller (e2e)', () => {
           expect(res.body).toHaveProperty('environment');
           expect(res.body).toHaveProperty('version');
           expect(res.body).toHaveProperty('services');
-          expect(res.body.services).toHaveProperty('database');
+          expect(res.body.services.database).toBe('connected');
         });
     });
   });

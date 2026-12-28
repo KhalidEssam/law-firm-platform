@@ -11,15 +11,18 @@ describe('AppController (e2e)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider('IWhatsAppService')
+      .useValue({})
+      .compile();
 
-    app = moduleFixture.createNestApplication();
+    app = moduleFixture.createNestApplication({ rawBody: true });
     configureHttp(app);
     await app.init();
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
   it('requires authentication for GET /', () => {
     return request(app.getHttpServer()).get('/').expect(401);

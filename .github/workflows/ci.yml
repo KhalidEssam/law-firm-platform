@@ -7,7 +7,7 @@ on:
     branches: [main, develop]
 
 env:
-  NODE_VERSION: '20.x'
+  NODE_VERSION: '22.x'
 
 jobs:
   # ==========================================
@@ -34,7 +34,7 @@ jobs:
         run: npx prisma generate
 
       - name: Run ESLint
-        run: npm run lint
+        run: npm run lint:check
 
       - name: Run TypeScript type check
         run: npx tsc --noEmit --project tsconfig.eslint.json
@@ -44,6 +44,9 @@ jobs:
   # ==========================================
   test:
     name: Unit Tests
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://unavailable@127.0.0.1:1/forbidden
     runs-on: ubuntu-latest
     needs: lint
 
@@ -64,7 +67,10 @@ jobs:
         run: npx prisma generate
 
       - name: Run unit tests
-        run: npm test
+        run: npm test -- --runInBand
+
+      - name: Verify authentication and membership on disposable PostgreSQL
+        run: PG_BIN="$(pg_config --bindir)" npm run test:auth:postgres
 
       - name: Run billing tests on disposable PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:billing:postgres
@@ -88,17 +94,15 @@ jobs:
         run: PG_BIN="$(pg_config --bindir)" npm run test:ownership:postgres
         env:
           LOG_LEVEL: silent
-          NODE_ENV: test
-          DATABASE_URL: postgresql://unavailable@127.0.0.1:1/forbidden
 
       - name: Run tests with coverage
-        run: npm run test:cov
+        run: npm run test:cov -- --runInBand
 
       - name: Upload coverage reports
         uses: codecov/codecov-action@v4
         if: always()
         with:
-          file: ./coverage/lcov.info
+          files: ./coverage/lcov.info
           fail_ci_if_error: false
 
   # ==========================================
@@ -202,12 +206,12 @@ jobs:
       - name: Run database migrations
         run: npx prisma migrate deploy
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test_db?schema=public
+          DATABASE_URL: postgresql://test:test@127.0.0.1:5432/test_db?schema=public
 
       - name: Run E2E tests
         run: npm run test:e2e -- --runInBand
         env:
-          DATABASE_URL: postgresql://test:test@localhost:5432/test_db?schema=public
+          DATABASE_URL: postgresql://test:test@127.0.0.1:5432/test_db?schema=public
           AUTH0_DOMAIN: https://test.auth0.com
           AUTH0_AUDIENCE: test-api
           AUTH0_CLIENT_ID: test-client-id
