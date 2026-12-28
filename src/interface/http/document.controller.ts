@@ -1,5 +1,7 @@
 import { DocumentAccessPolicy } from '../../core/application/document/document-access.policy';
 import type { Request } from 'express';
+// Include the Express correlationId augmentation when loading this controller in isolation.
+import type {} from '../../common/middleware/request-id.middleware';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { metadata } from '../../core/application/document/private-file';
 
