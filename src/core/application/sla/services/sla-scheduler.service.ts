@@ -379,7 +379,7 @@ export class SLASchedulerService implements OnModuleInit {
     atRisk: number;
     updates: SLAUpdateResult[];
   }> {
-    const activeStatuses = ['pending', 'assigned', 'scheduled'];
+    const activeStatuses = ['pending', 'assigned', 'scheduled', 'rescheduled'];
 
     const requests = await this.prisma.callRequest.findMany({
       where: {
@@ -388,6 +388,7 @@ export class SLASchedulerService implements OnModuleInit {
         slaDeadline: { not: null },
       },
       select: {
+        updatedAt: true,
         id: true,
         requestNumber: true,
         createdAt: true,
@@ -399,6 +400,7 @@ export class SLASchedulerService implements OnModuleInit {
       },
     });
 
+    const versions = new Map(requests.map((r) => [r.id, r.updatedAt]));
     return this.processRequests(
       requests.map((r) => ({
         ...r,
@@ -409,7 +411,7 @@ export class SLASchedulerService implements OnModuleInit {
       'call',
       async (id, status) => {
         await this.prisma.callRequest.update({
-          where: { id },
+          where: { id, deletedAt: null, updatedAt: versions.get(id) },
           data: { slaStatus: status as any },
         });
       },

@@ -1,8 +1,9 @@
-// src/core/application/call-request/dto/call-request.dto.ts
-
+import { Type, Transform } from 'class-transformer';
 import {
   IsString,
-  IsOptional,
+  ValidateIf,
+  IsIn,
+  Matches,
   IsDateString,
   IsInt,
   IsEnum,
@@ -16,38 +17,37 @@ import {
 import { CallStatus } from '../../../domain/call-request/value-objects/call-status.vo';
 import { CallPlatformType } from '../../../domain/call-request/value-objects/call-platform.vo';
 
-// ============================================
-// CREATE CALL REQUEST DTO
-// ============================================
-
+const OptionalField = () =>
+  ValidateIf((_, value: unknown) => value !== undefined);
+const https = () =>
+  IsUrl({ protocols: ['https'], require_protocol: true, disallow_auth: true });
+export class EmptyCallDto {}
 export class CreateCallRequestDto {
-  @IsUUID()
-  subscriberId: string;
-
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @MinLength(10)
   @MaxLength(1000)
   purpose: string;
 
-  @IsOptional()
+  @OptionalField()
   @IsString()
+  @MaxLength(100)
   consultationType?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @OptionalField()
+  @IsDateString({ strict: true })
   preferredDate?: string;
 
-  @IsOptional()
+  @OptionalField()
   @IsString()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
   preferredTime?: string;
 }
 
-// ============================================
-// SCHEDULE CALL DTO
-// ============================================
-
 export class ScheduleCallDto {
-  @IsDateString()
+  @IsDateString({ strict: true })
   scheduledAt: string;
 
   @IsInt()
@@ -55,173 +55,119 @@ export class ScheduleCallDto {
   @Max(120)
   durationMinutes: number;
 
-  @IsOptional()
+  @OptionalField()
   @IsEnum(CallPlatformType)
   platform?: CallPlatformType;
 
-  @IsOptional()
-  @IsUrl()
+  @OptionalField()
+  @https()
+  @MaxLength(2048)
   callLink?: string;
 }
-
-// ============================================
-// ASSIGN PROVIDER DTO
-// ============================================
 
 export class AssignProviderDto {
   @IsUUID()
   providerId: string;
 }
 
-// ============================================
-// RESCHEDULE CALL DTO
-// ============================================
-
 export class RescheduleCallDto {
-  @IsDateString()
+  @IsDateString({ strict: true })
   scheduledAt: string;
 
-  @IsOptional()
+  @OptionalField()
   @IsInt()
   @Min(15)
   @Max(120)
   durationMinutes?: number;
 
-  @IsOptional()
+  @OptionalField()
   @IsString()
   @MaxLength(500)
   reason?: string;
 }
 
-// ============================================
-// END CALL DTO
-// ============================================
-
 export class EndCallDto {
-  @IsOptional()
-  @IsUrl()
+  @OptionalField()
+  @https()
+  @MaxLength(2048)
   recordingUrl?: string;
 }
 
-// ============================================
-// CANCEL CALL DTO
-// ============================================
-
 export class CancelCallDto {
-  @IsOptional()
+  @OptionalField()
   @IsString()
   @MaxLength(500)
   reason?: string;
 }
 
-// ============================================
-// UPDATE CALL LINK DTO
-// ============================================
-
 export class UpdateCallLinkDto {
-  @IsUrl()
+  @https()
+  @MaxLength(2048)
   callLink: string;
 
-  @IsOptional()
+  @OptionalField()
   @IsEnum(CallPlatformType)
   platform?: CallPlatformType;
 }
 
-// ============================================
-// QUERY DTOs
-// ============================================
-
-export class GetCallRequestsQueryDto {
-  @IsOptional()
-  @IsUUID()
-  subscriberId?: string;
-
-  @IsOptional()
-  @IsUUID()
-  providerId?: string;
-
-  @IsOptional()
-  @IsEnum(CallStatus)
-  status?: CallStatus;
-
-  @IsOptional()
-  @IsString()
-  consultationType?: string;
-
-  @IsOptional()
-  @IsDateString()
-  scheduledAfter?: string;
-
-  @IsOptional()
-  @IsDateString()
-  scheduledBefore?: string;
-
-  @IsOptional()
+export class PageDto {
+  @OptionalField()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
   limit?: number;
-
-  @IsOptional()
+  @OptionalField()
+  @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(1000000)
   offset?: number;
+}
+export class DateRangeDto {
+  @IsDateString({ strict: true }) startDate: string;
+  @IsDateString({ strict: true }) endDate: string;
+}
+export class ScheduledQueryDto extends PageDto {
+  @IsDateString({ strict: true }) startDate: string;
+  @IsDateString({ strict: true }) endDate: string;
+  @OptionalField() @IsUUID() providerId?: string;
+}
+export class AvailabilityDto {
+  @IsDateString({ strict: true }) scheduledAt: string;
+  @Type(() => Number) @IsInt() @Min(15) @Max(120) durationMinutes: number;
+}
+export class GetCallRequestsQueryDto extends PageDto {
+  @OptionalField()
+  @IsUUID()
+  subscriberId?: string;
 
-  @IsOptional()
-  @IsEnum(['createdAt', 'scheduledAt', 'updatedAt'])
+  @OptionalField()
+  @IsUUID()
+  providerId?: string;
+
+  @OptionalField()
+  @IsEnum(CallStatus)
+  status?: CallStatus;
+
+  @OptionalField()
+  @IsString()
+  @MaxLength(100)
+  consultationType?: string;
+
+  @OptionalField()
+  @IsDateString({ strict: true })
+  scheduledAfter?: string;
+
+  @OptionalField()
+  @IsDateString({ strict: true })
+  scheduledBefore?: string;
+
+  @OptionalField()
+  @IsIn(['createdAt', 'scheduledAt', 'updatedAt'])
   orderBy?: 'createdAt' | 'scheduledAt' | 'updatedAt';
 
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   orderDirection?: 'asc' | 'desc';
-}
-
-// ============================================
-// RESPONSE DTOs
-// ============================================
-
-export class CallRequestResponseDto {
-  id: string;
-  requestNumber: string;
-  subscriberId: string;
-  assignedProviderId: string | null;
-  consultationType: string | null;
-  purpose: string;
-  preferredDate: Date | null;
-  preferredTime: string | null;
-  status: CallStatus;
-  scheduledAt: Date | null;
-  scheduledDuration: number | null;
-  actualDuration: number | null;
-  callStartedAt: Date | null;
-  callEndedAt: Date | null;
-  recordingUrl: string | null;
-  callPlatform: string | null;
-  callLink: string | null;
-  submittedAt: Date;
-  completedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export class CallRequestListResponseDto {
-  data: CallRequestResponseDto[];
-  total: number;
-  limit: number;
-  offset: number;
-  hasMore: boolean;
-}
-
-export class CallMinutesSummaryDto {
-  subscriberId: string;
-  totalMinutes: number;
-  billableMinutes: number;
-  periodStart: Date;
-  periodEnd: Date;
-}
-
-export class ProviderAvailabilityDto {
-  providerId: string;
-  isAvailable: boolean;
-  conflictingCalls?: CallRequestResponseDto[];
 }

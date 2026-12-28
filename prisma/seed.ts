@@ -1,5 +1,6 @@
 // prisma/seed.ts
 import 'dotenv/config';
+import { callPermissions, callRolePermissions } from './call-permissions';
 
 // ============================================
 // ROLES DATA
@@ -26,6 +27,7 @@ const roles = [
 // PERMISSIONS DATA (Grouped by Category)
 // ============================================
 const permissions = [
+    ...callPermissions,
     // Users Module
     { name: 'read:users', description: 'View user profiles and lists', category: 'users' },
     { name: 'update:users', description: 'Modify user profiles', category: 'users' },
@@ -360,8 +362,13 @@ const rolePermissions: Record<string, string[]> = {
     ],
 };
 
-// Populate system_admin with all permissions
-rolePermissions.system_admin = permissions.map(p => p.name);
+// Call conduct and recordings require participation even for system administrators.
+rolePermissions.system_admin = permissions
+  .filter((p) => p.category !== 'calls')
+  .map((p) => p.name);
+for (const [role, names] of Object.entries(callRolePermissions)) {
+  rolePermissions[role].push(...names);
+}
 
 // ============================================
 // SERVICES DATA (will use Currency enum from dynamic import)

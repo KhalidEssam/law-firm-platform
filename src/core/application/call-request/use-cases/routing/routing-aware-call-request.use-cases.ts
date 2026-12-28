@@ -1,3 +1,7 @@
+import {
+  type AuthorizationActor,
+  hasPermission,
+} from '../../../auth/authorization-actor';
 // ============================================
 // ROUTING-AWARE CALL REQUEST USE CASES
 // Integrates auto-assignment into call request creation
@@ -35,19 +39,24 @@ export class CreateCallRequestWithRoutingUseCase {
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     dto: CreateCallRequestDto,
   ): Promise<CreateCallRequestWithRoutingResult> {
     // 1. Create the call request with membership validation
-    const result = await this.createWithMembershipUseCase.execute(dto);
+    const result = await this.createWithMembershipUseCase.execute(actor, dto);
 
     // 2. Attempt auto-assignment if routing service is available
     let routingResult: AssignmentResult | undefined;
 
-    if (this.routingService) {
+    if (
+      this.routingService &&
+      hasPermission(actor, ['platform', 'admin', 'system admin'], 'call:assign')
+    ) {
       try {
         routingResult = await this.routingService.autoAssignCallRequest(
+          actor,
           result.callRequest.id,
-          dto.subscriberId,
+          result.callRequest.subscriberId,
           {
             category: dto.consultationType,
             urgency: 'normal', // Calls are typically normal priority

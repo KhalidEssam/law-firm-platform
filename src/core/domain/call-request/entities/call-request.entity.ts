@@ -4,7 +4,6 @@ import crypto from 'crypto';
 import {
   CallStatus,
   isValidStatusTransition,
-  canModifyCall,
   isTerminalStatus,
 } from '../value-objects/call-status.vo';
 import { CallPlatformType } from '../value-objects/call-platform.vo';
@@ -214,7 +213,11 @@ export class CallRequest {
    * Assign a provider to this call request
    */
   assignProvider(providerId: string): void {
-    if (!canModifyCall(this._status)) {
+    if (
+      this._status !== CallStatus.PENDING ||
+      this._assignedProviderId ||
+      providerId === this.subscriberId
+    ) {
       throw new Error(
         `Cannot assign provider when call is in ${this._status} status`,
       );
@@ -222,6 +225,44 @@ export class CallRequest {
 
     this._assignedProviderId = providerId;
     this.transitionTo(CallStatus.ASSIGNED);
+  }
+  reassignProvider(providerId: string): void {
+    if (
+      !this._assignedProviderId ||
+      this._assignedProviderId === providerId ||
+      providerId === this.subscriberId ||
+      ![
+        CallStatus.ASSIGNED,
+        CallStatus.SCHEDULED,
+        CallStatus.RESCHEDULED,
+        CallStatus.NO_SHOW,
+      ].includes(this._status) ||
+      this._callStartedAt ||
+      this._recordingUrl
+    )
+      throw new Error('Cannot reassign this call');
+    this._assignedProviderId = providerId;
+    this._scheduledAt = null;
+    this._scheduledDuration = null;
+    this._callPlatform = null;
+    this._callLink = null;
+    this._status = CallStatus.ASSIGNED;
+    this.touch();
+  }
+  private isBooked() {
+    return [CallStatus.SCHEDULED, CallStatus.RESCHEDULED].includes(
+      this._status,
+    );
+  }
+  canJoin(now = new Date()): boolean {
+    if (
+      !this._scheduledAt ||
+      !this._scheduledDuration ||
+      !(this.isBooked() || this.isInProgress())
+    )
+      return false;
+    const diff = now.getTime() - this._scheduledAt.getTime();
+    return diff >= -15 * 60000 && diff < this._scheduledDuration * 60000;
   }
 
   /**
@@ -281,6 +322,7 @@ export class CallRequest {
     if (props.durationMinutes) {
       this._scheduledDuration = props.durationMinutes;
     }
+    this._callLink = null;
     this.transitionTo(CallStatus.RESCHEDULED);
   }
 
@@ -288,12 +330,13 @@ export class CallRequest {
    * Start the call
    */
   startCall(): void {
-    if (this._status !== CallStatus.SCHEDULED) {
+    if (!this.isBooked()) {
       throw new Error(
         `Cannot start call in ${this._status} status. Call must be scheduled first.`,
       );
     }
 
+    if (!this.canJoin()) throw new Error('Outside the scheduled call window');
     this._callStartedAt = new Date();
     this.transitionTo(CallStatus.IN_PROGRESS);
   }
@@ -302,7 +345,7 @@ export class CallRequest {
    * End the call
    */
   endCall(recordingUrl?: string): void {
-    if (this._status !== CallStatus.IN_PROGRESS) {
+    if (this._status !== CallStatus.IN_PROGRESS || !this._callStartedAt) {
       throw new Error(
         `Cannot end call in ${this._status} status. Call must be in progress.`,
       );
@@ -313,15 +356,16 @@ export class CallRequest {
     this._completedAt = endTime;
 
     // Calculate actual duration
-    if (this._callStartedAt) {
-      const duration = Duration.fromTimeRange(this._callStartedAt, endTime);
-      this._actualDuration = duration.minutes;
-    }
+    this._actualDuration = Duration.fromTimeRange(
+      this._callStartedAt,
+      endTime,
+    ).minutes;
 
     if (recordingUrl) {
       this._recordingUrl = recordingUrl;
     }
 
+    this._callLink = null;
     this.transitionTo(CallStatus.COMPLETED);
   }
 
@@ -339,6 +383,7 @@ export class CallRequest {
       );
     }
 
+    this._callLink = null;
     this.transitionTo(CallStatus.CANCELLED);
   }
 
@@ -346,10 +391,15 @@ export class CallRequest {
    * Mark as no-show
    */
   markNoShow(): void {
-    if (this._status !== CallStatus.SCHEDULED) {
+    if (
+      !this.isBooked() ||
+      !this._scheduledAt ||
+      this._scheduledAt > new Date()
+    ) {
       throw new Error(`Cannot mark as no-show in ${this._status} status`);
     }
 
+    this._callLink = null;
     this.transitionTo(CallStatus.NO_SHOW);
   }
 
@@ -357,7 +407,7 @@ export class CallRequest {
    * Update call link
    */
   updateCallLink(callLink: string, platform?: CallPlatformType): void {
-    if (!canModifyCall(this._status)) {
+    if (!this.isBooked()) {
       throw new Error(`Cannot update call link in ${this._status} status`);
     }
 
@@ -395,7 +445,7 @@ export class CallRequest {
    * Check if call is scheduled
    */
   isScheduled(): boolean {
-    return this._status === CallStatus.SCHEDULED && this._scheduledAt !== null;
+    return this.isBooked() && this._scheduledAt !== null;
   }
 
   /**
@@ -450,7 +500,7 @@ export class CallRequest {
    * Check if call is overdue (scheduled time has passed without starting)
    */
   isOverdue(): boolean {
-    if (this._status !== CallStatus.SCHEDULED || !this._scheduledAt) {
+    if (!this.isBooked() || !this._scheduledAt) {
       return false;
     }
     return new Date() > this._scheduledAt;

@@ -174,6 +174,7 @@ describe('Consultation access without HTTP guards', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     for (const actor of [
       undefined,
@@ -217,6 +218,7 @@ describe('Consultation access without HTTP guards', () => {
     };
     const routing = new AutoAssignRequestUseCase(
       assign as never,
+      {} as never,
       {} as never,
       {} as never,
       rules as never,

@@ -1356,7 +1356,20 @@ model CaseHearing {
 // ============================================
 // CALL REQUESTS
 // ============================================
+// Verified by the recording service. Call commands can only associate existing evidence.
+model CallRecordingEvidence {
+  callRequestId String    @id
+  subscriberId  String
+  providerId    String
+  recordingUrl  String    @unique
+  verifiedAt    DateTime
+  revokedAt     DateTime?
+  call          CallRequest @relation(fields: [callRequestId], references: [id])
+}
+
 model CallRequest {
+  recordingEvidence CallRecordingEvidence?
+  callLinkProviderId String?
   id                 String        @id @default(uuid())
   requestNumber      String        @unique
   subscriberId       String

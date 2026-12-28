@@ -1,3 +1,4 @@
+import { CallOperationsModule } from './call-operations.module';
 import { LitigationCaseModule } from './litigation-case.module';
 import { LegalOpinionRequestModule } from './legal-opinion-request.module';
 import { ConsultationRequestModule } from './consultation.module';
@@ -32,6 +33,7 @@ import { RoutingController } from '../../interface/http/routing.controller';
     ConsultationRequestModule,
     LegalOpinionRequestModule,
     LitigationCaseModule,
+    CallOperationsModule,
   ],
   controllers: [RoutingController],
   providers: [

@@ -78,6 +78,9 @@ jobs:
       - name: Run litigation tests on disposable PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:litigation:postgres
 
+      - name: Run call request tests on disposable PostgreSQL
+        run: PG_BIN="$(pg_config --bindir)" npm run test:call:postgres
+
       - name: Run tests with coverage
         run: npm run test:cov -- --passWithNoTests
 

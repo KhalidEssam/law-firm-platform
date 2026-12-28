@@ -1,25 +1,13 @@
-// ============================================
-// GET SUBSCRIBER CALLS USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import { CallRequest } from '../../../../domain/call-request/entities/call-request.entity';
-import {
-  type ICallRequestRepository,
-  PaginationOptions,
-} from '../../ports/call-request.repository';
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
+import { CallRequestAccessPolicy } from '../../call-request-access.policy';
+import type { PageDto } from '../../dto';
 
 @Injectable()
 export class GetSubscriberCallsUseCase {
-  constructor(
-    @Inject('ICallRequestRepository')
-    private readonly callRequestRepo: ICallRequestRepository,
-  ) {}
+  constructor(private readonly access: CallRequestAccessPolicy) {}
 
-  async execute(
-    subscriberId: string,
-    options?: PaginationOptions,
-  ): Promise<CallRequest[]> {
-    return await this.callRequestRepo.findBySubscriber(subscriberId, options);
+  execute(actor: AuthorizationActor, id: string, input: PageDto) {
+    return this.access.history(actor, id, 'subscriber', input);
   }
 }

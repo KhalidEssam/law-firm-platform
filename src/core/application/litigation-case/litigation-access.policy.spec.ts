@@ -121,6 +121,7 @@ describe('Litigation case authority', () => {
       new AssignProviderUseCase(access),
       {} as never,
       {} as never,
+      {} as never,
     );
     for (const who of [
       undefined,
@@ -169,6 +170,7 @@ describe('Litigation case authority', () => {
       {} as never,
       {} as never,
       new AssignProviderUseCase(access),
+      {} as never,
       rules as never,
       data as never,
     );

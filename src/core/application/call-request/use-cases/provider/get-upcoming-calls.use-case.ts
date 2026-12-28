@@ -1,25 +1,13 @@
-// ============================================
-// GET UPCOMING CALLS USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import { CallRequest } from '../../../../domain/call-request/entities/call-request.entity';
-import { type ICallRequestRepository } from '../../ports/call-request.repository';
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
+import { CallRequestAccessPolicy } from '../../call-request-access.policy';
+import type { PageDto } from '../../dto';
 
 @Injectable()
 export class GetUpcomingCallsUseCase {
-  constructor(
-    @Inject('ICallRequestRepository')
-    private readonly callRequestRepo: ICallRequestRepository,
-  ) {}
+  constructor(private readonly access: CallRequestAccessPolicy) {}
 
-  async execute(
-    providerId: string,
-    limit: number = 10,
-  ): Promise<CallRequest[]> {
-    return await this.callRequestRepo.findUpcomingCallsForProvider(
-      providerId,
-      limit,
-    );
+  execute(actor: AuthorizationActor, id: string, input: PageDto) {
+    return this.access.history(actor, id, 'upcoming', input);
   }
 }

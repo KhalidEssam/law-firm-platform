@@ -1,3 +1,4 @@
+import { AssignProviderUseCase as AssignCall } from '../../call-request/use-cases/provider/assign-provider.use-case';
 import { AssignProviderUseCase as AssignLitigation } from '../../litigation-case/use-cases/litigation-case.use-cases';
 import { AssignToLawyerUseCase } from '../../legal-opinion/use-cases/assign-to-lawyer.use-case';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
@@ -37,12 +38,15 @@ function assignmentFor(
   consultation: AssignConsultationToProviderUseCase,
   opinion: AssignToLawyerUseCase,
   litigation: AssignLitigation,
+  call: AssignCall,
 ) {
   switch (type) {
     case 'consultation':
       return consultation;
     case 'legal_opinion':
       return opinion;
+    case 'call':
+      return call;
     case 'litigation':
       return litigation;
     default:
@@ -55,6 +59,7 @@ export class AutoAssignRequestUseCase {
     private readonly assign: AssignConsultationToProviderUseCase,
     private readonly opinion: AssignToLawyerUseCase,
     private readonly litigation: AssignLitigation,
+    private readonly call: AssignCall,
     @Inject(ROUTING_RULE_REPOSITORY)
     private readonly ruleRepo: IRoutingRuleRepository,
     @Inject(ROUTING_DATA_PROVIDER)
@@ -73,6 +78,7 @@ export class AutoAssignRequestUseCase {
       this.assign,
       this.opinion,
       this.litigation,
+      this.call,
     );
     if (assignment) {
       if (!actor) throw new ForbiddenException();
@@ -226,6 +232,7 @@ export class ReassignRequestUseCase {
     private readonly assign: AssignConsultationToProviderUseCase,
     private readonly opinion: AssignToLawyerUseCase,
     private readonly litigation: AssignLitigation,
+    private readonly call: AssignCall,
     @Inject(ROUTING_DATA_PROVIDER)
     private readonly dataProvider: IRoutingDataProvider,
   ) {}
@@ -242,6 +249,7 @@ export class ReassignRequestUseCase {
       this.assign,
       this.opinion,
       this.litigation,
+      this.call,
     );
     if (assignment) {
       await assignment.execute(

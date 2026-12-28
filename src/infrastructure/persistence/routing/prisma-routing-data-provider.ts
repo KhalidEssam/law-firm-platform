@@ -120,8 +120,15 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         }),
         this.prisma.callRequest.count({
           where: {
+            deletedAt: null,
             assignedProviderId: providerId,
-            status: { in: activeStatuses },
+            status: {
+              in: [
+                ...activeStatuses,
+                RequestStatus.scheduled,
+                RequestStatus.rescheduled,
+              ],
+            },
           },
         }),
       ]);
@@ -163,6 +170,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
       }),
       this.prisma.callRequest.count({
         where: {
+          deletedAt: null,
           assignedProviderId: providerId,
           status: { in: prismaStatuses },
         },
@@ -208,6 +216,7 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
       }),
       this.prisma.callRequest.count({
         where: {
+          deletedAt: null,
           assignedProviderId: providerId,
           status: RequestStatus.completed,
           completedAt: { gte: startOfDay },
@@ -292,14 +301,9 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         throw new BadRequestException('Use the litigation assignment policy');
 
       case 'call':
-        await this.prisma.callRequest.update({
-          where: { id: data.requestId },
-          data: {
-            assignedProviderId: data.providerId,
-            status: RequestStatus.assigned,
-          },
-        });
-        break;
+        throw new BadRequestException(
+          'Use the authorized call assignment command',
+        );
 
       default:
         throw new BadRequestException(
@@ -331,11 +335,9 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         throw new BadRequestException('Use the litigation assignment policy');
 
       case 'call':
-        await this.prisma.callRequest.update({
-          where: { id: data.requestId },
-          data: { assignedProviderId: data.providerId },
-        });
-        break;
+        throw new BadRequestException(
+          'Use the authorized call assignment command',
+        );
 
       default:
         throw new BadRequestException(

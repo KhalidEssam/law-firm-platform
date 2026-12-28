@@ -1,27 +1,13 @@
-// ============================================
-// GET SCHEDULED CALLS FOR DATE RANGE USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import { CallRequest } from '../../../../domain/call-request/entities/call-request.entity';
-import { type ICallRequestRepository } from '../../ports/call-request.repository';
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
+import { CallRequestAccessPolicy } from '../../call-request-access.policy';
+import type { ScheduledQueryDto } from '../../dto';
 
 @Injectable()
 export class GetScheduledCallsUseCase {
-  constructor(
-    @Inject('ICallRequestRepository')
-    private readonly callRequestRepo: ICallRequestRepository,
-  ) {}
+  constructor(private readonly access: CallRequestAccessPolicy) {}
 
-  async execute(
-    startDate: Date,
-    endDate: Date,
-    providerId?: string,
-  ): Promise<CallRequest[]> {
-    return await this.callRequestRepo.findScheduledCalls(
-      startDate,
-      endDate,
-      providerId,
-    );
+  execute(actor: AuthorizationActor, input: ScheduledQueryDto) {
+    return this.access.scheduled(actor, input);
   }
 }

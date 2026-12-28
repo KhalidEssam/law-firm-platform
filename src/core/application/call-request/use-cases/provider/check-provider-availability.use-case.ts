@@ -1,38 +1,13 @@
-// ============================================
-// CHECK PROVIDER AVAILABILITY USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import { CallRequest } from '../../../../domain/call-request/entities/call-request.entity';
-import { type ICallRequestRepository } from '../../ports/call-request.repository';
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
+import { CallRequestAccessPolicy } from '../../call-request-access.policy';
+import type { AvailabilityDto } from '../../dto';
 
 @Injectable()
 export class CheckProviderAvailabilityUseCase {
-  constructor(
-    @Inject('ICallRequestRepository')
-    private readonly callRequestRepo: ICallRequestRepository,
-  ) {}
+  constructor(private readonly access: CallRequestAccessPolicy) {}
 
-  async execute(
-    providerId: string,
-    scheduledAt: Date,
-    durationMinutes: number,
-  ): Promise<{ isAvailable: boolean; conflictingCalls: CallRequest[] }> {
-    const isAvailable = await this.callRequestRepo.isProviderAvailable(
-      providerId,
-      scheduledAt,
-      durationMinutes,
-    );
-
-    let conflictingCalls: CallRequest[] = [];
-    if (!isAvailable) {
-      conflictingCalls = await this.callRequestRepo.findConflictingCalls(
-        providerId,
-        scheduledAt,
-        durationMinutes,
-      );
-    }
-
-    return { isAvailable, conflictingCalls };
+  execute(actor: AuthorizationActor, id: string, input: AvailabilityDto) {
+    return this.access.availability(actor, id, input);
   }
 }

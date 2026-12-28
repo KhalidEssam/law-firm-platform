@@ -31,7 +31,12 @@ export const CALL_STATUS_TRANSITIONS: Record<CallStatus, CallStatus[]> = {
   [CallStatus.COMPLETED]: [],
   [CallStatus.CANCELLED]: [],
   [CallStatus.NO_SHOW]: [CallStatus.RESCHEDULED],
-  [CallStatus.RESCHEDULED]: [CallStatus.SCHEDULED, CallStatus.CANCELLED],
+  [CallStatus.RESCHEDULED]: [
+    CallStatus.IN_PROGRESS,
+    CallStatus.NO_SHOW,
+    CallStatus.RESCHEDULED,
+    CallStatus.CANCELLED,
+  ],
 };
 
 /**
@@ -84,7 +89,9 @@ export function mapPrismaStatusToCallStatus(prismaStatus: string): CallStatus {
     no_show: CallStatus.NO_SHOW,
     rescheduled: CallStatus.RESCHEDULED,
   };
-  return statusMap[prismaStatus] || CallStatus.PENDING;
+  const mapped = statusMap[prismaStatus];
+  if (!mapped) throw new Error('Unsupported persisted call status');
+  return mapped;
 }
 
 /**

@@ -1,28 +1,12 @@
-// ============================================
-// MARK NO SHOW USE CASE
-// ============================================
-
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
-import { CallRequest } from '../../../../domain/call-request/entities/call-request.entity';
-import { type ICallRequestRepository } from '../../ports/call-request.repository';
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
+import { CallRequestAccessPolicy } from '../../call-request-access.policy';
 
 @Injectable()
 export class MarkNoShowUseCase {
-  constructor(
-    @Inject('ICallRequestRepository')
-    private readonly callRequestRepo: ICallRequestRepository,
-  ) {}
+  constructor(private readonly access: CallRequestAccessPolicy) {}
 
-  async execute(callRequestId: string): Promise<CallRequest> {
-    const callRequest = await this.callRequestRepo.findById(callRequestId);
-    if (!callRequest) {
-      throw new NotFoundException(
-        `Call request with ID ${callRequestId} not found`,
-      );
-    }
-
-    callRequest.markNoShow();
-
-    return await this.callRequestRepo.update(callRequest);
+  execute(actor: AuthorizationActor, id: string) {
+    return this.access.change(actor, id, { action: 'no-show' });
   }
 }
