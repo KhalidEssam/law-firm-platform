@@ -1,3 +1,4 @@
+import { LegalOpinionRequestModule } from './legal-opinion-request.module';
 // ============================================
 // DOCUMENT MODULE
 // src/infrastructure/modules/document.module.ts
@@ -42,7 +43,12 @@ import {
 import { NotificationModule } from '../../interface/notification/notification.module';
 
 @Module({
-  imports: [ConfigModule, PrismaModule, forwardRef(() => NotificationModule)],
+  imports: [
+    LegalOpinionRequestModule,
+    ConfigModule,
+    PrismaModule,
+    forwardRef(() => NotificationModule),
+  ],
   controllers: [DocumentController],
   providers: [
     // ============================================

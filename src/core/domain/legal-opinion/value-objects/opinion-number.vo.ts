@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 // ============================================
 // VALUE OBJECT 2: OPINION NUMBER
 // Human-readable reference number for Legal Opinion Requests
@@ -5,37 +6,14 @@
 
 // import { DomainException } from '../shared/domain-exception';
 
-/**
- * OpinionNumber - Human-readable unique reference number
- *
- * Format: OP-YYYYMMDD-XXXX
- * Example: OP-20250128-0001
- *
- * Business Rules:
- * - Must follow the format: OP-YYYYMMDD-XXXX
- * - Date portion represents creation date
- * - Sequence number is unique per day
- * - Immutable once created
- * - Used for human reference and tracking
- */
+/** Date plus a numeric suffix. The unique database constraint enforces uniqueness. */
 export class OpinionNumber {
   private readonly value: string;
   private static readonly PREFIX = 'OP';
 
   private constructor(value: string) {
-    this.validate(value);
+    if (!value.trim()) throw new Error('Opinion number required');
     this.value = value;
-  }
-
-  private validate(_value: string): void {
-    // if (!value) {
-    //   throw new DomainException('OpinionNumber cannot be empty');
-    // }
-    // if (!OpinionNumber.PATTERN.test(value)) {
-    //   throw new DomainException(
-    //     'OpinionNumber must follow format: OP-YYYYMMDD-XXXX'
-    //   );
-    // }
   }
 
   // Factory method: Generate new opinion number
@@ -46,8 +24,7 @@ export class OpinionNumber {
     const month = String(now.getMonth() + 1).padStart(2, '0');
     const day = String(now.getDate()).padStart(2, '0');
 
-    // Sequence number defaults to 1, would normally come from database
-    const seq = sequence || 1;
+    const seq = sequence ?? randomInt(1, 1000000000);
     const sequenceStr = String(seq).padStart(4, '0');
 
     const opinionNumber = `${OpinionNumber.PREFIX}-${year}${month}${day}-${sequenceStr}`;

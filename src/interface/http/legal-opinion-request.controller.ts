@@ -70,7 +70,6 @@ import { GetOpinionStatisticsUseCase } from '../../core/application/legal-opinio
 import { DeleteOpinionRequestUseCase } from '../../core/application/legal-opinion/use-cases/delete-opinion-request.use-case';
 
 // Notification Integration
-import { NotificationIntegrationService } from '../../core/application/notification/notification-integration.service';
 
 /**
  * Legal Opinion Request Controller
@@ -112,7 +111,6 @@ export class LegalOpinionRequestController {
     private readonly getLawyerOpinionRequestsUseCase: GetLawyerOpinionRequestsUseCase,
     private readonly getOpinionStatisticsUseCase: GetOpinionStatisticsUseCase,
     private readonly deleteOpinionRequestUseCase: DeleteOpinionRequestUseCase,
-    private readonly notificationService: NotificationIntegrationService,
   ) {}
 
   // ============================================
@@ -121,7 +119,7 @@ export class LegalOpinionRequestController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('client', 'admin')
+  @Roles('client')
   @Permissions('opinion:create')
   @ApiOperation({
     summary: 'Create a new legal opinion request',
@@ -132,7 +130,7 @@ export class LegalOpinionRequestController {
     description: 'Opinion request created successfully',
     type: OpinionRequestResponseDto,
   })
-  //   @ApiResponse({ status: 400, description: 'Invalid input', type: ValidationErrorResponseDto })
+  //   @ApiResponse({ status: 409, description: 'Invalid input', type: ValidationErrorResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({
     status: 403,
@@ -142,14 +140,11 @@ export class LegalOpinionRequestController {
     @Body() dto: CreateOpinionRequestDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.createOpinionRequestUseCase.execute({
-      ...dto,
-      clientId: user.userId,
-    });
+    return this.createOpinionRequestUseCase.execute(user, dto);
   }
 
   @Put(':id')
-  @Roles('client', 'admin')
+  @Roles('client')
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Update opinion request',
@@ -162,7 +157,7 @@ export class LegalOpinionRequestController {
     type: OpinionRequestResponseDto,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot update - not in draft status',
   })
   @ApiResponse({ status: 404, description: 'Opinion request not found' })
@@ -171,16 +166,12 @@ export class LegalOpinionRequestController {
     @Body() dto: UpdateOpinionRequestDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.updateOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      userId: user.userId,
-      updates: dto,
-    });
+    return this.updateOpinionRequestUseCase.execute(user, id, dto);
   }
 
   @Post(':id/submit')
   @HttpCode(HttpStatus.OK)
-  @Roles('client', 'admin')
+  @Roles('client')
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Submit opinion request',
@@ -193,21 +184,18 @@ export class LegalOpinionRequestController {
     type: OpinionRequestResponseDto,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot submit - invalid status or missing information',
   })
   async submit(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.submitOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      userId: user.userId,
-    });
+    return this.submitOpinionRequestUseCase.execute(user, id);
   }
 
   @Get('my-requests')
-  @Roles('client', 'admin')
+  @Roles('client')
   @Permissions('opinion:read')
   @ApiOperation({
     summary: 'Get my opinion requests',
@@ -222,16 +210,7 @@ export class LegalOpinionRequestController {
     @Query() query: ListOpinionRequestsDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedOpinionRequestResponseDto> {
-    return await this.getMyOpinionRequestsUseCase.execute({
-      userId: user.userId,
-      filters: query,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        sortBy: query.sortBy,
-        sortOrder: query.sortOrder,
-      },
-    });
+    return this.getMyOpinionRequestsUseCase.execute(user, query);
   }
 
   @Post(':id/cancel')
@@ -240,7 +219,7 @@ export class LegalOpinionRequestController {
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Cancel opinion request',
-    description: 'Client cancels their opinion request (only in early stages)',
+    description: 'A client or administrator cancels an eligible opinion',
   })
   @ApiParam({ name: 'id', description: 'Opinion request ID' })
   @ApiResponse({
@@ -248,17 +227,13 @@ export class LegalOpinionRequestController {
     description: 'Opinion request cancelled',
     type: OpinionRequestResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Cannot cancel - invalid status' })
+  @ApiResponse({ status: 409, description: 'Cannot cancel - invalid status' })
   async cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelOpinionRequestDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.cancelOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      userId: user.userId,
-      reason: dto.reason,
-    });
+    return this.cancelOpinionRequestUseCase.execute(user, id, dto.reason);
   }
 
   // ============================================
@@ -266,7 +241,7 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get('my-assignments')
-  @Roles('lawyer', 'provider', 'admin')
+  @Roles('lawyer', 'provider')
   @Permissions('opinion:read')
   @ApiOperation({
     summary: 'Get my assigned opinions',
@@ -281,21 +256,12 @@ export class LegalOpinionRequestController {
     @Query() query: ListOpinionRequestsDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedOpinionRequestResponseDto> {
-    return await this.getLawyerOpinionRequestsUseCase.execute({
-      lawyerId: user.userId,
-      filters: query,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        sortBy: query.sortBy,
-        sortOrder: query.sortOrder,
-      },
-    });
+    return this.getLawyerOpinionRequestsUseCase.execute(user, query);
   }
 
   @Post(':id/start-research')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider', 'admin')
+  @Roles('lawyer', 'provider')
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Start research phase',
@@ -311,15 +277,12 @@ export class LegalOpinionRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.startResearchUseCase.execute({
-      opinionRequestId: id,
-      lawyerId: user.userId,
-    });
+    return this.startResearchUseCase.execute(user, id);
   }
 
   @Post(':id/start-drafting')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider', 'admin')
+  @Roles('lawyer', 'provider')
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Start drafting opinion',
@@ -335,15 +298,12 @@ export class LegalOpinionRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.startDraftingUseCase.execute({
-      opinionRequestId: id,
-      lawyerId: user.userId,
-    });
+    return this.startDraftingUseCase.execute(user, id);
   }
 
   @Post(':id/submit-for-review')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider', 'admin')
+  @Roles('lawyer', 'provider')
   @Permissions('opinion:update')
   @ApiOperation({
     summary: 'Submit for internal review',
@@ -359,10 +319,7 @@ export class LegalOpinionRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.submitForReviewUseCase.execute({
-      opinionRequestId: id,
-      lawyerId: user.userId,
-    });
+    return this.submitForReviewUseCase.execute(user, id);
   }
 
   // ============================================
@@ -370,7 +327,7 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get()
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:read')
   @ApiOperation({
     summary: 'List all opinion requests',
@@ -382,22 +339,15 @@ export class LegalOpinionRequestController {
     type: PaginatedOpinionRequestResponseDto,
   })
   async listAll(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListOpinionRequestsDto,
   ): Promise<PaginatedOpinionRequestResponseDto> {
-    return await this.listOpinionRequestsUseCase.execute({
-      filters: query,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        sortBy: query.sortBy,
-        sortOrder: query.sortOrder,
-      },
-    });
+    return this.listOpinionRequestsUseCase.execute(user, query);
   }
 
   @Post(':id/assign')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:assign')
   @ApiOperation({
     summary: 'Assign opinion to lawyer',
@@ -414,36 +364,12 @@ export class LegalOpinionRequestController {
     @Body() dto: AssignToLawyerDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    const result = await this.assignToLawyerUseCase.execute({
-      opinionRequestId: id,
-      lawyerId: dto.lawyerId,
-      assignedBy: user.userId,
-    });
-
-    // Send notifications to both client and lawyer
-    await Promise.all([
-      this.notificationService.notifyLegalOpinionAssignedToSubscriber({
-        opinionId: result.id,
-        opinionNumber: result.requestNumber,
-        subscriberId: result.clientId,
-        lawyerId: dto.lawyerId,
-        subject: result.subject,
-      }),
-      this.notificationService.notifyLegalOpinionAssignedToLawyer({
-        opinionId: result.id,
-        opinionNumber: result.requestNumber,
-        subscriberId: result.clientId,
-        lawyerId: dto.lawyerId,
-        subject: result.subject,
-      }),
-    ]);
-
-    return result;
+    return this.assignToLawyerUseCase.execute(user, id, dto.lawyerId);
   }
 
   @Post(':id/set-estimated-cost')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:manage')
   @ApiOperation({
     summary: 'Set estimated cost',
@@ -460,19 +386,15 @@ export class LegalOpinionRequestController {
     @Body() dto: SetEstimatedCostDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.setEstimatedCostUseCase.execute({
-      opinionRequestId: id,
-      estimatedCost: dto.estimatedCost,
-      setBy: user.userId,
-    });
+    return this.setEstimatedCostUseCase.execute(user, id, dto.estimatedCost);
   }
 
   @Post(':id/mark-as-paid')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:manage')
   @ApiOperation({
-    summary: 'Mark as paid',
+    summary: 'Confirm a verified settlement',
     description: 'Mark opinion as paid after payment confirmation',
   })
   @ApiParam({ name: 'id', description: 'Opinion request ID' })
@@ -486,17 +408,12 @@ export class LegalOpinionRequestController {
     @Body() dto: MarkAsPaidDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.markAsPaidUseCase.execute({
-      opinionRequestId: id,
-      paymentReference: dto.paymentReference,
-      finalCost: dto.finalCost,
-      markedBy: user.userId,
-    });
+    return this.markAsPaidUseCase.execute(user, id, dto);
   }
 
   @Post(':id/request-revision')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:manage')
   @ApiOperation({
     summary: 'Request revision',
@@ -513,16 +430,12 @@ export class LegalOpinionRequestController {
     @Body() dto: RequestRevisionDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.requestRevisionUseCase.execute({
-      opinionRequestId: id,
-      reason: dto.reason,
-      requestedBy: user.userId,
-    });
+    return this.requestRevisionUseCase.execute(user, id, dto.reason);
   }
 
   @Post(':id/complete')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:manage')
   @ApiOperation({
     summary: 'Complete opinion',
@@ -535,32 +448,19 @@ export class LegalOpinionRequestController {
     type: OpinionRequestResponseDto,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot complete - not paid or invalid status',
   })
   async complete(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    const result = await this.completeOpinionUseCase.execute({
-      opinionRequestId: id,
-      completedBy: user.userId,
-    });
-
-    // Notify client that the legal opinion is completed
-    await this.notificationService.notifyLegalOpinionCompleted({
-      opinionId: result.id,
-      opinionNumber: result.requestNumber,
-      subscriberId: result.clientId,
-      subject: result.subject,
-    });
-
-    return result;
+    return this.completeOpinionUseCase.execute(user, id);
   }
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:manage')
   @ApiOperation({
     summary: 'Reject opinion request',
@@ -577,16 +477,12 @@ export class LegalOpinionRequestController {
     @Body() dto: RejectOpinionRequestDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.rejectOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      reason: dto.reason,
-      rejectedBy: user.userId,
-    });
+    return this.rejectOpinionRequestUseCase.execute(user, id, dto.reason);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Roles('admin')
+  @Roles('admin', 'system admin')
   @Permissions('opinion:delete')
   @ApiOperation({
     summary: 'Delete opinion request',
@@ -598,14 +494,11 @@ export class LegalOpinionRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    await this.deleteOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      deletedBy: user.userId,
-    });
+    return this.deleteOpinionRequestUseCase.execute(user, id);
   }
 
   @Get('statistics')
-  @Roles('admin', 'manager')
+  @Roles('admin')
   @Permissions('opinion:read')
   @ApiOperation({
     summary: 'Get opinion statistics',
@@ -617,9 +510,10 @@ export class LegalOpinionRequestController {
     type: OpinionStatisticsResponseDto,
   })
   async getStatistics(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() filters: ListOpinionRequestsDto,
   ): Promise<OpinionStatisticsResponseDto> {
-    return await this.getOpinionStatisticsUseCase.execute({ filters });
+    return this.getOpinionStatisticsUseCase.execute(user, filters);
   }
 
   // ============================================
@@ -627,7 +521,7 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get(':id')
-  @Roles('client', 'lawyer', 'provider', 'admin', 'manager')
+  @Roles('client', 'lawyer', 'provider', 'admin')
   @Permissions('opinion:read')
   @ApiOperation({
     summary: 'Get opinion request by ID',
@@ -648,10 +542,6 @@ export class LegalOpinionRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OpinionRequestResponseDto> {
-    return await this.getOpinionRequestUseCase.execute({
-      opinionRequestId: id,
-      userId: user.userId,
-      roles: user.roles,
-    });
+    return this.getOpinionRequestUseCase.execute(user, id);
   }
 }

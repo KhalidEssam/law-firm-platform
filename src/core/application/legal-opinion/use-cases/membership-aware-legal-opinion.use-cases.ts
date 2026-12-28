@@ -1,3 +1,9 @@
+import { requireClient } from '../legal-opinion-access.policy';
+import { CompleteOpinionUseCase } from './complete-opinion.use-case';
+import {
+  type AuthorizationActor,
+  requirePermission,
+} from '../../auth/authorization-actor';
 // ============================================
 // MEMBERSHIP-AWARE LEGAL OPINION USE CASES
 // Wraps legal opinion use cases with membership validation
@@ -28,8 +34,11 @@ export class CreateLegalOpinionWithMembershipUseCase {
     private readonly createOpinionUseCase: CreateOpinionRequestUseCase,
   ) {}
 
-  async execute(command: CreateOpinionRequestCommand): Promise<
-    any & {
+  async execute(
+    actor: AuthorizationActor,
+    command: CreateOpinionRequestCommand,
+  ): Promise<
+    Awaited<ReturnType<CreateOpinionRequestUseCase['execute']>> & {
       membershipInfo?: {
         membershipId: string;
         tierName: string | null;
@@ -39,9 +48,10 @@ export class CreateLegalOpinionWithMembershipUseCase {
     }
   > {
     // 1. Validate membership and quota
+    requireClient(actor);
     const validation =
       await this.membershipService.validateMembershipForService(
-        command.clientId,
+        actor.userId,
         ServiceType.LEGAL_OPINION,
       );
 
@@ -53,12 +63,12 @@ export class CreateLegalOpinionWithMembershipUseCase {
     }
 
     // 2. Create the legal opinion using injected use case
-    const opinion = await this.createOpinionUseCase.execute(command);
+    const opinion = await this.createOpinionUseCase.execute(actor, command);
 
     // 3. Record the service usage
     try {
       await this.membershipService.recordServiceUsage({
-        userId: command.clientId,
+        userId: actor.userId,
         serviceType: ServiceType.LEGAL_OPINION,
         requestId: opinion.id,
       });
@@ -96,7 +106,7 @@ export class CheckLegalOpinionQuotaUseCase {
     private readonly membershipService: MembershipIntegrationService,
   ) {}
 
-  async execute(userId: string): Promise<{
+  async execute(actor: AuthorizationActor): Promise<{
     canCreate: boolean;
     quotaUsed: number;
     quotaLimit: number | null;
@@ -105,9 +115,10 @@ export class CheckLegalOpinionQuotaUseCase {
     membershipTier: string | null;
     errorMessage?: string;
   }> {
+    requireClient(actor);
     const validation =
       await this.membershipService.validateMembershipForService(
-        userId,
+        actor.userId,
         ServiceType.LEGAL_OPINION,
       );
 
@@ -134,16 +145,25 @@ export class CompleteLegalOpinionWithUsageTrackingUseCase {
   );
 
   constructor(
+    private readonly complete: CompleteOpinionUseCase,
     private readonly membershipService: MembershipIntegrationService,
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     opinionId: string,
-    clientId: string,
     chargedAmount?: number,
   ): Promise<void> {
     // If there's an overage charge, update the service usage
-    if (chargedAmount && chargedAmount > 0) {
+    if (chargedAmount)
+      requirePermission(actor, ['admin'], 'update:service-usage');
+    const result = await this.complete.execute(actor, opinionId);
+    const clientId = result.clientId;
+    if (
+      chargedAmount &&
+      chargedAmount > 0 &&
+      result.finalCost?.amount === chargedAmount
+    ) {
       try {
         // Get membership for this user
         const status =
@@ -159,7 +179,7 @@ export class CompleteLegalOpinionWithUsageTrackingUseCase {
             await this.membershipService.markUsageAsBilled(
               usageForOpinion.id,
               chargedAmount,
-              'SAR',
+              result.finalCost.currency,
             );
           }
         }

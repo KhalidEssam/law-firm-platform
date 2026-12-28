@@ -1,10 +1,10 @@
-// ============================================
-// USE CASES - PART 1: CRUD OPERATIONS
-// Application Layer - Business Logic
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-// import { ILegalOpinionRequestRepository } from '../../../domain/legal-opinion/port/legal-opinion-request.repository.interface';
+import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  LegalOpinionAccessPolicy,
+  requireClient,
+} from '../legal-opinion-access.policy';
+import { opinionResponse } from '../opinion-response';
+import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { LegalOpinionRequest } from '../../../domain/legal-opinion/entities/legal-opinion-request.entity';
 import { BackgroundContext } from '../../../domain/legal-opinion/value-objects/background-context.vo';
 import { OpinionTypeVO } from '../../../domain/legal-opinion/value-objects/opinion-type.vo';
@@ -14,20 +14,16 @@ import { OpinionPriority } from '../../../domain/legal-opinion/value-objects/opi
 import { DeliveryFormatVO } from '../../../domain/legal-opinion/value-objects/delivery-format.vo';
 import { DeliveryFormat } from '../../../domain/legal-opinion/value-objects/delivery-format.vo';
 import { ConfidentialityLevel } from '../../../domain/legal-opinion/value-objects/confidentiality-level.vo';
-import { Jurisdiction } from '../../../domain/legal-opinion/value-objects/jurisdiction.vo';
+import {
+  Jurisdiction,
+  type LegalSystem,
+} from '../../../domain/legal-opinion/value-objects/jurisdiction.vo';
 import { SpecificIssues } from '../../../domain/legal-opinion/value-objects/specific-issues.vo';
 import { RelevantFacts } from '../../../domain/legal-opinion/value-objects/relevant-facts.vo';
 import { UserId } from '../../../domain/consultation/value-objects/consultation-request-domain';
 import { OpinionSubject } from '../../../domain/legal-opinion/value-objects/opinion-subject.vo';
 import { LegalQuestion } from '../../../domain/legal-opinion/value-objects/legal-question.vo';
-
-import { type ILegalOpinionRequestRepository } from '../../../domain/legal-opinion/port/legal-opinion-request.repository.interface';
-// ============================================
-// CREATE OPINION REQUEST USE CASE
-// ============================================
-
 export interface CreateOpinionRequestCommand {
-  clientId: string;
   opinionType: string;
   subject: string;
   legalQuestion: string;
@@ -48,109 +44,56 @@ export interface CreateOpinionRequestCommand {
   includeRecommendations?: boolean;
   confidentialityLevel?: string;
 }
-
 @Injectable()
 export class CreateOpinionRequestUseCase {
-  constructor(
-    @Inject('ILegalOpinionRequestRepository')
-    private readonly repository: ILegalOpinionRequestRepository,
-  ) {}
+  constructor(private readonly access: LegalOpinionAccessPolicy) {}
+  async execute(
+    actor: AuthorizationActor,
+    command: CreateOpinionRequestCommand,
+  ) {
+    requireClient(actor);
+    let opinion: LegalOpinionRequest;
+    try {
+      const jurisdiction = Jurisdiction.create({
+        country: command.jurisdiction.country,
+        region: command.jurisdiction.region,
+        city: command.jurisdiction.city,
+        legalSystem: command.jurisdiction.legalSystem as
+          | LegalSystem
+          | undefined,
+      });
 
-  async execute(command: CreateOpinionRequestCommand): Promise<any> {
-    // Build jurisdiction
-    const jurisdiction = Jurisdiction.create({
-      country: command.jurisdiction.country,
-      region: command.jurisdiction.region,
-      city: command.jurisdiction.city,
-      //   legalSystem: command.jurisdiction.legalSystem,
-    });
-
-    // Create opinion request entity
-    const opinion = LegalOpinionRequest.create({
-      clientId: UserId.create(command.clientId),
-      opinionType: OpinionTypeVO.create(command.opinionType as OpinionType),
-      subject: OpinionSubject.create(command.subject),
-      legalQuestion: LegalQuestion.create(command.legalQuestion),
-      backgroundContext: BackgroundContext.create(command.backgroundContext),
-      relevantFacts: RelevantFacts.create(command.relevantFacts),
-      specificIssues: command.specificIssues
-        ? SpecificIssues.create(command.specificIssues)
-        : undefined,
-      jurisdiction,
-      priority: OpinionPriorityVO.create(
-        (command.priority as OpinionPriority) || OpinionPriority.STANDARD,
-      ),
-      requestedDeliveryDate: command.requestedDeliveryDate
-        ? new Date(command.requestedDeliveryDate)
-        : undefined,
-      deliveryFormat: DeliveryFormatVO.create(
-        (command.deliveryFormat as DeliveryFormat) || DeliveryFormat.PDF,
-      ),
-      includeExecutiveSummary: command.includeExecutiveSummary ?? true,
-      includeCitations: command.includeCitations ?? true,
-      includeRecommendations: command.includeRecommendations ?? true,
-      confidentialityLevel: ConfidentialityLevel.create(
-        command.confidentialityLevel || 'standard',
-      ),
-    });
-
-    // Save to repository
-    const saved = await this.repository.save(opinion);
-
-    // Return DTO
-    return this.toDto(saved);
-  }
-
-  private toDto(opinion: LegalOpinionRequest): any {
-    return {
-      id: opinion.id.getValue(),
-      opinionNumber: opinion.opinionNumber.toString(),
-      clientId: opinion.clientId.getValue(),
-      assignedLawyerId: opinion.assignedLawyerId?.getValue(),
-      opinionType: opinion.opinionType.getValue(),
-      subject: opinion.subject.getValue(),
-      legalQuestion: opinion.legalQuestion.getValue(),
-      backgroundContext: opinion.backgroundContext.getValue(),
-      relevantFacts: opinion.relevantFacts.getValue(),
-      specificIssues: opinion.specificIssues?.getValue(),
-      jurisdiction: {
-        country: opinion.jurisdiction.getCountry(),
-        region: opinion.jurisdiction.getRegion(),
-        city: opinion.jurisdiction.getCity(),
-        legalSystem: opinion.jurisdiction.getLegalSystem(),
-      },
-      priority: opinion.priority.getValue(),
-      requestedDeliveryDate: opinion.requestedDeliveryDate?.toISOString(),
-      actualDeliveryDate: opinion.actualDeliveryDate?.toISOString(),
-      status: opinion.status.getValue(),
-      draftVersion: opinion.draftVersion,
-      finalVersion: opinion.finalVersion,
-      deliveryFormat: opinion.deliveryFormat.getValue(),
-      includeExecutiveSummary: opinion.includeExecutiveSummary,
-      includeCitations: opinion.includeCitations,
-      includeRecommendations: opinion.includeRecommendations,
-      estimatedCost: opinion.estimatedCost
-        ? {
-            amount: opinion.estimatedCost.getAmount(),
-            currency: opinion.estimatedCost.getCurrency(),
-          }
-        : undefined,
-      finalCost: opinion.finalCost
-        ? {
-            amount: opinion.finalCost.getAmount(),
-            currency: opinion.finalCost.getCurrency(),
-          }
-        : undefined,
-      isPaid: opinion.isPaid,
-      paymentReference: opinion.paymentReference,
-      submittedAt: opinion.submittedAt?.toISOString(),
-      assignedAt: opinion.assignedAt?.toISOString(),
-      completedAt: opinion.completedAt?.toISOString(),
-      expectedCompletionDate: opinion.expectedCompletionDate?.toISOString(),
-      confidentialityLevel: opinion.confidentialityLevel.getValue(),
-      isUrgent: opinion.isUrgent,
-      createdAt: opinion.createdAt.toISOString(),
-      updatedAt: opinion.updatedAt.toISOString(),
-    };
+      // Create opinion request entity
+      opinion = LegalOpinionRequest.create({
+        clientId: UserId.create(actor.userId),
+        opinionType: OpinionTypeVO.create(command.opinionType as OpinionType),
+        subject: OpinionSubject.create(command.subject),
+        legalQuestion: LegalQuestion.create(command.legalQuestion),
+        backgroundContext: BackgroundContext.create(command.backgroundContext),
+        relevantFacts: RelevantFacts.create(command.relevantFacts),
+        specificIssues: command.specificIssues
+          ? SpecificIssues.create(command.specificIssues)
+          : undefined,
+        jurisdiction,
+        priority: OpinionPriorityVO.create(
+          (command.priority as OpinionPriority) || OpinionPriority.STANDARD,
+        ),
+        requestedDeliveryDate: command.requestedDeliveryDate
+          ? new Date(command.requestedDeliveryDate)
+          : undefined,
+        deliveryFormat: DeliveryFormatVO.create(
+          (command.deliveryFormat as DeliveryFormat) || DeliveryFormat.PDF,
+        ),
+        includeExecutiveSummary: command.includeExecutiveSummary ?? true,
+        includeCitations: command.includeCitations ?? true,
+        includeRecommendations: command.includeRecommendations ?? true,
+        confidentialityLevel: ConfidentialityLevel.create(
+          command.confidentialityLevel || 'standard',
+        ),
+      });
+    } catch {
+      throw new BadRequestException('Invalid opinion request');
+    }
+    return opinionResponse(await this.access.create(actor, opinion));
   }
 }

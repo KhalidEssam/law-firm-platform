@@ -18,6 +18,7 @@
     "review:auth:history": "node --require ts-node/register scripts/auth0/identity-history.ts",
     "verify:auth:staging": "node scripts/auth0/verify-staging.cjs",
     "test:auth:postgres": "node --require ts-node/register test/auth-identity.postgres.ts",
+    "test:opinion:postgres": "node --require ts-node/register test/opinion.postgres.ts",
     "test:consultation:postgres": "node --require ts-node/register test/consultation.postgres.ts",
     "test:billing:postgres": "node --require ts-node/register test/billing.integration.spec.ts",
     "test:watch": "jest --watch",

@@ -244,10 +244,14 @@ export class SLASchedulerService implements OnModuleInit {
       where: {
         status: { in: activeStatuses as any },
         deletedAt: null,
+        workflowStatus: {
+          notIn: ['draft', 'completed', 'rejected', 'cancelled'],
+        },
         slaDeadline: { not: null },
       },
       select: {
         id: true,
+        updatedAt: true,
         requestNumber: true,
         createdAt: true,
         completedAt: true,
@@ -258,6 +262,7 @@ export class SLASchedulerService implements OnModuleInit {
       },
     });
 
+    const versions = new Map(requests.map((r) => [r.id, r.updatedAt]));
     return this.processRequests(
       requests.map((r) => ({
         ...r,
@@ -268,7 +273,7 @@ export class SLASchedulerService implements OnModuleInit {
       'legal_opinion',
       async (id, status) => {
         await this.prisma.legalOpinionRequest.update({
-          where: { id },
+          where: { id, deletedAt: null, updatedAt: versions.get(id) },
           data: { slaStatus: status as any },
         });
       },

@@ -1,3 +1,4 @@
+import { LegalOpinionRequestModule } from './legal-opinion-request.module';
 import { ConsultationRequestModule } from './consultation.module';
 // src/infrastructure/modules/routing.module.ts
 
@@ -25,7 +26,7 @@ import { RoutingIntegrationService } from '../../core/application/routing/servic
 import { RoutingController } from '../../interface/http/routing.controller';
 
 @Module({
-  imports: [PrismaModule, ConsultationRequestModule],
+  imports: [PrismaModule, ConsultationRequestModule, LegalOpinionRequestModule],
   controllers: [RoutingController],
   providers: [
     // Repository

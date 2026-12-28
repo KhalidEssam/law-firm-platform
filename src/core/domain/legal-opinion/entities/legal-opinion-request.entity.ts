@@ -69,10 +69,16 @@ import { LegalQuestion } from '../value-objects/legal-question.vo';
 import { BackgroundContext } from '../value-objects/background-context.vo';
 import { RelevantFacts } from '../value-objects/relevant-facts.vo';
 import { SpecificIssues } from '../value-objects/specific-issues.vo';
-import { Jurisdiction } from '../value-objects/jurisdiction.vo';
+import {
+  Jurisdiction,
+  type LegalSystem,
+} from '../value-objects/jurisdiction.vo';
 import { OpinionStatusVO } from '../value-objects/opinion-status.vo';
 import { OpinionTypeVO } from '../value-objects/opinion-type.vo';
-import { OpinionPriorityVO } from '../value-objects/opinion-priority.vo';
+import {
+  OpinionPriorityVO,
+  OpinionPriority as PriorityValue,
+} from '../value-objects/opinion-priority.vo';
 import { DeliveryFormatVO } from '../value-objects/delivery-format.vo';
 import { Money } from '../value-objects/money.vo';
 import { ConfidentialityLevel } from '../value-objects/confidentiality-level.vo';
@@ -82,6 +88,7 @@ import { ConfidentialityLevel } from '../value-objects/confidentiality-level.vo'
 // ============================================
 
 export enum OpinionStatus {
+  RECONCILIATION_REQUIRED = 'reconciliation_required',
   DRAFT = 'draft', // Client is preparing the request
   SUBMITTED = 'submitted', // Request submitted, awaiting review
   UNDER_REVIEW = 'under_review', // Legal team reviewing the request
@@ -123,6 +130,27 @@ export enum DeliveryFormat {
 // LEGAL OPINION REQUEST ENTITY
 // ============================================
 
+export interface DraftUpdates {
+  subject?: string;
+  legalQuestion?: string;
+  backgroundContext?: string;
+  relevantFacts?: string;
+  specificIssues?: string;
+  priority?: string;
+  opinionType?: string;
+  jurisdiction?: {
+    country: string;
+    region?: string;
+    city?: string;
+    legalSystem?: string;
+  };
+  requestedDeliveryDate?: string;
+  deliveryFormat?: string;
+  confidentialityLevel?: string;
+  includeExecutiveSummary?: boolean;
+  includeCitations?: boolean;
+  includeRecommendations?: boolean;
+}
 export interface LegalOpinionRequestProps {
   id: OpinionRequestId;
   opinionNumber: OpinionNumber;
@@ -230,7 +258,7 @@ export class LegalOpinionRequest {
       includeRecommendations: props.includeRecommendations ?? true,
       confidentialityLevel:
         props.confidentialityLevel || ConfidentialityLevel.create('standard'),
-      isUrgent: false,
+      isUrgent: props.priority?.getValue() === PriorityValue.URGENT,
       requiresCollaboration: false,
       isPaid: false,
       draftVersion: 0,
@@ -248,114 +276,103 @@ export class LegalOpinionRequest {
   // ============================================
 
   private validate(): void {
-    // if (!this.props.id) {
-    //   throw new DomainException('Opinion request must have an ID');
-    // }
-    // if (!this.props.clientId) {
-    //   throw new DomainException('Opinion request must have a client');
-    // }
-    // if (!this.props.opinionType) {
-    //   throw new DomainException('Opinion request must have a type');
-    // }
+    if (!this.props.id || !this.props.clientId || !this.props.opinionType)
+      throw new Error('Missing opinion identity');
   }
 
   // ============================================
   // DOMAIN BEHAVIORS - WORKFLOW TRANSITIONS
   // ============================================
 
+  private requireState(...states: OpinionStatus[]) {
+    if (!states.includes(this.status.getValue() as OpinionStatus))
+      throw new Error(
+        'Invalid opinion transition from ' + this.status.getValue(),
+      );
+  }
   submit(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.DRAFT) {
-    //   throw new DomainException('Can only submit draft opinions');
-    // }
-
-    // // Business rule: Must have all required information
-    // if (!this.hasRequiredInformation()) {
-    //   throw new DomainException('Opinion request must have all required information before submission');
-    // }
-
+    this.requireState(OpinionStatus.DRAFT);
     this.props.status = OpinionStatusVO.create(OpinionStatus.SUBMITTED);
-    this.props.submittedAt = new Date();
-    this.props.updatedAt = new Date();
-
-    // Calculate expected completion date based on priority
+    this.props.submittedAt = this.props.updatedAt = new Date();
     this.calculateExpectedCompletionDate();
   }
-
-  updateSubject(subject: OpinionSubject): void {
-    this.props.subject = subject;
-    this.props.updatedAt = new Date();
+  editDraft(update: DraftUpdates) {
+    this.requireState(OpinionStatus.DRAFT);
+    const p = this.props;
+    if (update.subject) p.subject = OpinionSubject.create(update.subject);
+    if (update.legalQuestion)
+      p.legalQuestion = LegalQuestion.create(update.legalQuestion);
+    if (update.backgroundContext)
+      p.backgroundContext = BackgroundContext.create(update.backgroundContext);
+    if (update.relevantFacts)
+      p.relevantFacts = RelevantFacts.create(update.relevantFacts);
+    if (update.specificIssues)
+      p.specificIssues = SpecificIssues.create(update.specificIssues);
+    if (update.priority) p.priority = OpinionPriorityVO.create(update.priority);
+    if (update.opinionType)
+      p.opinionType = OpinionTypeVO.create(update.opinionType);
+    if (update.jurisdiction)
+      p.jurisdiction = Jurisdiction.create({
+        ...update.jurisdiction,
+        legalSystem: update.jurisdiction.legalSystem as LegalSystem | undefined,
+      });
+    if (update.requestedDeliveryDate)
+      p.requestedDeliveryDate = new Date(update.requestedDeliveryDate);
+    if (update.deliveryFormat)
+      p.deliveryFormat = DeliveryFormatVO.create(update.deliveryFormat);
+    if (update.confidentialityLevel)
+      p.confidentialityLevel = ConfidentialityLevel.create(
+        update.confidentialityLevel,
+      );
+    p.includeExecutiveSummary =
+      update.includeExecutiveSummary ?? p.includeExecutiveSummary;
+    p.includeCitations = update.includeCitations ?? p.includeCitations;
+    p.includeRecommendations =
+      update.includeRecommendations ?? p.includeRecommendations;
+    p.isUrgent = p.priority.getValue() === PriorityValue.URGENT;
+    p.updatedAt = new Date();
   }
-
-  updateLegalQuestion(legalQuestion: LegalQuestion): void {
-    this.props.legalQuestion = legalQuestion;
-    this.props.updatedAt = new Date();
-  }
-
-  updateBackgroundContext(backgroundContext: BackgroundContext): void {
-    this.props.backgroundContext = backgroundContext;
-    this.props.updatedAt = new Date();
-  }
-  updateRelevantFacts(relevantFacts: RelevantFacts): void {
-    this.props.relevantFacts = relevantFacts;
-    this.props.updatedAt = new Date();
-  }
-
-  updateSpecificIssues(specificIssues: SpecificIssues): void {
-    this.props.specificIssues = specificIssues;
-    this.props.updatedAt = new Date();
-  }
-  changePriority(priority: OpinionPriorityVO): void {
-    this.props.priority = priority;
-    this.props.updatedAt = new Date();
-  }
-  assignToLawyer(lawyerId: UserId): void {
-    // Status validation commented out for now
-    // Valid statuses would be: SUBMITTED, UNDER_REVIEW
+  assignToLawyer(lawyerId: UserId) {
+    this.requireState(OpinionStatus.SUBMITTED, OpinionStatus.UNDER_REVIEW);
+    if (this.assignedLawyerId || lawyerId.equals(this.clientId))
+      throw new Error('Invalid assignment');
     this.props.assignedLawyerId = lawyerId;
     this.props.status = OpinionStatusVO.create(OpinionStatus.ASSIGNED);
-    this.props.assignedAt = new Date();
-    this.props.updatedAt = new Date();
+    this.props.assignedAt = this.props.updatedAt = new Date();
   }
-
-  submitForReview(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.ASSIGNED) {
-    //   throw new DomainException('Can only submit for review assigned opinions');
-    // }
-    // if (!this.props.assignedLawyerId) {
-    //   throw new DomainException('Opinion must be assigned to a lawyer');
-    // }
-
-    this.props.status = OpinionStatusVO.create(OpinionStatus.UNDER_REVIEW);
-    this.props.updatedAt = new Date();
+  reassign(lawyerId: UserId) {
+    this.requireState(
+      OpinionStatus.ASSIGNED,
+      OpinionStatus.RESEARCH_PHASE,
+      OpinionStatus.DRAFTING,
+      OpinionStatus.INTERNAL_REVIEW,
+      OpinionStatus.REVISION_REQUESTED,
+      OpinionStatus.REVISING,
+    );
+    if (
+      !this.assignedLawyerId ||
+      this.assignedLawyerId.equals(lawyerId) ||
+      lawyerId.equals(this.clientId)
+    )
+      throw new Error('Invalid reassignment');
+    this.props.assignedLawyerId = lawyerId;
+    this.props.assignedAt = this.props.updatedAt = new Date();
   }
-
   startResearch(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.ASSIGNED) {
-    //   throw new DomainException('Can only start research on assigned opinions');
-    // }
-    // if (!this.props.assignedLawyerId) {
-    //   throw new DomainException('Opinion must be assigned to a lawyer');
-    // }
-
+    this.requireState(OpinionStatus.ASSIGNED);
     this.props.status = OpinionStatusVO.create(OpinionStatus.RESEARCH_PHASE);
     this.props.researchStartedAt = new Date();
     this.props.updatedAt = new Date();
   }
 
   startDrafting(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.RESEARCH_PHASE) {
-    //   throw new DomainException('Must complete research before drafting');
-    // }
-
+    this.requireState(OpinionStatus.RESEARCH_PHASE);
     this.props.status = OpinionStatusVO.create(OpinionStatus.DRAFTING);
     this.props.updatedAt = new Date();
   }
 
   submitForInternalReview(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.DRAFTING) {
-    //   throw new DomainException('Can only submit draft for review');
-    // }
-
+    this.requireState(OpinionStatus.DRAFTING, OpinionStatus.REVISING);
     this.props.status = OpinionStatusVO.create(OpinionStatus.INTERNAL_REVIEW);
     this.props.draftCompletedAt = new Date();
     this.props.draftVersion = (this.props.draftVersion || 0) + 1;
@@ -363,10 +380,7 @@ export class LegalOpinionRequest {
   }
 
   requestRevision(_reason: string): void {
-    // if (this.props.status.getValue() !== OpinionStatus.INTERNAL_REVIEW) {
-    //   throw new DomainException('Can only request revision during internal review');
-    // }
-
+    this.requireState(OpinionStatus.INTERNAL_REVIEW);
     this.props.status = OpinionStatusVO.create(
       OpinionStatus.REVISION_REQUESTED,
     );
@@ -375,24 +389,15 @@ export class LegalOpinionRequest {
   }
 
   startRevising(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.REVISION_REQUESTED) {
-    //   throw new DomainException('Can only revise when revision is requested');
-    // }
-
+    this.requireState(OpinionStatus.REVISION_REQUESTED);
     this.props.status = OpinionStatusVO.create(OpinionStatus.REVISING);
     this.props.updatedAt = new Date();
   }
 
   complete(): void {
-    // if (this.props.status.getValue() !== OpinionStatus.INTERNAL_REVIEW) {
-    //   throw new DomainException('Can only complete opinions that passed internal review');
-    // }
-
-    // Business rule: Must be paid before delivery
-    // if (!this.props.isPaid) {
-    //   throw new DomainException('Opinion must be paid before delivery');
-    // }
-
+    this.requireState(OpinionStatus.INTERNAL_REVIEW);
+    if (!this.isPaid || !this.assignedLawyerId)
+      throw new Error('Missing payment or assignment');
     this.props.status = OpinionStatusVO.create(OpinionStatus.COMPLETED);
     this.props.completedAt = new Date();
     this.props.actualDeliveryDate = new Date();
@@ -401,15 +406,25 @@ export class LegalOpinionRequest {
   }
 
   cancel(_reason: string): void {
-    // Status validation commented out for now
-    // Valid statuses: DRAFT, SUBMITTED, UNDER_REVIEW, ASSIGNED
+    this.requireState(
+      OpinionStatus.DRAFT,
+      OpinionStatus.SUBMITTED,
+      OpinionStatus.UNDER_REVIEW,
+      OpinionStatus.ASSIGNED,
+    );
+    if (this.isPaid) throw new Error('Paid opinion requires reconciliation');
     this.props.status = OpinionStatusVO.create(OpinionStatus.CANCELLED);
     this.props.updatedAt = new Date();
   }
 
   reject(_reason: string): void {
-    // Status validation commented out for now
-    // Valid statuses: SUBMITTED, UNDER_REVIEW
+    this.requireState(
+      OpinionStatus.SUBMITTED,
+      OpinionStatus.UNDER_REVIEW,
+      OpinionStatus.ASSIGNED,
+      OpinionStatus.INTERNAL_REVIEW,
+    );
+    if (this.isPaid) throw new Error('Paid opinion requires reconciliation');
     this.props.status = OpinionStatusVO.create(OpinionStatus.REJECTED);
     this.props.updatedAt = new Date();
   }
@@ -419,20 +434,33 @@ export class LegalOpinionRequest {
   // ============================================
 
   setEstimatedCost(cost: Money): void {
-    // if (this.props.status.getValue() !== OpinionStatus.SUBMITTED &&
-    //     this.props.status.getValue() !== OpinionStatus.UNDER_REVIEW) {
-    //   throw new DomainException('Can only set estimated cost during review phase');
-    // }
-
+    if (
+      [
+        'draft',
+        'completed',
+        'cancelled',
+        'rejected',
+        'reconciliation_required',
+      ].includes(this.status.getValue()) ||
+      this.isPaid
+    )
+      throw new Error('Opinion does not accept billing changes');
     this.props.estimatedCost = cost;
     this.props.updatedAt = new Date();
   }
 
   markAsPaid(paymentReference: string, finalCost?: Money): void {
-    // if (this.props.isPaid) {
-    //   throw new DomainException('Opinion is already marked as paid');
-    // }
-
+    if (
+      [
+        'draft',
+        'completed',
+        'cancelled',
+        'rejected',
+        'reconciliation_required',
+      ].includes(this.status.getValue()) ||
+      this.isPaid
+    )
+      throw new Error('Opinion does not accept billing changes');
     this.props.isPaid = true;
     this.props.paymentReference = paymentReference;
     if (finalCost) {

@@ -1,64 +1,15 @@
-// ============================================
-// USE CASES - PART 2: WORKFLOW TRANSITIONS
-// Application Layer - State Management
-// ============================================
-
-import {
-  Injectable,
-  Inject,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
-import { type ILegalOpinionRequestRepository } from '../../../domain/legal-opinion/port/legal-opinion-request.repository.interface';
-import { LegalOpinionRequest } from '../../../domain/legal-opinion/entities/legal-opinion-request.entity';
-import { OpinionRequestId } from '../../../domain/legal-opinion/value-objects/opinion-requestid.vo';
-
-// ============================================
-// START RESEARCH USE CASE
-// ============================================
-
-export interface StartResearchCommand {
-  opinionRequestId: string;
-  lawyerId: string;
-}
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { LegalOpinionAccessPolicy } from '../legal-opinion-access.policy';
+import { opinionResponse } from '../opinion-response';
 
 @Injectable()
 export class StartResearchUseCase {
-  constructor(
-    @Inject('ILegalOpinionRequestRepository')
-    private readonly repository: ILegalOpinionRequestRepository,
-  ) {}
-
-  async execute(command: StartResearchCommand): Promise<any> {
-    const opinion = await this.repository.findById(
-      OpinionRequestId.create(command.opinionRequestId),
+  constructor(private readonly access: LegalOpinionAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string) {
+    const result = opinionResponse(
+      await this.access.change(actor, id, { action: 'research' }),
     );
-
-    if (!opinion) {
-      throw new NotFoundException('Opinion request not found');
-    }
-
-    // Check assignment
-    if (opinion.assignedLawyerId?.getValue() !== command.lawyerId) {
-      throw new ForbiddenException('This opinion is not assigned to you');
-    }
-
-    // Start research
-    opinion.startResearch();
-
-    // Save
-    const updated = await this.repository.update(opinion);
-
-    return this.toDto(updated);
-  }
-
-  private toDto(opinion: LegalOpinionRequest): any {
-    return {
-      id: opinion.id.getValue(),
-      opinionNumber: opinion.opinionNumber.toString(),
-      status: opinion.status.getValue(),
-      researchStartedAt: opinion.researchStartedAt?.toISOString(),
-      updatedAt: opinion.updatedAt.toISOString(),
-    };
+    return result;
   }
 }

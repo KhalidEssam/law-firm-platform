@@ -1,52 +1,56 @@
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
-import { type ILegalOpinionRequestRepository } from '../../../domain/legal-opinion/port/legal-opinion-request.repository.interface';
-import { LegalOpinionRequest } from '../../../domain/legal-opinion/entities/legal-opinion-request.entity';
-import { OpinionRequestId } from '../../../domain/legal-opinion/value-objects/opinion-requestid.vo';
-import { UserId } from '../../../domain/consultation/value-objects/consultation-request-domain';
-
-// ============================================
-// ASSIGN TO LAWYER USE CASE
-// ============================================
-
-export interface AssignToLawyerCommand {
-  opinionRequestId: string;
-  lawyerId: string;
-  assignedBy: string;
-}
+import { Injectable, Logger } from '@nestjs/common';
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { LegalOpinionAccessPolicy } from '../legal-opinion-access.policy';
+import { opinionResponse } from '../opinion-response';
+import { NotificationIntegrationService } from '../../notification/notification-integration.service';
 
 @Injectable()
 export class AssignToLawyerUseCase {
   constructor(
-    @Inject('ILegalOpinionRequestRepository')
-    private readonly repository: ILegalOpinionRequestRepository,
+    private readonly access: LegalOpinionAccessPolicy,
+    private readonly notifications: NotificationIntegrationService,
   ) {}
-
-  async execute(command: AssignToLawyerCommand): Promise<any> {
-    const opinion = await this.repository.findById(
-      OpinionRequestId.create(command.opinionRequestId),
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+    target: string,
+    reassign = false,
+    reason?: string,
+  ) {
+    const result = opinionResponse(
+      await this.access.change(actor, id, {
+        action: reassign ? 'reassign' : 'assign',
+        target,
+        reason,
+      }),
     );
-
-    if (!opinion) {
-      throw new NotFoundException('Opinion request not found');
-    }
-
-    // Assign
-    opinion.assignToLawyer(UserId.create(command.lawyerId));
-
-    // Save
-    const updated = await this.repository.update(opinion);
-
-    return this.toDto(updated);
-  }
-
-  private toDto(opinion: LegalOpinionRequest): any {
-    return {
-      id: opinion.id.getValue(),
-      opinionNumber: opinion.opinionNumber.toString(),
-      assignedLawyerId: opinion.assignedLawyerId?.getValue(),
-      status: opinion.status.getValue(),
-      assignedAt: opinion.assignedAt?.toISOString(),
-      updatedAt: opinion.updatedAt.toISOString(),
+    const payload = {
+      opinionId: id,
+      opinionNumber: result.opinionNumber,
+      subscriberId: result.clientId,
+      subject: result.subject,
+      lawyerId: target,
     };
+    try {
+      await Promise.all([
+        this.notifications.notifyLegalOpinionAssignedToSubscriber(payload),
+        this.notifications.notifyLegalOpinionAssignedToLawyer(payload),
+      ]);
+    } catch {
+      Logger.warn(
+        'Opinion notification failed after commit',
+        AssignToLawyerUseCase.name,
+      );
+    }
+    return result;
+  }
+  async routingContext(actor: AuthorizationActor, id: string) {
+    return this.access.withOpinion(actor, id, 'assign', (_tx, record) =>
+      Promise.resolve({
+        subscriberId: record.clientId.getValue(),
+        category: record.opinionType.getValue(),
+        urgency: record.priority.getValue(),
+      }),
+    );
   }
 }

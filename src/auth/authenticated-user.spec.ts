@@ -1,3 +1,4 @@
+import { LEGAL_OPINION_UNIT_OF_WORK } from '../core/domain/legal-opinion/port/legal-opinion.uow';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -163,10 +164,8 @@ describe('AUTH-01 authenticated requests', () => {
       .useValue({
         findById: () => Promise.resolve({ subscriberId: otherOwner }),
       })
-      .overrideProvider('ILegalOpinionRequestRepository')
-      .useValue({
-        findById: () => Promise.resolve({ clientId: otherOwner }),
-      })
+      .overrideProvider(LEGAL_OPINION_UNIT_OF_WORK)
+      .useValue({ transaction: (work) => work({ find: async () => null }) })
       .compile();
     app = module.createNestApplication({ logger: false });
     app.useGlobalPipes(
@@ -1085,16 +1084,16 @@ describe('AUTH-01 authenticated requests', () => {
   });
 
   it.each([
-    ['litigation-cases', 'subscriber', 'case:read'],
-    ['legal-opinion-requests', 'client', 'opinion:read'],
+    ['litigation-cases', 'subscriber', 'case:read', 403] as const,
+    ['legal-opinion-requests', 'client', 'opinion:read', 404] as const,
   ])(
     'denies an unrelated reader on an unassigned %s record',
-    async (path, role, permission) => {
+    async (path, role, permission, status) => {
       const auth = token({ [roleClaim]: [role], permissions: [permission] });
       await http()
         .get('/' + path + '/' + otherId)
         .set('Authorization', auth)
-        .expect(403);
+        .expect(status);
     },
   );
 

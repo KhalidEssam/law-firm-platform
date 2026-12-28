@@ -1,3 +1,4 @@
+import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
 // ============================================
 // LEGAL OPINION REQUEST MODULE
 // Complete NestJS Module Configuration
@@ -12,7 +13,7 @@ import { NotificationModule } from '../../interface/notification/notification.mo
 import { LegalOpinionRequestController } from '../../interface/http/legal-opinion-request.controller';
 
 // Repository
-import { PrismaLegalOpinionRequestRepository } from '../persistence/legal-opinion/prisma.repository';
+import { LegalOpinionAccessPolicy } from '../../core/application/legal-opinion/legal-opinion-access.policy';
 
 // Unit of Work
 import {
@@ -80,13 +81,11 @@ import {
     LegalOpinionRequestController, // HTTP endpoints
   ],
   providers: [
+    OpinionDocuments,
     // ============================================
-    // REPOSITORY (Infrastructure Layer)
+    // APPLICATION ACCESS POLICY
     // ============================================
-    {
-      provide: 'ILegalOpinionRequestRepository',
-      useClass: PrismaLegalOpinionRequestRepository,
-    },
+    LegalOpinionAccessPolicy,
 
     // ============================================
     // UNIT OF WORK (Infrastructure Layer)
@@ -136,13 +135,8 @@ import {
     CompleteLegalOpinionWithUsageTrackingUseCase,
   ],
   exports: [
-    // Export repository interface for other modules
-    'ILegalOpinionRequestRepository',
-
-    // Export Unit of Work for other modules
-    LEGAL_OPINION_UNIT_OF_WORK,
-
-    // Export use cases that might be needed by other modules
+    OpinionDocuments,
+    AssignToLawyerUseCase,
     GetOpinionRequestUseCase,
     ListOpinionRequestsUseCase,
     GetOpinionStatisticsUseCase,

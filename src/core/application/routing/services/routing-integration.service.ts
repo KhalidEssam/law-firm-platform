@@ -149,6 +149,7 @@ export class RoutingIntegrationService {
    * Auto-assign a legal opinion request
    */
   async autoAssignLegalOpinion(
+    actor: AuthorizationActor,
     requestId: string,
     subscriberId: string,
     options?: {
@@ -157,12 +158,15 @@ export class RoutingIntegrationService {
       subscriberTier?: string;
     },
   ): Promise<AssignmentResult> {
-    return this.tryAutoAssign({
-      id: requestId,
-      requestType: RequestType.LEGAL_OPINION,
-      subscriberId,
-      ...options,
-    });
+    return this.tryAutoAssign(
+      {
+        id: requestId,
+        requestType: RequestType.LEGAL_OPINION,
+        subscriberId,
+        ...options,
+      },
+      actor,
+    );
   }
 
   /**

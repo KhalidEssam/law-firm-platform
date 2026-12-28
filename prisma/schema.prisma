@@ -1011,7 +1011,43 @@ model DocumentTemplate {
 // ============================================
 // LEGAL OPINION REQUESTS
 // ============================================
+enum OpinionWorkflow {
+  draft
+  submitted
+  under_review
+  assigned
+  research_phase
+  drafting
+  internal_review
+  revision_requested
+  revising
+  completed
+  cancelled
+  rejected
+}
+
+enum OpinionAudience {
+  evidence
+  internal
+  delivered
+}
+
+// Only a trusted settlement reconciler can supply this evidence. No HTTP writer.
+model OpinionSettlement {
+  opinionId    String   @id
+  reference    String   @unique
+  subscriberId String
+  amount       Decimal  @db.Decimal(18, 2)
+  currency     Currency
+  verifiedAt   DateTime
+  reversedAt   DateTime?
+  opinion      LegalOpinionRequest @relation(fields: [opinionId], references: [id], onDelete: Restrict)
+}
+
 model LegalOpinionRequest {
+  workflowStatus OpinionWorkflow?
+  settlement     OpinionSettlement?
+
   id                 String        @id @default(uuid())
   requestNumber      String        @unique
   subscriberId       String
@@ -1340,6 +1376,7 @@ model CallRequest {
 // SHARED REQUEST MODELS
 // ============================================
 model Document {
+  opinionAudience OpinionAudience?
   id         String @id @default(uuid())
   uploadedBy String
   fileName   String

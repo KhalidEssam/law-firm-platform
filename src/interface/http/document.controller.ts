@@ -1,3 +1,5 @@
+import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 // ============================================
 // DOCUMENT CONTROLLER
 // src/interface/http/document.controller.ts
@@ -49,6 +51,7 @@ import { DocumentStorageService } from '../../core/application/document/services
 @Controller('documents')
 export class DocumentController {
   constructor(
+    private readonly opinions: OpinionDocuments,
     private readonly uploadDocument: UploadDocumentUseCase,
     private readonly verifyDocument: VerifyDocumentUseCase,
     private readonly deleteDocument: DeleteDocumentUseCase,
@@ -76,7 +79,7 @@ export class DocumentController {
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.CREATED)
   async upload(
-    @CurrentUser('userId') userId: string,
+    @CurrentUser() actor: AuthorizationActor,
     @UploadedFile(
       new ParseFilePipe({
         validators: [
@@ -95,7 +98,8 @@ export class DocumentController {
     }
 
     const result = await this.uploadDocument.execute({
-      uploadedBy: userId,
+      uploadedBy: actor.userId,
+      actor,
       file: {
         buffer: file.buffer,
         originalName: file.originalname,
@@ -127,7 +131,7 @@ export class DocumentController {
   @UseInterceptors(FileInterceptor('file'))
   @HttpCode(HttpStatus.CREATED)
   async uploadToRequest(
-    @CurrentUser('userId') userId: string,
+    @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
     @UploadedFile(
@@ -146,7 +150,8 @@ export class DocumentController {
     }
 
     const result = await this.uploadDocument.execute({
-      uploadedBy: userId,
+      uploadedBy: actor.userId,
+      actor,
       file: {
         buffer: file.buffer,
         originalName: file.originalname,
@@ -254,9 +259,12 @@ export class DocumentController {
 
   @Get('request/:requestType/:requestId')
   async getByRequest(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
   ) {
+    if (requestType === 'legal_opinion')
+      return { data: await this.opinions.list(actor, requestId) };
     const documents = await this.getDocument.getByRequest(
       requestType as DocumentRequestType,
       requestId,
@@ -330,10 +338,16 @@ export class DocumentController {
   @Roles('admin', 'verifier')
   @Permissions('documents:verify')
   async verify(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query('legalOpinionId') opinionId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Body('notes') notes?: string,
   ) {
+    if (opinionId) {
+      await this.opinions.change(actor, opinionId, id, 'verify');
+      return { id, isVerified: true };
+    }
     const doc = await this.verifyDocument.verify({
       documentId: id,
       verifiedBy: userId,
@@ -409,10 +423,17 @@ export class DocumentController {
   @Permissions('documents:delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query('legalOpinionId') opinionId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Query('hardDelete') hardDelete?: string,
   ) {
+    if (opinionId) {
+      if (hardDelete === 'true')
+        throw new BadRequestException('Opinion purge is disabled');
+      return this.opinions.change(actor, opinionId, id, 'delete');
+    }
     await this.deleteDocument.execute({
       documentId: id,
       deletedBy: userId,

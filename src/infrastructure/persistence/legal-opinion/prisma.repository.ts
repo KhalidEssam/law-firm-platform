@@ -1,23 +1,3 @@
-// ============================================
-// PRISMA LEGAL OPINION REQUEST REPOSITORY
-// Infrastructure Layer - Database Implementation
-// ============================================
-
-import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  Prisma,
-  RequestStatus as PrismaRequestStatus,
-  PaymentStatus as PrismaPaymentStatus,
-} from '@prisma/client';
-
-import {
-  ILegalOpinionRequestRepository,
-  OpinionRequestFilters,
-  PaginationParams,
-  PaginatedResult,
-  OpinionStatistics,
-} from '../../../core/domain/legal-opinion/port/legal-opinion-request.repository.interface';
 import { LegalOpinionRequest } from '../../../core/domain/legal-opinion/entities/legal-opinion-request.entity';
 import { OpinionRequestId } from '../../../core/domain/legal-opinion/value-objects/opinion-requestid.vo';
 import { OpinionNumber } from '../../../core/domain/legal-opinion/value-objects/opinion-number.vo';
@@ -38,560 +18,396 @@ import { Money } from '../../../core/domain/legal-opinion/value-objects/money.vo
 import { ConfidentialityLevel } from '../../../core/domain/legal-opinion/value-objects/confidentiality-level.vo';
 import { OpinionType } from '../../../core/domain/legal-opinion/value-objects/opinion-type.vo';
 import { DeliveryFormat } from '../../../core/domain/legal-opinion/value-objects/delivery-format.vo';
-/**
- * Prisma Repository Implementation (Adapted to Current Schema)
- *
- * Maps between Domain entities and your existing database schema:
- *
- * Domain Entity Field → Database Field
- * - opinionNumber → requestNumber
- * - clientId → subscriberId
- * - assignedLawyerId → assignedProviderId
- * - legalQuestion → description
- * - backgroundContext → caseDetails (JSON)
- * - relevantFacts → caseDetails (JSON)
- * - etc.
- */
-
-@Injectable()
-export class PrismaLegalOpinionRequestRepository
-  implements ILegalOpinionRequestRepository
-{
-  constructor(private readonly prisma: PrismaService) {}
-
-  // ============================================
-  // BASIC CRUD OPERATIONS
-  // ============================================
-
-  async save(opinion: LegalOpinionRequest): Promise<LegalOpinionRequest> {
-    const data = this.toPrisma(opinion);
-
-    const created = await this.prisma.legalOpinionRequest.create({
-      data,
-      include: this.getIncludeRelations(),
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Prisma,
+  type OpinionWorkflow,
+  type RequestStatus,
+  type LegalOpinionRequest as OpinionRow,
+  type Currency,
+} from '@prisma/client';
+import type {
+  OpinionTransaction,
+  OpinionQuery,
+  OpinionScope,
+  OpinionFile,
+  Audience,
+} from '../../../core/domain/legal-opinion/port/legal-opinion.uow';
+const sharedStatus: Record<OpinionWorkflow, RequestStatus> = {
+  draft: 'pending',
+  submitted: 'pending',
+  under_review: 'pending',
+  assigned: 'assigned',
+  research_phase: 'in_progress',
+  drafting: 'in_progress',
+  internal_review: 'in_progress',
+  revision_requested: 'in_progress',
+  revising: 'in_progress',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  rejected: 'cancelled',
+};
+type Where = Prisma.LegalOpinionRequestWhereInput;
+function scoped(scope: OpinionScope): Where {
+  const where: Where = { deletedAt: null };
+  if (scope.kind === 'client') where.subscriberId = scope.userId;
+  if (scope.kind === 'professional') where.assignedProviderId = scope.userId;
+  if (scope.kind === 'participant')
+    where.OR = [
+      { subscriberId: scope.userId },
+      { assignedProviderId: scope.userId },
+    ];
+  return where;
+}
+function filters(q: OpinionQuery): Where {
+  const AND: Where[] = [];
+  if (q.clientId) AND.push({ subscriberId: q.clientId });
+  if (q.assignedLawyerId) AND.push({ assignedProviderId: q.assignedLawyerId });
+  if (q.status) {
+    const states = Array.isArray(q.status) ? q.status : [q.status];
+    AND.push({
+      OR: states.map((state) => ({
+        workflowStatus:
+          state === 'reconciliation_required'
+            ? null
+            : (state as OpinionWorkflow),
+      })),
     });
-
-    return this.toDomain(created);
   }
-
-  async update(opinion: LegalOpinionRequest): Promise<LegalOpinionRequest> {
-    const data = this.toPrisma(opinion);
-    const { id: _id, ...updateData } = data;
-
-    const updated = await this.prisma.legalOpinionRequest.update({
-      where: { id: opinion.id.getValue() },
-      data: updateData,
-      include: this.getIncludeRelations(),
-    });
-
-    return this.toDomain(updated);
-  }
-
-  async findById(id: OpinionRequestId): Promise<LegalOpinionRequest | null> {
-    const opinion = await this.prisma.legalOpinionRequest.findUnique({
-      where: { id: id.getValue() },
-      include: this.getIncludeRelations(),
-    });
-
-    return opinion ? this.toDomain(opinion) : null;
-  }
-
-  async findByOpinionNumber(
-    opinionNumber: string,
-  ): Promise<LegalOpinionRequest | null> {
-    // Schema uses 'requestNumber' instead of 'opinionNumber'
-    const opinion = await this.prisma.legalOpinionRequest.findUnique({
-      where: { requestNumber: opinionNumber },
-      include: this.getIncludeRelations(),
-    });
-
-    return opinion ? this.toDomain(opinion) : null;
-  }
-
-  async findAll(
-    filters?: OpinionRequestFilters,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    const where = this.buildWhereClause(filters);
-    const { skip, take, orderBy } = this.buildPaginationClause(pagination);
-
-    const [opinions, total] = await Promise.all([
-      this.prisma.legalOpinionRequest.findMany({
-        where,
-        skip,
-        take,
-        orderBy,
-        include: this.getIncludeRelations(),
-      }),
-      this.prisma.legalOpinionRequest.count({ where }),
-    ]);
-
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-
-    return {
-      data: opinions.map((o) => this.toDomain(o)),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-        hasNext: page * limit < total,
-        hasPrevious: page > 1,
-      },
-    };
-  }
-
-  async delete(id: OpinionRequestId): Promise<boolean> {
-    try {
-      await this.prisma.legalOpinionRequest.update({
-        where: { id: id.getValue() },
-        data: { deletedAt: new Date() },
+  for (const field of ['opinionType', 'priority'] as const) {
+    const input = q[field];
+    if (input)
+      AND.push({
+        OR: (Array.isArray(input) ? input : [input]).map((value) => ({
+          caseDetails: { path: [field], equals: value },
+        })),
       });
-      return true;
-    } catch {
-      return false;
-    }
   }
-
-  // ============================================
-  // QUERY BY USER
-  // ============================================
-
-  async findByClientId(
-    clientId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    return this.findAll({ clientId: clientId.getValue() }, pagination);
-  }
-
-  async findByLawyerId(
-    lawyerId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    return this.findAll({ assignedLawyerId: lawyerId.getValue() }, pagination);
-  }
-
-  // ============================================
-  // SPECIALIZED QUERIES
-  // ============================================
-
-  async findOverdue(
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    // For now, return all in-progress opinions
-    // You can enhance this with SLA logic later
-    return this.findAll(
-      { status: OpinionStatus.DRAFTING as any }, // Map to 'in_progress' in your schema
-      pagination,
+  if (q.searchTerm)
+    AND.push({
+      OR: ['subject', 'description', 'requestNumber'].map((field) => ({
+        [field]: { contains: q.searchTerm, mode: 'insensitive' },
+      })),
+    });
+  if (q.isPaid !== undefined)
+    AND.push({ paymentStatus: q.isPaid ? 'paid' : { not: 'paid' } });
+  if (q.isOverdue !== undefined)
+    AND.push(q.isOverdue ? overdue() : { NOT: overdue() });
+  return { deletedAt: null, AND };
+}
+function overdue(): Where {
+  return {
+    workflowStatus: { notIn: ['completed', 'cancelled', 'rejected', 'draft'] },
+    slaDeadline: { lt: new Date() },
+  };
+}
+export class OpinionRepository implements OpinionTransaction {
+  constructor(private readonly db: Prisma.TransactionClient) {}
+  async eligible(
+    id: string,
+    accepting: boolean,
+    roles: string[] = ['lawyer', 'provider'],
+  ) {
+    if (!id?.trim()) return false;
+    const lawyer = roles.includes('lawyer'),
+      provider = roles.includes('provider');
+    const grants = await this.db.$queryRaw<{ name: string }[]>`
+ SELECT r.name FROM "User" u JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"
+ WHERE u.id=${id} AND u."profileStatus"='active' AND u."deletedAt" IS NULL AND ur."deletedAt" IS NULL AND r."deletedAt" IS NULL
+ AND ((${lawyer} AND r.name='lawyer') OR (${provider} AND r.name='provider')) FOR SHARE OF u,ur,r`;
+    if (!grants.length) return false;
+    // Independent lawyers have no provider team. A disabled team must never be treated as independent.
+    const teams = await this.db.$queryRaw<{ active: boolean }[]>`
+ SELECT (pu."deletedAt" IS NULL AND pu."isActive" AND (NOT ${accepting} OR pu."canAcceptRequests")
+ AND p."isActive" AND p."deletedAt" IS NULL AND p."verificationStatus"='approved') AS active
+ FROM "ProviderUser" pu JOIN "ProviderProfile" p ON p.id=pu."providerId"
+ WHERE pu."userId"=${id} FOR SHARE OF pu,p`;
+    if (teams.length) return teams.some((t) => t.active);
+    return (
+      grants.some((r) => r.name === 'lawyer') &&
+      !(await this.db.providerProfile.findUnique({
+        where: { userId: id },
+        select: { id: true },
+      }))
     );
   }
-
-  async findUnpaid(
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    const where: Prisma.LegalOpinionRequestWhereInput = {
-      status: PrismaRequestStatus.completed,
-
-      paymentStatus: PrismaPaymentStatus.pending,
-      deletedAt: null,
-    };
-
-    const { skip, take, orderBy } = this.buildPaginationClause(pagination);
-
-    const [opinions, total] = await Promise.all([
-      this.prisma.legalOpinionRequest.findMany({
-        where,
-        skip,
-        take,
-        orderBy,
-        include: this.getIncludeRelations(),
-      }),
-      this.prisma.legalOpinionRequest.count({ where }),
-    ]);
-
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-
+  async find(id: string, scope: OpinionScope, lock: boolean) {
+    const row = await this.db.legalOpinionRequest.findFirst({
+      where: { ...scoped(scope), id },
+    });
+    if (!row) return null;
+    if (lock)
+      await this.db
+        .$queryRaw`SELECT id FROM "LegalOpinionRequest" WHERE id=${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (
+      scope.kind === 'professional' ||
+      (scope.kind === 'participant' && row.subscriberId !== scope.userId)
+    ) {
+      if (!(await this.eligible(scope.userId, false, scope.roles))) return null;
+    }
+    return this.toDomain(row);
+  }
+  async list(scope: OpinionScope, q: OpinionQuery) {
+    if (
+      scope.kind === 'professional' &&
+      !(await this.eligible(scope.userId, false, scope.roles))
+    )
+      throw new NotFoundException();
+    const where = { AND: [scoped(scope), filters(q)] };
+    const page = q.page ?? 1,
+      limit = q.limit ?? 10,
+      sort = q.sortBy ?? 'createdAt';
+    const rows = await this.db.legalOpinionRequest.findMany({
+      where,
+      skip: (page - 1) * limit,
+      take: limit,
+      orderBy: [
+        {
+          [sort === 'status' ? 'workflowStatus' : sort]: q.sortOrder ?? 'desc',
+        },
+        { id: 'asc' },
+      ],
+    });
+    const total = await this.db.legalOpinionRequest.count({ where }),
+      totalPages = Math.ceil(total / limit);
     return {
-      data: opinions.map((o) => this.toDomain(o)),
+      data: rows.map((row) => this.toDomain(row)),
       pagination: {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
-        hasNext: page * limit < total,
+        totalPages,
+        hasNext: page < totalPages,
         hasPrevious: page > 1,
       },
     };
   }
+  async statistics(q: OpinionQuery) {
+    const where = filters(q);
 
-  async findByStatuses(
-    statuses: OpinionStatus[],
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    // Map domain statuses to database statuses
-    statuses.map((s) => this.mapDomainStatusToDb(s));
-
-    return this.findAll({ status: statuses as any }, pagination);
-  }
-
-  async findByPriority(
-    _priority: OpinionPriority,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<LegalOpinionRequest>> {
-    // Schema doesn't have priority field yet - return all for now
-    return this.findAll({}, pagination);
-  }
-
-  // ============================================
-  // COUNTS & STATISTICS
-  // ============================================
-
-  async count(filters?: OpinionRequestFilters): Promise<number> {
-    const where = this.buildWhereClause(filters);
-    return this.prisma.legalOpinionRequest.count({ where });
-  }
-
-  async getStatistics(
-    filters?: OpinionRequestFilters,
-  ): Promise<OpinionStatistics> {
-    const where = this.buildWhereClause(filters);
-
-    // Get total count
-    const total = await this.prisma.legalOpinionRequest.count({ where });
-
-    // Get counts by status
-    const statusCounts = await this.prisma.legalOpinionRequest.groupBy({
-      by: ['status'],
-      where,
-      _count: true,
+    const overdueCount = await this.db.legalOpinionRequest.count({
+      where: { AND: [where, overdue()] },
     });
-    const byStatus: Record<string, number> = {};
-    statusCounts.forEach((item) => {
-      byStatus[item.status] = item._count;
-    });
-
-    // Your schema doesn't have type/priority fields
-    // Return empty objects for now
-    const byType: Record<string, number> = {};
-    const byPriority: Record<string, number> = {};
-
-    // Payment stats
-    const paidCount = await this.prisma.legalOpinionRequest.count({
-      where: { ...where, paymentStatus: PrismaPaymentStatus.paid },
-    });
-
-    const unpaidCount = await this.prisma.legalOpinionRequest.count({
-      where: { ...where, paymentStatus: { in: [PrismaPaymentStatus.pending] } },
-    });
-
-    // Revenue statistics
-
-    const revenueStats = await this.prisma.legalOpinionRequest.aggregate({
-      where: {
-        ...where,
-        quoteAmount: { not: null },
-        paymentStatus: PrismaPaymentStatus.paid,
-      },
-      _sum: { quoteAmount: true },
-      _avg: { quoteAmount: true },
-    });
-
-    // Calculate average completion time
-    const completedOpinions = await this.prisma.legalOpinionRequest.findMany({
-      where: {
-        ...where,
-        status: 'completed',
-      },
-      select: {
-        submittedAt: true,
-        completedAt: true,
-      },
-    });
-
-    let averageCompletionTime = 0;
-    if (completedOpinions.length > 0) {
-      const totalHours = completedOpinions.reduce((sum, opinion) => {
-        if (opinion.submittedAt && opinion.completedAt) {
-          const hours =
-            (opinion.completedAt.getTime() - opinion.submittedAt.getTime()) /
-            (1000 * 60 * 60);
-          return sum + hours;
+    const byStatus: Record<string, number> = Object.create(null),
+      byType: Record<string, number> = Object.create(null),
+      byPriority: Record<string, number> = Object.create(null);
+    let hours = 0,
+      completed = 0,
+      totalRevenue = 0,
+      paidCount = 0;
+    let cursor: string | undefined;
+    let total = 0;
+    // Bound memory while grouping the two JSON dimensions.
+    for (;;) {
+      const rows = await this.db.legalOpinionRequest.findMany({
+        where,
+        select: {
+          id: true,
+          workflowStatus: true,
+          caseDetails: true,
+          submittedAt: true,
+          completedAt: true,
+          paymentStatus: true,
+          quoteAmount: true,
+        },
+        take: 200,
+        orderBy: { id: 'asc' },
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      total += rows.length;
+      for (const row of rows) {
+        const data = row.caseDetails as Prisma.JsonObject | null;
+        for (const [group, value] of [
+          [byStatus, row.workflowStatus ?? 'reconciliation_required'],
+          [
+            byType,
+            typeof data?.opinionType === 'string'
+              ? data.opinionType
+              : 'unknown',
+          ],
+          [
+            byPriority,
+            typeof data?.priority === 'string' ? data.priority : 'unknown',
+          ],
+        ] as const)
+          group[value] = (group[value] ?? 0) + 1;
+        if (row.completedAt) {
+          completed++;
+          hours +=
+            (row.completedAt.getTime() - row.submittedAt.getTime()) / 3600000;
         }
-        return sum;
-      }, 0);
-      averageCompletionTime = totalHours / completedOpinions.length;
+        if (row.paymentStatus === 'paid') {
+          paidCount++;
+          totalRevenue += row.quoteAmount ?? 0;
+        }
+      }
+      if (rows.length < 200) break;
+      cursor = rows[rows.length - 1].id;
     }
-
     return {
       total,
       byStatus,
       byType,
       byPriority,
-      averageCompletionTime,
-      overdueCount: 0, // Implement SLA logic later
+      overdueCount,
       paidCount,
-      unpaidCount,
-      totalRevenue: revenueStats._sum.quoteAmount || 0,
-      averageRevenue: revenueStats._avg.quoteAmount || 0,
+      unpaidCount: total - paidCount,
+      totalRevenue,
+      averageRevenue: paidCount ? totalRevenue / paidCount : 0,
+      averageCompletionTime: completed ? hours / completed : 0,
     };
   }
-
-  async countByClientId(clientId: UserId): Promise<number> {
-    return this.count({ clientId: clientId.getValue() });
-  }
-
-  async countByLawyerId(lawyerId: UserId): Promise<number> {
-    return this.count({ assignedLawyerId: lawyerId.getValue() });
-  }
-
-  async getLawyerWorkload(lawyerId: UserId): Promise<number> {
-    return this.prisma.legalOpinionRequest.count({
-      where: {
-        assignedProviderId: lawyerId.getValue(),
-        status: {
-          in: [
-            PrismaRequestStatus.in_progress,
-            PrismaRequestStatus.quote_accepted,
-          ],
+  async save(opinion: LegalOpinionRequest, create: boolean) {
+    const workflowStatus = opinion.status.getValue();
+    if (workflowStatus === OpinionStatus.RECONCILIATION_REQUIRED)
+      throw new ConflictException();
+    const id = opinion.id.getValue();
+    const data = {
+      assignedProviderId: opinion.assignedLawyerId?.getValue() ?? null,
+      workflowStatus,
+      status: sharedStatus[workflowStatus],
+      subject: opinion.subject.getValue(),
+      description: opinion.legalQuestion.getValue(),
+      quoteAmount: opinion.estimatedCost?.getAmount(),
+      quoteCurrency: opinion.estimatedCost?.getCurrency() as
+        | Currency
+        | undefined,
+      paymentStatus: opinion.isPaid ? ('paid' as const) : undefined,
+      paymentReference: opinion.paymentReference,
+      slaDeadline: opinion.expectedCompletionDate,
+      submittedAt: opinion.submittedAt,
+      completedAt: opinion.completedAt,
+      deliveredAt: opinion.actualDeliveryDate,
+      caseDetails: this.details(opinion),
+    };
+    if (create)
+      await this.db.legalOpinionRequest.create({
+        data: {
+          ...data,
+          id,
+          requestNumber: opinion.opinionNumber.getValue(),
+          subscriberId: opinion.clientId.getValue(),
         },
-        deletedAt: null,
-      },
-    });
-  }
-
-  // ============================================
-  // BATCH OPERATIONS
-  // ============================================
-
-  async findNeedingSLAUpdate(): Promise<LegalOpinionRequest[]> {
-    // Implement SLA logic based on your business rules
-    const opinions = await this.prisma.legalOpinionRequest.findMany({
-      where: {
-        status: { in: ['in_progress', 'quote_accepted'] },
-        deletedAt: null,
-      },
-      include: this.getIncludeRelations(),
-    });
-
-    return opinions.map((o) => this.toDomain(o));
-  }
-
-  async batchUpdate(
-    opinions: LegalOpinionRequest[],
-  ): Promise<LegalOpinionRequest[]> {
-    const updates = opinions.map((opinion) => {
-      const data = this.toPrisma(opinion);
-      const { id: _id, ...updateData } = data;
-
-      return this.prisma.legalOpinionRequest.update({
-        where: { id: opinion.id.getValue() },
-        data: updateData,
-        include: this.getIncludeRelations(),
       });
-    });
-
-    const updated = await Promise.all(updates);
-    return updated.map((o) => this.toDomain(o));
+    else
+      await this.db.legalOpinionRequest.update({
+        where: { id, deletedAt: null },
+        data,
+      });
   }
-
-  // ============================================
-  // EXISTENCE CHECKS
-  // ============================================
-
-  async exists(id: OpinionRequestId): Promise<boolean> {
-    const count = await this.prisma.legalOpinionRequest.count({
-      where: { id: id.getValue() },
+  async remove(id: string) {
+    await this.db.legalOpinionRequest.update({
+      where: { id, deletedAt: null },
+      data: { deletedAt: new Date() },
     });
-    return count > 0;
   }
-
-  async existsByOpinionNumber(opinionNumber: string): Promise<boolean> {
-    const count = await this.prisma.legalOpinionRequest.count({
-      where: { requestNumber: opinionNumber },
+  async settlementMatches(opinion: LegalOpinionRequest, reference: string) {
+    const estimate = opinion.estimatedCost;
+    if (!reference?.trim() || !estimate) return false;
+    const rows = await this.db.$queryRaw<{ reference: string }[]>`
+ SELECT reference FROM "OpinionSettlement" WHERE "opinionId"=${opinion.id.getValue()} AND reference=${reference}
+ AND "subscriberId"=${opinion.clientId.getValue()} AND "currency"::text=${estimate.getCurrency()} AND amount=${new Prisma.Decimal(estimate.getAmount())}
+ AND "reversedAt" IS NULL AND "verifiedAt"<=CURRENT_TIMESTAMP FOR SHARE`;
+    return rows.length === 1;
+  }
+  async history(
+    legalOpinionId: string,
+    changedBy: string,
+    fromStatus: string | undefined,
+    toStatus: string,
+    reason?: string,
+  ) {
+    await this.db.requestStatusHistory.create({
+      data: { legalOpinionId, changedBy, fromStatus, toStatus, reason },
     });
-    return count > 0;
   }
-
-  // ============================================
-  // PRIVATE HELPER METHODS
-  // ============================================
-
-  /**
-   * Build WHERE clause from filters
-   */
-  private buildWhereClause(
-    filters?: OpinionRequestFilters,
-  ): Prisma.LegalOpinionRequestWhereInput {
-    if (!filters) return { deletedAt: null };
-
-    const where: Prisma.LegalOpinionRequestWhereInput = {
+  async audit(
+    entityId: string,
+    userId: string,
+    action: string,
+    details?: Record<string, string | null>,
+  ) {
+    await this.db.auditLog.create({
+      data: {
+        userId,
+        action: 'opinion.' + action,
+        entityType: 'legal_opinion',
+        entityId,
+        details,
+      },
+    });
+  }
+  private fileScope(legalOpinionId: string): Prisma.DocumentWhereInput {
+    return {
+      legalOpinionId,
+      consultationId: null,
+      litigationCaseId: null,
+      serviceRequestId: null,
+      supportTicketId: null,
       deletedAt: null,
     };
-
-    // Client ID (schema uses subscriberId)
-    if (filters.clientId) {
-      where.subscriberId = filters.clientId;
-    }
-
-    // Assigned Lawyer ID (schema uses assignedProviderId)
-    if (filters.assignedLawyerId) {
-      where.assignedProviderId = filters.assignedLawyerId;
-    }
-
-    // Status - map domain statuses to database statuses
-    if (filters.status) {
-      const dbStatuses = Array.isArray(filters.status)
-        ? filters.status.map((s) => this.mapDomainStatusToDb(s))
-        : this.mapDomainStatusToDb(filters.status);
-      where.status = Array.isArray(dbStatuses)
-        ? { in: dbStatuses }
-        : dbStatuses;
-    }
-
-    // Payment status
-    if (filters.isPaid !== undefined) {
-      where.paymentStatus = filters.isPaid
-        ? PrismaPaymentStatus.paid
-        : { in: [PrismaPaymentStatus.pending] };
-    }
-
-    // Search term (search in subject and description)
-    if (filters.searchTerm) {
-      where.OR = [
-        { subject: { contains: filters.searchTerm, mode: 'insensitive' } },
-        { description: { contains: filters.searchTerm, mode: 'insensitive' } },
-      ];
-    }
-
-    // Date ranges
-    if (filters.submittedFrom || filters.submittedTo) {
-      where.submittedAt = {};
-      if (filters.submittedFrom) {
-        where.submittedAt.gte = filters.submittedFrom;
-      }
-      if (filters.submittedTo) {
-        where.submittedAt.lte = filters.submittedTo;
-      }
-    }
-
-    if (filters.completedFrom || filters.completedTo) {
-      where.completedAt = {};
-      if (filters.completedFrom) {
-        where.completedAt.gte = filters.completedFrom;
-      }
-      if (filters.completedTo) {
-        where.completedAt.lte = filters.completedTo;
-      }
-    }
-
-    return where;
+  }
+  async files(id: string, audiences: Audience[], fileId?: string) {
+    return this.db.document.findMany({
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        opinionAudience: { in: audiences },
+      },
+      orderBy: { uploadedAt: 'desc' },
+    });
+  }
+  async saveFile(
+    legalOpinionId: string,
+    opinionAudience: Audience,
+    file: OpinionFile,
+  ) {
+    const {
+      id,
+      uploadedBy,
+      fileName,
+      fileType,
+      fileSize,
+      fileUrl,
+      description,
+      uploadedAt,
+    } = file;
+    await this.db.document.create({
+      data: {
+        id,
+        legalOpinionId,
+        opinionAudience,
+        uploadedBy,
+        fileName,
+        fileType,
+        fileSize,
+        fileUrl,
+        description,
+        uploadedAt,
+      },
+    });
+  }
+  async changeFile(id: string, fileId: string, action: 'verify' | 'delete') {
+    const { count } = await this.db.document.updateMany({
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        opinionAudience: { not: null },
+      },
+      data:
+        action === 'delete' ? { deletedAt: new Date() } : { isVerified: true },
+    });
+    return count === 1;
   }
 
-  /**
-   * Build pagination and sorting clause
-   */
-  private buildPaginationClause(pagination?: PaginationParams) {
-    const page = pagination?.page || 1;
-    const limit = pagination?.limit || 10;
-    const skip = (page - 1) * limit;
-    const take = limit;
-
-    const sortBy = pagination?.sortBy || 'createdAt';
-    const sortOrder = pagination?.sortOrder || 'desc';
-
-    const orderBy = { [sortBy]: sortOrder };
-
-    return { skip, take, orderBy };
-  }
-
-  /**
-   * Get relations to include in queries
-   */
-  private getIncludeRelations() {
+  private details(opinion: LegalOpinionRequest) {
     return {
-      subscriber: true,
-      assignedProvider: true,
-      documents: true,
-      messages: true,
-      statusHistory: true,
-      rating: true,
-    };
-  }
-
-  /**
-   * Map Domain Status to Database Status
-   *
-   * Domain → Database
-   * DRAFT → pending
-   * SUBMITTED → pending
-   * ASSIGNED → quote_sent
-   * IN_PROGRESS → in_progress
-   * COMPLETED → completed
-   * CANCELLED → cancelled
-   */
-  private mapDomainStatusToDb(
-    status: OpinionStatus | string,
-  ): PrismaRequestStatus {
-    const statusMap: Record<string, PrismaRequestStatus> = {
-      [OpinionStatus.DRAFT]: PrismaRequestStatus.pending,
-
-      [OpinionStatus.SUBMITTED]: PrismaRequestStatus.pending,
-
-      [OpinionStatus.UNDER_REVIEW]: PrismaRequestStatus.pending,
-
-      [OpinionStatus.ASSIGNED]: PrismaRequestStatus.quote_sent,
-
-      [OpinionStatus.RESEARCH_PHASE]: PrismaRequestStatus.quote_accepted,
-
-      [OpinionStatus.DRAFTING]: PrismaRequestStatus.in_progress,
-
-      [OpinionStatus.INTERNAL_REVIEW]: PrismaRequestStatus.in_progress,
-
-      [OpinionStatus.REVISION_REQUESTED]: PrismaRequestStatus.in_progress,
-
-      [OpinionStatus.REVISING]: PrismaRequestStatus.in_progress,
-
-      [OpinionStatus.COMPLETED]: PrismaRequestStatus.completed,
-
-      [OpinionStatus.CANCELLED]: PrismaRequestStatus.cancelled,
-
-      [OpinionStatus.REJECTED]: PrismaRequestStatus.cancelled,
-    };
-
-    return statusMap[status] || PrismaRequestStatus.pending;
-  }
-
-  /**
-   * Map Database Status to Domain Status
-   */
-  private mapDbStatusToDomain(dbStatus: string): OpinionStatus {
-    const statusMap: Record<string, OpinionStatus> = {
-      [PrismaRequestStatus.pending]: OpinionStatus.SUBMITTED,
-
-      [PrismaRequestStatus.quote_sent]: OpinionStatus.ASSIGNED,
-
-      [PrismaRequestStatus.quote_accepted]: OpinionStatus.RESEARCH_PHASE,
-
-      [PrismaRequestStatus.in_progress]: OpinionStatus.DRAFTING,
-
-      [PrismaRequestStatus.completed]: OpinionStatus.COMPLETED,
-
-      [PrismaRequestStatus.disputed]: OpinionStatus.REVISION_REQUESTED,
-
-      [PrismaRequestStatus.cancelled]: OpinionStatus.CANCELLED,
-    };
-
-    return statusMap[dbStatus] || OpinionStatus.SUBMITTED;
-  }
-
-  /**
-   * Map Domain Entity to Prisma Model
-   */
-  private toPrisma(opinion: LegalOpinionRequest): any {
-    // Store complex domain objects in JSON
-    const caseDetails = {
+      requestedDeliveryDate: opinion.requestedDeliveryDate?.toISOString(),
+      assignedAt: opinion.assignedAt?.toISOString(),
+      researchStartedAt: opinion.researchStartedAt?.toISOString(),
+      draftCompletedAt: opinion.draftCompletedAt?.toISOString(),
+      draftVersion: opinion.draftVersion,
+      finalVersion: opinion.finalVersion,
       opinionType: opinion.opinionType.getValue(),
       backgroundContext: opinion.backgroundContext.getValue(),
       relevantFacts: opinion.relevantFacts.getValue(),
@@ -609,42 +425,13 @@ export class PrismaLegalOpinionRequestRepository
       includeCitations: opinion.includeCitations,
       includeRecommendations: opinion.includeRecommendations,
     };
-
-    return {
-      id: opinion.id.getValue(),
-      requestNumber: opinion.opinionNumber.toString(),
-      subscriberId: opinion.clientId.getValue(),
-      assignedProviderId: opinion.assignedLawyerId?.getValue() || null,
-      subject: opinion.subject.getValue(),
-      description: opinion.legalQuestion.getValue(),
-      caseDetails,
-      status: this.mapDomainStatusToDb(opinion.status.getValue()),
-      quoteAmount:
-        opinion.estimatedCost?.getAmount() ||
-        opinion.finalCost?.getAmount() ||
-        null,
-      quoteCurrency:
-        opinion.estimatedCost?.getCurrency() ||
-        opinion.finalCost?.getCurrency() ||
-        'SAR',
-      paymentStatus: opinion.isPaid
-        ? PrismaPaymentStatus.paid
-        : PrismaPaymentStatus.pending,
-      paymentReference: opinion.paymentReference || null,
-      submittedAt: opinion.submittedAt || new Date(),
-      completedAt: opinion.completedAt || null,
-      createdAt: opinion.createdAt,
-      updatedAt: opinion.updatedAt,
-      deletedAt: opinion.deletedAt || null,
-    };
   }
-
-  /**
-   * Map Prisma Model to Domain Entity
-   */
-  private toDomain(data: any): LegalOpinionRequest {
+  private toDomain(data: OpinionRow): LegalOpinionRequest {
     // Extract from JSON caseDetails
-    const caseDetails = data.caseDetails || {};
+    const caseDetails = (data.caseDetails ?? {}) as Partial<
+      ReturnType<OpinionRepository['details']>
+    >;
+    const date = (value?: string) => (value ? new Date(value) : undefined);
 
     // Build jurisdiction
     const jurisdiction = Jurisdiction.create({
@@ -660,7 +447,7 @@ export class PrismaLegalOpinionRequestRepository
       : undefined;
 
     const finalCost =
-      data.paymentStatus === PrismaPaymentStatus.paid && data.quoteAmount
+      data.paymentStatus === 'paid' && data.quoteAmount
         ? Money.create(data.quoteAmount, data.quoteCurrency || 'SAR')
         : undefined;
 
@@ -694,13 +481,15 @@ export class PrismaLegalOpinionRequestRepository
       priority: OpinionPriorityVO.create(
         caseDetails.priority || OpinionPriority.STANDARD,
       ),
-      requestedDeliveryDate: undefined,
-      actualDeliveryDate: data.deliveredAt,
+      requestedDeliveryDate: date(caseDetails.requestedDeliveryDate),
+      actualDeliveryDate: data.deliveredAt ?? undefined,
 
       // Status & Workflow
-      status: OpinionStatusVO.create(this.mapDbStatusToDomain(data.status)),
-      draftVersion: 0,
-      finalVersion: data.status === 'completed' ? 1 : undefined,
+      status: OpinionStatusVO.create(
+        data.workflowStatus ?? OpinionStatus.RECONCILIATION_REQUIRED,
+      ),
+      draftVersion: caseDetails.draftVersion ?? 0,
+      finalVersion: caseDetails.finalVersion,
 
       // Deliverables
       deliveryFormat: DeliveryFormatVO.create(
@@ -713,26 +502,17 @@ export class PrismaLegalOpinionRequestRepository
       // Pricing
       estimatedCost,
       finalCost,
-      isPaid: data.paymentStatus === PrismaPaymentStatus.paid,
-      paymentReference: data.paymentReference,
+      isPaid: data.paymentStatus === 'paid',
+      paymentReference: data.paymentReference ?? undefined,
 
       // Timestamps
-      submittedAt: data.submittedAt,
-      assignedAt:
-        data.status === PrismaRequestStatus.quote_sent ||
-        data.status === PrismaRequestStatus.in_progress
-          ? data.updatedAt
-          : undefined,
-      researchStartedAt:
-        data.status === PrismaRequestStatus.in_progress
-          ? data.updatedAt
-          : undefined,
-      draftCompletedAt:
-        data.status === PrismaRequestStatus.completed
-          ? data.completedAt
-          : undefined,
-      completedAt: data.completedAt,
-      expectedCompletionDate: data.quoteValidUntil,
+      submittedAt:
+        data.workflowStatus === 'draft' ? undefined : data.submittedAt,
+      assignedAt: date(caseDetails.assignedAt),
+      researchStartedAt: date(caseDetails.researchStartedAt),
+      draftCompletedAt: date(caseDetails.draftCompletedAt),
+      completedAt: data.completedAt ?? undefined,
+      expectedCompletionDate: data.slaDeadline ?? undefined,
 
       // Metadata
       confidentialityLevel: ConfidentialityLevel.create(
@@ -743,7 +523,7 @@ export class PrismaLegalOpinionRequestRepository
 
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
-      deletedAt: data.deletedAt,
+      deletedAt: data.deletedAt ?? undefined,
     });
   }
 }

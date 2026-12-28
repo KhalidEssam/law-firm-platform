@@ -6,6 +6,7 @@
 // import { DomainException } from '../shared/domain-exception';
 
 export enum OpinionStatus {
+  RECONCILIATION_REQUIRED = 'reconciliation_required',
   DRAFT = 'draft',
   SUBMITTED = 'submitted',
   UNDER_REVIEW = 'under_review',
@@ -80,6 +81,7 @@ export class OpinionStatusVO {
   // Get display label
   getLabel(): string {
     const labels: Record<OpinionStatus, string> = {
+      reconciliation_required: 'Reconciliation required',
       [OpinionStatus.DRAFT]: 'Draft',
       [OpinionStatus.SUBMITTED]: 'Submitted',
       [OpinionStatus.UNDER_REVIEW]: 'Under Review',
@@ -99,6 +101,7 @@ export class OpinionStatusVO {
   // Get color for UI
   getColor(): string {
     const colors: Record<OpinionStatus, string> = {
+      reconciliation_required: 'gray',
       [OpinionStatus.DRAFT]: 'gray',
       [OpinionStatus.SUBMITTED]: 'blue',
       [OpinionStatus.UNDER_REVIEW]: 'yellow',

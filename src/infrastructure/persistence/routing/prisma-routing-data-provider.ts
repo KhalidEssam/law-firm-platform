@@ -271,14 +271,9 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         );
 
       case 'legal_opinion':
-        await this.prisma.legalOpinionRequest.update({
-          where: { id: data.requestId },
-          data: {
-            assignedProviderId: data.providerId,
-            status: RequestStatus.assigned,
-          },
-        });
-        break;
+        throw new BadRequestException(
+          'Legal opinions require the authorized assignment command',
+        );
 
       case 'service':
         await this.prisma.serviceRequest.update({
@@ -325,11 +320,9 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
         );
 
       case 'legal_opinion':
-        await this.prisma.legalOpinionRequest.update({
-          where: { id: data.requestId },
-          data: { assignedProviderId: data.providerId },
-        });
-        break;
+        throw new BadRequestException(
+          'Legal opinions require the authorized assignment command',
+        );
 
       case 'service':
         await this.prisma.serviceRequest.update({

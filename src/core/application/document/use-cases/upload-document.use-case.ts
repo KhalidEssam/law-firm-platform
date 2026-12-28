@@ -1,3 +1,5 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
 // ============================================
 // UPLOAD DOCUMENT USE CASE
 // ============================================
@@ -25,6 +27,7 @@ import { DocumentStorageService } from '../services/storage/document-storage.ser
 import type { FileUploadInput } from '../services/storage/storage-provider.interface';
 
 export interface UploadDocumentDTO {
+  actor?: AuthorizationActor;
   uploadedBy: string;
   file: {
     buffer: Buffer;
@@ -54,6 +57,7 @@ export class UploadDocumentUseCase {
   private readonly logger = new Logger(UploadDocumentUseCase.name);
 
   constructor(
+    private readonly opinions: OpinionDocuments,
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
     private readonly storageService: DocumentStorageService,
@@ -87,6 +91,8 @@ export class UploadDocumentUseCase {
       throw new BadRequestException(
         'Upload a standalone file and attach its ID through the consultation endpoint',
       );
+    const opinion = dto.requestType === DocumentRequestType.LEGAL_OPINION;
+    if (opinion) await this.opinions.upload(dto.actor, dto.requestId);
     const fileExtension = path.extname(dto.file.originalName).toLowerCase();
     if (!this.allowedExtensions.includes(fileExtension)) {
       throw new BadRequestException(
@@ -170,7 +176,11 @@ export class UploadDocumentUseCase {
       });
 
       // Save to database
-      const savedDocument = await this.repository.create(document);
+      let savedDocument: Document;
+      if (opinion) {
+        await this.opinions.upload(dto.actor, dto.requestId, document);
+        savedDocument = document;
+      } else savedDocument = await this.repository.create(document);
 
       this.logger.log(
         `Document uploaded successfully: ${savedDocument.id} (${dto.file.originalName})`,

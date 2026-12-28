@@ -1,66 +1,15 @@
-// ============================================
-// USE CASES - PART 2: WORKFLOW TRANSITIONS
-// Application Layer - State Management
-// ============================================
-
-import {
-  Injectable,
-  Inject,
-  NotFoundException,
-  ForbiddenException,
-} from '@nestjs/common';
-import { type ILegalOpinionRequestRepository } from '../../../domain/legal-opinion/port/legal-opinion-request.repository.interface';
-import { LegalOpinionRequest } from '../../../domain/legal-opinion/entities/legal-opinion-request.entity';
-import { OpinionRequestId } from '../../../domain/legal-opinion/value-objects/opinion-requestid.vo';
-// UserId import removed - unused
-// ============================================
-// SUBMIT OPINION REQUEST USE CASE
-// ============================================
-
-export interface SubmitOpinionRequestCommand {
-  opinionRequestId: string;
-  userId: string;
-}
+import { Injectable } from '@nestjs/common';
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { LegalOpinionAccessPolicy } from '../legal-opinion-access.policy';
+import { opinionResponse } from '../opinion-response';
 
 @Injectable()
 export class SubmitOpinionRequestUseCase {
-  constructor(
-    @Inject('ILegalOpinionRequestRepository')
-    private readonly repository: ILegalOpinionRequestRepository,
-  ) {}
-
-  async execute(command: SubmitOpinionRequestCommand): Promise<any> {
-    const opinion = await this.repository.findById(
-      OpinionRequestId.create(command.opinionRequestId),
+  constructor(private readonly access: LegalOpinionAccessPolicy) {}
+  async execute(actor: AuthorizationActor, id: string) {
+    const result = opinionResponse(
+      await this.access.change(actor, id, { action: 'submit' }),
     );
-
-    if (!opinion) {
-      throw new NotFoundException('Opinion request not found');
-    }
-
-    // Check ownership
-    if (opinion.clientId.getValue() !== command.userId) {
-      throw new ForbiddenException(
-        'You can only submit your own opinion requests',
-      );
-    }
-
-    // Submit
-    opinion.submit();
-
-    // Save
-    const updated = await this.repository.update(opinion);
-
-    return this.toDto(updated);
-  }
-
-  private toDto(opinion: LegalOpinionRequest): any {
-    return {
-      id: opinion.id.getValue(),
-      opinionNumber: opinion.opinionNumber.toString(),
-      status: opinion.status.getValue(),
-      submittedAt: opinion.submittedAt?.toISOString(),
-      updatedAt: opinion.updatedAt.toISOString(),
-    };
+    return result;
   }
 }

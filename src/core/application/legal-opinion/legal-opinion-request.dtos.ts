@@ -5,6 +5,8 @@
 
 import {
   IsString,
+  IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsEnum,
@@ -18,7 +20,7 @@ import {
   Max,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 
 // ============================================
@@ -36,6 +38,7 @@ export enum OpinionTypeDto {
 }
 
 export enum OpinionStatusDto {
+  RECONCILIATION_REQUIRED = 'reconciliation_required',
   DRAFT = 'draft',
   SUBMITTED = 'submitted',
   UNDER_REVIEW = 'under_review',
@@ -470,7 +473,7 @@ export class OpinionRequestFilterDto {
  */
 export class PaginationDto {
   @ApiPropertyOptional({ description: 'Page number', default: 1, minimum: 1 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   @IsOptional()
   @Type(() => Number)
@@ -482,7 +485,7 @@ export class PaginationDto {
     minimum: 1,
     maximum: 100,
   })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   @Max(100)
   @IsOptional()
@@ -490,7 +493,16 @@ export class PaginationDto {
   limit?: number = 10;
 
   @ApiPropertyOptional({ description: 'Sort field', default: 'createdAt' })
-  @IsString()
+  @IsIn([
+    'createdAt',
+    'updatedAt',
+    'submittedAt',
+    'completedAt',
+    'subject',
+    'status',
+    'requestNumber',
+    'slaDeadline',
+  ])
   @IsOptional()
   sortBy?: string = 'createdAt';
 
@@ -541,13 +553,17 @@ export class ListOpinionRequestsDto extends PaginationDto {
   @ApiPropertyOptional()
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'true' ? true : obj[key] === 'false' ? false : obj[key],
+  )
   isPaid?: boolean;
 
   @ApiPropertyOptional()
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'true' ? true : obj[key] === 'false' ? false : obj[key],
+  )
   isOverdue?: boolean;
 }
 
@@ -572,7 +588,7 @@ export class OpinionRequestResponseDto {
   assignedLawyerId?: string;
 
   @ApiProperty({ enum: OpinionTypeDto })
-  opinionType: OpinionTypeDto;
+  opinionType: `${OpinionTypeDto}`;
 
   @ApiProperty({ example: 'Contract Termination Clause Review' })
   subject: string;
@@ -593,7 +609,7 @@ export class OpinionRequestResponseDto {
   jurisdiction: JurisdictionDto;
 
   @ApiProperty({ enum: OpinionPriorityDto })
-  priority: OpinionPriorityDto;
+  priority: `${OpinionPriorityDto}`;
 
   @ApiPropertyOptional({ example: '2025-02-15T00:00:00Z' })
   requestedDeliveryDate?: string;
@@ -602,7 +618,7 @@ export class OpinionRequestResponseDto {
   actualDeliveryDate?: string;
 
   @ApiProperty({ enum: OpinionStatusDto })
-  status: OpinionStatusDto;
+  status: `${OpinionStatusDto}`;
 
   @ApiPropertyOptional({ example: 1 })
   draftVersion?: number;
@@ -611,7 +627,7 @@ export class OpinionRequestResponseDto {
   finalVersion?: number;
 
   @ApiProperty({ enum: DeliveryFormatDto })
-  deliveryFormat: DeliveryFormatDto;
+  deliveryFormat: `${DeliveryFormatDto}`;
 
   @ApiProperty({ example: true })
   includeExecutiveSummary: boolean;
@@ -647,7 +663,7 @@ export class OpinionRequestResponseDto {
   expectedCompletionDate?: string;
 
   @ApiProperty({ enum: ConfidentialityLevelDto })
-  confidentialityLevel: ConfidentialityLevelDto;
+  confidentialityLevel: `${ConfidentialityLevelDto}`;
 
   @ApiProperty({ example: false })
   isUrgent: boolean;
