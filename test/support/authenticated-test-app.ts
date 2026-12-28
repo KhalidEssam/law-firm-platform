@@ -10,7 +10,8 @@ import type { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { AppModule } from '../../src/app.module';
 import { configureHttp } from '../../src/configure-http';
-import { NotificationIntegrationService } from '../../src/core/application/notification/notification-integration.service';
+import { NotificationSender } from '../../src/core/application/notification/interfaces/notification-sender.interface';
+import { EmailNotificationSender } from '../../src/core/application/notification/email-notification.sender';
 import {
   CLOUDINARY_PROVIDER,
   S3_PROVIDER,
@@ -79,17 +80,13 @@ export async function startApp(db: PrismaClient) {
       ...extra,
     });
   const effects: { name: string; payload: unknown }[] = [];
-  const sender = Object.fromEntries(
-    Object.getOwnPropertyNames(NotificationIntegrationService.prototype)
-      .filter((k) => k.startsWith('notify'))
-      .map((name) => [
-        name,
-        (payload: unknown) => {
-          effects.push({ name, payload });
-          return Promise.resolve();
-        },
-      ]),
-  );
+  const sender = {
+    fail: false,
+    async send(_message: unknown, recipient: string) {
+      effects.push({ name: 'email', payload: recipient });
+      if (this.fail) throw new Error('Simulated transport failure');
+    },
+  };
   const storage = {
     hasAvailableProvider: () => true,
     upload: async () => {
@@ -118,7 +115,9 @@ export async function startApp(db: PrismaClient) {
       .useValue(evidence)
       .overrideProvider(PrismaService)
       .useValue(db)
-      .overrideProvider(NotificationIntegrationService)
+      .overrideProvider(EmailNotificationSender)
+      .useValue(sender)
+      .overrideProvider(NotificationSender)
       .useValue(sender)
       .overrideProvider(CLOUDINARY_PROVIDER)
       .useValue({})
@@ -152,6 +151,7 @@ export async function startApp(db: PrismaClient) {
       sign,
       evidence,
       effects,
+      sender,
       matches,
       close: async () => {
         try {

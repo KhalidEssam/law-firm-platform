@@ -11,3 +11,5 @@ export * from './notification-preference.use-cases';
 
 // Notification Use Cases
 export * from './notification.use-cases';
+
+export * from './dispatch.use-cases';

@@ -1,315 +1,215 @@
-// ============================================
-// MESSAGE TEMPLATE USE CASES
-// src/core/application/notification/use-cases/message-template.use-cases.ts
-// ============================================
-
 import {
+  BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
-  ConflictException,
-  BadRequestException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { MessageTemplate } from '../../../domain/notification/entities/message-template.entity';
+import type {
+  TemplateContent,
+  TemplateRecord,
+} from '../../../domain/notification/ports';
 import {
-  type IMessageTemplateRepository,
-  MessageTemplateListOptions,
-} from '../../../domain/notification/ports/message-template.repository';
-import { NotificationChannel } from '../../../domain/notification/value-objects/notification-channel.enum';
+  NotificationAccessPolicy as Access,
+  type Actor,
+} from '../notification-access.policy';
+import {
+  NotificationStore,
+  type NotificationSession,
+} from '../notification-store';
+import {
+  TemplateDto,
+  type TemplateQuery,
+  type TemplateUpdate,
+} from '../notification.dto';
 
-// ============================================
-// DTOs
-// ============================================
-
-export interface CreateTemplateDto {
-  code: string;
-  name: string;
-  channel: NotificationChannel;
-  subject?: string;
-  subjectAr?: string;
-  body: string;
-  bodyAr: string;
-  variables?: Array<{
-    name: string;
-    description?: string;
-    required: boolean;
-    defaultValue?: string;
-  }>;
+function invalid(): never {
+  throw new BadRequestException('Invalid template or variables');
 }
-
-export interface UpdateTemplateDto {
-  name?: string;
-  subject?: string;
-  subjectAr?: string;
-  body?: string;
-  bodyAr?: string;
-  variables?: Array<{
-    name: string;
-    description?: string;
-    required: boolean;
-    defaultValue?: string;
-  }>;
-  isActive?: boolean;
+function checkVersion(row: TemplateRecord, version: number) {
+  if (row.version !== version) throw new ConflictException('Template changed');
 }
-
-export interface TemplateListDto {
-  channel?: NotificationChannel;
-  isActive?: boolean;
-  search?: string;
-  limit?: number;
-  offset?: number;
-  orderBy?: 'code' | 'name' | 'createdAt' | 'updatedAt';
-  orderDir?: 'asc' | 'desc';
-}
-
-export interface RenderTemplateDto {
-  templateCode: string;
-  variables: Record<string, string>;
-}
-
-// ============================================
-// CREATE TEMPLATE USE CASE
-// ============================================
-
-@Injectable()
-export class CreateMessageTemplateUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async execute(dto: CreateTemplateDto): Promise<MessageTemplate> {
-    // Check if code already exists
-    const exists = await this.templateRepository.codeExists(dto.code);
-    if (exists) {
-      throw new ConflictException(
-        `Template with code '${dto.code}' already exists`,
-      );
-    }
-
-    const template = MessageTemplate.create({
-      code: dto.code,
-      name: dto.name,
-      channel: dto.channel,
-      subject: dto.subject,
-      subjectAr: dto.subjectAr,
-      body: dto.body,
-      bodyAr: dto.bodyAr,
-      variables: dto.variables,
-    });
-
-    return await this.templateRepository.create(template);
-  }
-}
-
-// ============================================
-// GET TEMPLATE USE CASE
-// ============================================
-
-@Injectable()
-export class GetMessageTemplateUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async byId(id: string): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
-    return template;
-  }
-
-  async byCode(code: string): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findByCode(code);
-    if (!template) {
-      throw new NotFoundException(`Template with code '${code}' not found`);
-    }
-    return template;
-  }
-
-  async activeByCode(code: string): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findActiveByCode(code);
-    if (!template) {
-      throw new NotFoundException(
-        `Active template with code '${code}' not found`,
-      );
-    }
-    return template;
-  }
-}
-
-// ============================================
-// LIST TEMPLATES USE CASE
-// ============================================
-
-@Injectable()
-export class ListMessageTemplatesUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async execute(dto?: TemplateListDto): Promise<{
-    templates: MessageTemplate[];
-    total: number;
-  }> {
-    const options: MessageTemplateListOptions = {
-      channel: dto?.channel,
-      isActive: dto?.isActive,
-      search: dto?.search,
-      limit: dto?.limit ?? 50,
-      offset: dto?.offset ?? 0,
-      orderBy: dto?.orderBy ?? 'code',
-      orderDir: dto?.orderDir ?? 'asc',
-    };
-
-    const [templates, total] = await Promise.all([
-      this.templateRepository.list(options),
-      this.templateRepository.count({
-        channel: dto?.channel,
-        isActive: dto?.isActive,
-        search: dto?.search,
-      }),
-    ]);
-
-    return { templates, total };
-  }
-
-  async byChannel(channel: NotificationChannel): Promise<MessageTemplate[]> {
-    return await this.templateRepository.findByChannel(channel);
-  }
-
-  async allActive(): Promise<MessageTemplate[]> {
-    return await this.templateRepository.findAllActive();
-  }
-
-  async activeByChannel(
-    channel: NotificationChannel,
-  ): Promise<MessageTemplate[]> {
-    return await this.templateRepository.findActiveByChannel(channel);
-  }
-}
-
-// ============================================
-// UPDATE TEMPLATE USE CASE
-// ============================================
-
-@Injectable()
-export class UpdateMessageTemplateUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async execute(id: string, dto: UpdateTemplateDto): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
-
-    const updated = template.update({
-      name: dto.name,
-      subject: dto.subject,
-      subjectAr: dto.subjectAr,
-      body: dto.body,
-      bodyAr: dto.bodyAr,
-      variables: dto.variables,
-      isActive: dto.isActive,
-    });
-
-    return await this.templateRepository.update(updated);
-  }
-
-  async activate(id: string): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
-    return await this.templateRepository.activate(id);
-  }
-
-  async deactivate(id: string): Promise<MessageTemplate> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
-    return await this.templateRepository.deactivate(id);
-  }
-}
-
-// ============================================
-// DELETE TEMPLATE USE CASE
-// ============================================
-
-@Injectable()
-export class DeleteMessageTemplateUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async execute(id: string): Promise<void> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
-    await this.templateRepository.delete(id);
-  }
-}
-
-// ============================================
-// RENDER TEMPLATE USE CASE
-// ============================================
-
-@Injectable()
-export class RenderMessageTemplateUseCase {
-  constructor(
-    private readonly templateRepository: IMessageTemplateRepository,
-  ) {}
-
-  async execute(dto: RenderTemplateDto): Promise<{
-    subject?: string;
-    subjectAr?: string;
-    body: string;
-    bodyAr: string;
-  }> {
-    const template = await this.templateRepository.findActiveByCode(
-      dto.templateCode,
+// Validate the merged record on edit, preview, publication and dispatch, including legacy JSON.
+export function checkedTemplate(
+  input: TemplateDto | TemplateRecord,
+): TemplateContent {
+  const {
+    code,
+    name,
+    channel,
+    subject,
+    subjectAr,
+    body,
+    bodyAr,
+    variables = [],
+  } = input;
+  if (
+    !Array.isArray(variables) ||
+    variables.some((v) => !v || typeof v !== 'object' || Array.isArray(v))
+  )
+    invalid();
+  const dto = plainToInstance(TemplateDto, {
+    code,
+    name,
+    channel,
+    subject,
+    subjectAr,
+    body,
+    bodyAr,
+    variables,
+  });
+  if (validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).length)
+    invalid();
+  const names = new Set(dto.variables?.map((v) => v.name));
+  for (const key of names)
+    if (key in Object.prototype || key === 'prototype') invalid();
+  const used = new Set<string>();
+  for (const text of [body, bodyAr, subject, subjectAr]) {
+    if (!text) continue;
+    let count = 0;
+    const remainder = text.replace(
+      /\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}/g,
+      (_, key: string) => {
+        if (!names.has(key) || ++count > 64) invalid();
+        used.add(key);
+        return '';
+      },
     );
-    if (!template) {
-      throw new NotFoundException(
-        `Active template with code '${dto.templateCode}' not found`,
-      );
-    }
-
-    if (!template.canRender(dto.variables)) {
-      const validation = template.variables.validateValues(dto.variables);
-      throw new BadRequestException(
-        `Missing required template variables: ${validation.missing.join(', ')}`,
-      );
-    }
-
-    return template.render(dto.variables);
+    if (/[{}]/.test(remainder)) invalid();
   }
+  if (names.size !== used.size) invalid();
+  return { ...dto, variables: dto.variables ?? [] };
+}
 
-  async preview(
-    id: string,
-    variables: Record<string, string>,
-  ): Promise<{
-    subject?: string;
-    subjectAr?: string;
-    body: string;
-    bodyAr: string;
-  }> {
-    const template = await this.templateRepository.findById(id);
-    if (!template) {
-      throw new NotFoundException(`Template with ID '${id}' not found`);
-    }
+export function render(row: TemplateRecord, values: Record<string, string>) {
+  const template = MessageTemplate.create(checkedTemplate(row));
+  if (
+    !values ||
+    Array.isArray(values) ||
+    typeof values !== 'object' ||
+    Object.keys(values).length > 32
+  )
+    invalid();
+  for (const [key, value] of Object.entries(values)) {
+    if (
+      !template.variables.has(key) ||
+      typeof value !== 'string' ||
+      !value.trim() ||
+      value.length > 500 ||
+      /[\r\n]/.test(value)
+    )
+      invalid();
+  }
+  if (!template.canRender(values)) invalid();
+  const result = template.render(values);
+  for (const body of [result.body, result.bodyAr])
+    if (!body.trim() || body.length > 10000) invalid();
+  for (const title of [result.subject, result.subjectAr])
+    if (
+      title !== undefined &&
+      (!title.trim() || title.length > 250 || /[\r\n]/.test(title))
+    )
+      invalid();
+  return result;
+}
 
-    // For preview, use empty strings for missing variables
-    const filledVariables = { ...variables };
-    for (const v of template.variables.all) {
-      if (!filledVariables[v.name]) {
-        filledVariables[v.name] = v.defaultValue ?? `{{${v.name}}}`;
-      }
-    }
-
-    return template.render(filledVariables);
+export async function published(tx: NotificationSession, code: string) {
+  const row = await tx.templates.find({ code });
+  if (!row.isActive || !row.publishedAt) throw new NotFoundException();
+  return row;
+}
+@Injectable()
+export class TemplateUseCases {
+  constructor(private readonly store: NotificationStore) {}
+  get(actor: Actor, key: { id: string } | { code: string }) {
+    Access.require(actor, 'template:read');
+    return this.store.run((tx) => tx.templates.find(key));
+  }
+  list(actor: Actor, q: TemplateQuery) {
+    Access.require(actor, 'template:read');
+    return this.store.run((tx) =>
+      tx.templates.list({
+        ...q,
+        isActive: q.isActive === undefined ? undefined : q.isActive === 'true',
+      }),
+    );
+  }
+  create(actor: Actor, dto: TemplateDto) {
+    Access.require(actor, 'template:create');
+    const data = checkedTemplate(dto);
+    return this.store.run(async (tx) => {
+      const saved = await tx.templates.create(data);
+      await tx.audit(actor.userId, 'template.create', saved.id, {
+        version: saved.version,
+      });
+      return saved;
+    });
+  }
+  update(actor: Actor, id: string, dto: TemplateUpdate) {
+    Access.require(actor, 'template:update');
+    return this.store.run(async (tx) => {
+      const previous = await tx.templates.find({ id });
+      checkVersion(previous, dto.version);
+      if (previous.isActive)
+        throw new ConflictException('Deactivate before editing');
+      const changes = Object.entries(dto).filter(
+        ([k, v]) =>
+          [
+            'name',
+            'subject',
+            'subjectAr',
+            'body',
+            'bodyAr',
+            'variables',
+          ].includes(k) && v !== undefined,
+      );
+      if (!changes.length) throw new BadRequestException('No changes');
+      const content = checkedTemplate({
+        ...previous,
+        ...Object.fromEntries(changes),
+      });
+      const saved = await tx.templates.change(id, dto.version, content);
+      await tx.audit(actor.userId, 'template.update', id, {
+        version: saved.version,
+      });
+      return saved;
+    });
+  }
+  toggle(actor: Actor, id: string, version: number, active: boolean) {
+    Access.require(actor, 'template:activate');
+    return this.store.run(async (tx) => {
+      const row = await tx.templates.find({ id });
+      checkVersion(row, version);
+      if (row.isActive === active)
+        throw new ConflictException('Template already in requested state');
+      if (active) checkedTemplate(row);
+      const saved = await tx.templates.change(id, version, active);
+      await tx.audit(
+        actor.userId,
+        active ? 'template.activate' : 'template.deactivate',
+        id,
+        { version: saved.version },
+      );
+      return saved;
+    });
+  }
+  delete(actor: Actor, id: string, version: number) {
+    Access.require(actor, 'template:delete');
+    return this.store.run(async (tx) => {
+      const row = await tx.templates.find({ id });
+      checkVersion(row, version);
+      if (row.isActive)
+        throw new ConflictException('Deactivate before deletion');
+      await tx.templates.delete(id, version);
+      await tx.audit(actor.userId, 'template.delete', id, { version });
+    });
+  }
+  preview(actor: Actor, id: string, variables: Record<string, string>) {
+    Access.require(actor, 'template:render');
+    return this.store.run(async (tx) =>
+      render(await tx.templates.find({ id }), variables),
+    );
   }
 }

@@ -52,7 +52,6 @@ export interface UpdateMessageTemplateInput {
     required: boolean;
     defaultValue?: string;
   }>;
-  isActive?: boolean;
 }
 
 export interface RenderedTemplate {
@@ -111,7 +110,7 @@ export class MessageTemplate extends Entity<MessageTemplateProps> {
       body: input.body.trim(),
       bodyAr: input.bodyAr.trim(),
       variables: TemplateVariables.create(input.variables ?? []),
-      isActive: true,
+      isActive: false,
       createdAt: now,
       updatedAt: now,
     });
@@ -208,6 +207,7 @@ export class MessageTemplate extends Entity<MessageTemplateProps> {
    * Update the template
    */
   public update(input: UpdateMessageTemplateInput): MessageTemplate {
+    if (this.isActive) throw new Error('Deactivate before editing');
     return new MessageTemplate(
       {
         ...this.props,
@@ -223,7 +223,7 @@ export class MessageTemplate extends Entity<MessageTemplateProps> {
         variables: input.variables
           ? TemplateVariables.create(input.variables)
           : this.props.variables,
-        isActive: input.isActive ?? this.props.isActive,
+        isActive: false,
         updatedAt: new Date(),
       },
       this.id,
@@ -334,12 +334,10 @@ export class MessageTemplate extends Entity<MessageTemplateProps> {
       return undefined;
     }
 
-    let result = template;
-    for (const [key, value] of Object.entries(values)) {
-      const placeholder = `{{${key}}}`;
-      result = result.split(placeholder).join(value ?? '');
-    }
-
-    return result;
+    // Replace once. Variable contents are literal and cannot reference another value.
+    return template.replace(
+      /\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}/g,
+      (_token, key: string) => (Object.hasOwn(values, key) ? values[key] : ''),
+    );
   }
 }

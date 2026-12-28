@@ -1,3 +1,4 @@
+import { notificationAccess } from './support/notification-access';
 import { routingAccess, verifyDispatch } from './support/routing-access';
 import { financialAccess } from './support/financial-access';
 import { reconcile, additions } from '../prisma/reconcile-access';
@@ -27,7 +28,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 and ACCESS-02 through signed JWTs and PostgreSQL',
+  'AUTH-04 and ACCESS-01 through ACCESS-03 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -49,6 +50,7 @@ test(
           tickets,
           revocation,
           inbox,
+          notificationAccess,
         ])
           await run(c);
         if (!process.argv.includes('--local-rollback')) await conflict(c);
@@ -941,6 +943,7 @@ async function revocation(c: Checks) {
       'consultation:view-statistics',
       '/consultation-requests/statistics/overview',
     ],
+    ['legacy', 'admin', 'template:read', '/notifications/templates'],
     ['legacy', 'admin', 'routing:read', '/admin/routing/rules'],
     ['legacy', 'admin', 'opinion:read', '/legal-opinion-requests'],
     ['admin', 'admin', 'case:read', '/litigation-cases'],
@@ -1005,24 +1008,16 @@ async function revocation(c: Checks) {
 }
 
 async function inbox(c: Checks) {
-  const { get, db, ids, patch, remove, post, unchanged, h } = c;
-  const event = h.effects.find((e) => e.name === 'notifyCallRequestCreated');
-  assert.ok(event);
-  const payload = event.payload as {
-    subscriberId: string;
-    callRequestId: string;
-  };
-  assert.equal(payload.subscriberId, ids.owner);
-  const notice = await db.notification.create({
-    data: {
-      userId: payload.subscriberId,
+  const { get, db, ids, patch, remove, post, unchanged } = c;
+  const notice = await db.notification.findFirstOrThrow({
+    where: {
+      userId: ids.owner,
       type: 'CALL_REQUEST_CREATED',
-      title: 'Private',
-      message: 'Private call notice',
-      relatedEntityId: payload.callRequestId,
       relatedEntityType: 'call',
     },
+    orderBy: { createdAt: 'desc' },
   });
+  assert.ok(notice.relatedEntityId);
   const root = '/notifications',
     item = root + '/' + notice.id,
     user = root + '/user/' + ids.owner;

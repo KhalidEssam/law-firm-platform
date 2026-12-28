@@ -7,13 +7,9 @@
 // domain-specific methods for common notification scenarios.
 // ============================================
 
-import { Injectable, Optional } from '@nestjs/common';
-import {
-  SendNotificationUseCase,
-  SendTemplatedNotificationUseCase,
-} from './use-cases/notification.use-cases';
+import { Injectable, Logger } from '@nestjs/common';
+import { BusinessNotifications } from './use-cases/dispatch.use-cases';
 import { NotificationType } from '../../domain/notification/value-objects/notification-type.enum';
-import { NotificationChannel } from '../../domain/notification/value-objects/notification-channel.enum';
 import { Notification } from '../../domain/notification/entities/notification.entity';
 
 // ============================================
@@ -433,10 +429,7 @@ export interface SLADailyReportNotificationPayload {
 @Injectable()
 export class NotificationIntegrationService {
   constructor(
-    @Optional()
-    private readonly sendNotificationUseCase: SendNotificationUseCase,
-    @Optional()
-    private readonly sendTemplatedNotificationUseCase: SendTemplatedNotificationUseCase,
+    private readonly sendNotificationUseCase: BusinessNotifications,
   ) {}
 
   // ============================================
@@ -446,8 +439,6 @@ export class NotificationIntegrationService {
   async notifyRoleAssigned(
     payload: RoleAssignmentNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -456,14 +447,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تعيين دور جديد',
         message: `You have been assigned the role "${payload.roleName}"${payload.assignedBy ? ` by ${payload.assignedBy}` : ''}.`,
         messageAr: `تم تعيين دور "${payload.roleName}" لك${payload.assignedBy ? ` بواسطة ${payload.assignedBy}` : ''}.`,
-        relatedEntityType: 'Role',
+        relatedEntityType: 'role',
         relatedEntityId: payload.roleName,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send role assignment notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -472,8 +463,6 @@ export class NotificationIntegrationService {
   async notifyRoleRemoved(
     payload: RoleRemovalNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -482,14 +471,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إزالة الدور',
         message: `The role "${payload.roleName}" has been removed from your account${payload.removedBy ? ` by ${payload.removedBy}` : ''}.`,
         messageAr: `تم إزالة دور "${payload.roleName}" من حسابك${payload.removedBy ? ` بواسطة ${payload.removedBy}` : ''}.`,
-        relatedEntityType: 'Role',
+        relatedEntityType: 'role',
         relatedEntityId: payload.roleName,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send role removal notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -498,8 +487,6 @@ export class NotificationIntegrationService {
   async notifyProfileUpdated(
     payload: ProfileUpdateNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const fieldsText = payload.updatedFields.join(', ');
       return await this.sendNotificationUseCase.execute({
@@ -509,14 +496,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تحديث الملف الشخصي',
         message: `Your profile has been updated. Updated fields: ${fieldsText}.`,
         messageAr: `تم تحديث ملفك الشخصي. الحقول المحدثة: ${fieldsText}.`,
-        relatedEntityType: 'User',
+        relatedEntityType: 'user',
         relatedEntityId: payload.userId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send profile update notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -529,8 +516,6 @@ export class NotificationIntegrationService {
   async notifyConsultationAssignedToSubscriber(
     payload: ConsultationAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -539,14 +524,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تعيين الاستشارة',
         message: `Your consultation request #${payload.consultationNumber} "${payload.subject}" has been assigned to a provider.`,
         messageAr: `تم تعيين طلب الاستشارة #${payload.consultationNumber} "${payload.subject}" إلى مقدم خدمة.`,
-        relatedEntityType: 'ConsultationRequest',
+        relatedEntityType: 'consultation',
         relatedEntityId: payload.consultationId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send consultation assigned notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -555,8 +540,6 @@ export class NotificationIntegrationService {
   async notifyConsultationAssignedToProvider(
     payload: ConsultationAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.providerId,
@@ -565,14 +548,14 @@ export class NotificationIntegrationService {
         titleAr: 'استشارة جديدة معينة لك',
         message: `You have been assigned consultation request #${payload.consultationNumber}: "${payload.subject}".`,
         messageAr: `تم تعيين طلب الاستشارة #${payload.consultationNumber}: "${payload.subject}" لك.`,
-        relatedEntityType: 'ConsultationRequest',
+        relatedEntityType: 'consultation',
         relatedEntityId: payload.consultationId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send consultation assigned notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -581,8 +564,6 @@ export class NotificationIntegrationService {
   async notifyConsultationCompleted(
     payload: ConsultationCompletedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -591,14 +572,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إكمال الاستشارة',
         message: `Your consultation request #${payload.consultationNumber} "${payload.subject}" has been completed. You can now rate the service.`,
         messageAr: `تم إكمال طلب الاستشارة #${payload.consultationNumber} "${payload.subject}". يمكنك الآن تقييم الخدمة.`,
-        relatedEntityType: 'ConsultationRequest',
+        relatedEntityType: 'consultation',
         relatedEntityId: payload.consultationId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send consultation completed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -607,8 +588,6 @@ export class NotificationIntegrationService {
   async notifyConsultationStatusChange(
     payload: ConsultationStatusChangeNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -617,14 +596,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تحديث حالة الاستشارة',
         message: `Consultation #${payload.consultationNumber} "${payload.subject}" status changed from "${payload.oldStatus}" to "${payload.newStatus}".`,
         messageAr: `تم تغيير حالة الاستشارة #${payload.consultationNumber} "${payload.subject}" من "${payload.oldStatus}" إلى "${payload.newStatus}".`,
-        relatedEntityType: 'ConsultationRequest',
+        relatedEntityType: 'consultation',
         relatedEntityId: payload.consultationId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send consultation status change notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -637,8 +616,6 @@ export class NotificationIntegrationService {
   async notifyLegalOpinionAssignedToSubscriber(
     payload: LegalOpinionAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -647,14 +624,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تعيين الرأي القانوني',
         message: `Your legal opinion request #${payload.opinionNumber} "${payload.subject}" has been assigned to a lawyer.`,
         messageAr: `تم تعيين طلب الرأي القانوني #${payload.opinionNumber} "${payload.subject}" إلى محامٍ.`,
-        relatedEntityType: 'LegalOpinionRequest',
+        relatedEntityType: 'legal_opinion',
         relatedEntityId: payload.opinionId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send legal opinion assigned notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -663,8 +640,6 @@ export class NotificationIntegrationService {
   async notifyLegalOpinionAssignedToLawyer(
     payload: LegalOpinionAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.lawyerId,
@@ -673,14 +648,14 @@ export class NotificationIntegrationService {
         titleAr: 'طلب رأي قانوني جديد معين لك',
         message: `You have been assigned legal opinion request #${payload.opinionNumber}: "${payload.subject}".`,
         messageAr: `تم تعيين طلب الرأي القانوني #${payload.opinionNumber}: "${payload.subject}" لك.`,
-        relatedEntityType: 'LegalOpinionRequest',
+        relatedEntityType: 'legal_opinion',
         relatedEntityId: payload.opinionId,
-        email: payload.lawyerEmail,
+        emailRequested: Boolean(payload.lawyerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send legal opinion assigned notification to lawyer:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -689,8 +664,6 @@ export class NotificationIntegrationService {
   async notifyLegalOpinionCompleted(
     payload: LegalOpinionCompletedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -699,14 +672,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إكمال الرأي القانوني',
         message: `Your legal opinion request #${payload.opinionNumber} "${payload.subject}" has been completed. You can now view and download the final opinion.`,
         messageAr: `تم إكمال طلب الرأي القانوني #${payload.opinionNumber} "${payload.subject}". يمكنك الآن عرض وتنزيل الرأي النهائي.`,
-        relatedEntityType: 'LegalOpinionRequest',
+        relatedEntityType: 'legal_opinion',
         relatedEntityId: payload.opinionId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send legal opinion completed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -715,8 +688,6 @@ export class NotificationIntegrationService {
   async notifyLegalOpinionStatusChange(
     payload: LegalOpinionStatusChangeNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -725,14 +696,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تحديث حالة الرأي القانوني',
         message: `Legal opinion #${payload.opinionNumber} "${payload.subject}" status changed from "${payload.oldStatus}" to "${payload.newStatus}".`,
         messageAr: `تم تغيير حالة الرأي القانوني #${payload.opinionNumber} "${payload.subject}" من "${payload.oldStatus}" إلى "${payload.newStatus}".`,
-        relatedEntityType: 'LegalOpinionRequest',
+        relatedEntityType: 'legal_opinion',
         relatedEntityId: payload.opinionId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send legal opinion status change notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -745,8 +716,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseCreated(
     payload: LitigationCaseCreatedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -755,14 +724,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تقديم القضية',
         message: `Your litigation case #${payload.caseNumber} "${payload.title}" (${payload.caseType}) has been submitted successfully. We will assign a lawyer shortly.`,
         messageAr: `تم تقديم قضيتك #${payload.caseNumber} "${payload.title}" (${payload.caseType}) بنجاح. سنقوم بتعيين محامٍ قريباً.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send litigation case created notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -771,8 +740,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseAssignedToSubscriber(
     payload: LitigationCaseAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -781,14 +748,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تعيين محامٍ لقضيتك',
         message: `A lawyer has been assigned to your case #${payload.caseNumber} "${payload.title}". You will receive a quote shortly.`,
         messageAr: `تم تعيين محامٍ لقضيتك #${payload.caseNumber} "${payload.title}". ستتلقى عرض سعر قريباً.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send case assigned notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -797,8 +764,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseAssignedToProvider(
     payload: LitigationCaseAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.providerId,
@@ -807,14 +772,14 @@ export class NotificationIntegrationService {
         titleAr: 'قضية جديدة معينة لك',
         message: `You have been assigned litigation case #${payload.caseNumber}: "${payload.title}" (${payload.caseType}). Please review and send a quote.`,
         messageAr: `تم تعيين القضية #${payload.caseNumber}: "${payload.title}" (${payload.caseType}) لك. يرجى المراجعة وإرسال عرض سعر.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send case assigned notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -823,8 +788,6 @@ export class NotificationIntegrationService {
   async notifyLitigationQuoteSent(
     payload: LitigationCaseQuoteSentNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.quoteAmount.toFixed(2)}`;
       const validUntilStr = payload.validUntil.toLocaleDateString();
@@ -836,14 +799,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم استلام عرض سعر لقضيتك',
         message: `A quote of ${amountStr} has been sent for case #${payload.caseNumber} "${payload.title}". Valid until: ${validUntilStr}. Please review and accept to proceed.`,
         messageAr: `تم إرسال عرض سعر بمبلغ ${amountStr} للقضية #${payload.caseNumber} "${payload.title}". صالح حتى: ${validUntilStr}. يرجى المراجعة والقبول للمتابعة.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send quote sent notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -852,8 +815,6 @@ export class NotificationIntegrationService {
   async notifyLitigationQuoteAccepted(
     payload: LitigationCaseQuoteAcceptedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.quoteAmount.toFixed(2)}`;
 
@@ -864,14 +825,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم قبول عرض السعر',
         message: `Your quote of ${amountStr} for case #${payload.caseNumber} "${payload.title}" has been accepted. Awaiting payment.`,
         messageAr: `تم قبول عرض السعر الخاص بك بمبلغ ${amountStr} للقضية #${payload.caseNumber} "${payload.title}". في انتظار الدفع.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send quote accepted notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -880,8 +841,6 @@ export class NotificationIntegrationService {
   async notifyLitigationPaymentReceived(
     payload: LitigationCasePaymentReceivedNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
     // Notify subscriber
@@ -893,14 +852,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تأكيد الدفع',
         message: `Your payment of ${amountStr} for case #${payload.caseNumber} has been received. The case will be activated shortly.`,
         messageAr: `تم استلام دفعتك بمبلغ ${amountStr} للقضية #${payload.caseNumber}. سيتم تفعيل القضية قريباً.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send payment received notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -914,14 +873,14 @@ export class NotificationIntegrationService {
           titleAr: 'تم تأكيد دفع القضية',
           message: `Payment of ${amountStr} has been received for case #${payload.caseNumber}. The case is ready to be activated.`,
           messageAr: `تم استلام دفعة بمبلغ ${amountStr} للقضية #${payload.caseNumber}. القضية جاهزة للتفعيل.`,
-          relatedEntityType: 'LitigationCase',
+          relatedEntityType: 'litigation',
           relatedEntityId: payload.caseId,
-          email: payload.providerEmail,
+          emailRequested: Boolean(payload.providerEmail),
         });
-      } catch (error) {
-        console.error(
+      } catch {
+        Logger.warn(
           '[NotificationIntegration] Failed to send payment received notification to provider:',
-          error,
+          NotificationIntegrationService.name,
         );
       }
     }
@@ -930,8 +889,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseActivated(
     payload: LitigationCaseActivatedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -940,14 +897,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تفعيل القضية',
         message: `Your litigation case #${payload.caseNumber} "${payload.title}" is now active. Your assigned lawyer will begin working on it.`,
         messageAr: `قضيتك #${payload.caseNumber} "${payload.title}" نشطة الآن. سيبدأ المحامي المعين بالعمل عليها.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send case activated notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -956,8 +913,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseClosed(
     payload: LitigationCaseClosedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -966,14 +921,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إغلاق القضية',
         message: `Your litigation case #${payload.caseNumber} "${payload.title}" has been closed. Thank you for using our services.`,
         messageAr: `تم إغلاق قضيتك #${payload.caseNumber} "${payload.title}". شكراً لاستخدامك خدماتنا.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send case closed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -982,8 +937,6 @@ export class NotificationIntegrationService {
   async notifyLitigationCaseCancelled(
     payload: LitigationCaseCancelledNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const reasonText = payload.reason ? ` Reason: ${payload.reason}` : '';
     const reasonTextAr = payload.reason ? ` السبب: ${payload.reason}` : '';
 
@@ -996,14 +949,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إلغاء القضية',
         message: `Your litigation case #${payload.caseNumber} has been cancelled.${reasonText}`,
         messageAr: `تم إلغاء قضيتك #${payload.caseNumber}.${reasonTextAr}`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send case cancelled notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1017,14 +970,14 @@ export class NotificationIntegrationService {
           titleAr: 'تم إلغاء القضية المعينة',
           message: `Case #${payload.caseNumber} assigned to you has been cancelled.${reasonText}`,
           messageAr: `تم إلغاء القضية #${payload.caseNumber} المعينة لك.${reasonTextAr}`,
-          relatedEntityType: 'LitigationCase',
+          relatedEntityType: 'litigation',
           relatedEntityId: payload.caseId,
-          email: payload.providerEmail,
+          emailRequested: Boolean(payload.providerEmail),
         });
-      } catch (error) {
-        console.error(
+      } catch {
+        Logger.warn(
           '[NotificationIntegration] Failed to send case cancelled notification to provider:',
-          error,
+          NotificationIntegrationService.name,
         );
       }
     }
@@ -1033,8 +986,6 @@ export class NotificationIntegrationService {
   async notifyLitigationRefundProcessed(
     payload: LitigationCaseRefundNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.refundAmount.toFixed(2)}`;
 
@@ -1045,14 +996,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم معالجة الاسترداد للقضية',
         message: `A refund of ${amountStr} has been processed for case #${payload.caseNumber}. It may take 5-10 business days to appear in your account.`,
         messageAr: `تم معالجة استرداد بمبلغ ${amountStr} للقضية #${payload.caseNumber}. قد يستغرق 5-10 أيام عمل ليظهر في حسابك.`,
-        relatedEntityType: 'LitigationCase',
+        relatedEntityType: 'litigation',
         relatedEntityId: payload.caseId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send refund processed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1065,8 +1016,6 @@ export class NotificationIntegrationService {
   async notifyCallRequestCreated(
     payload: CallRequestCreatedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const dateStr =
         payload.preferredDate?.toLocaleDateString() || 'Not specified';
@@ -1077,14 +1026,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تقديم طلب المكالمة',
         message: `Your call request #${payload.requestNumber} has been submitted. Purpose: ${payload.purpose}. Preferred date: ${dateStr}. We will assign a provider shortly.`,
         messageAr: `تم تقديم طلب المكالمة #${payload.requestNumber}. الغرض: ${payload.purpose}. التاريخ المفضل: ${dateStr}. سنقوم بتعيين مقدم خدمة قريباً.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call request created notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1093,8 +1042,6 @@ export class NotificationIntegrationService {
   async notifyCallRequestAssignedToSubscriber(
     payload: CallRequestAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -1103,14 +1050,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تعيين مقدم خدمة لمكالمتك',
         message: `A provider has been assigned to your call request #${payload.requestNumber}. You will receive scheduling details shortly.`,
         messageAr: `تم تعيين مقدم خدمة لطلب المكالمة #${payload.requestNumber}. ستتلقى تفاصيل الجدولة قريباً.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call assigned notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1119,8 +1066,6 @@ export class NotificationIntegrationService {
   async notifyCallRequestAssignedToProvider(
     payload: CallRequestAssignedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.providerId,
@@ -1129,14 +1074,14 @@ export class NotificationIntegrationService {
         titleAr: 'مكالمة جديدة معينة لك',
         message: `You have been assigned call request #${payload.requestNumber}. Purpose: ${payload.purpose}. Please schedule the call.`,
         messageAr: `تم تعيين طلب المكالمة #${payload.requestNumber} لك. الغرض: ${payload.purpose}. يرجى جدولة المكالمة.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call assigned notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1145,8 +1090,6 @@ export class NotificationIntegrationService {
   async notifyCallScheduled(
     payload: CallScheduledNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const scheduledDateStr = payload.scheduledAt.toLocaleString();
     const callLinkInfo = payload.callLink
       ? ` Join link: ${payload.callLink}`
@@ -1164,14 +1107,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم جدولة المكالمة',
         message: `Your call #${payload.requestNumber} has been scheduled for ${scheduledDateStr} (${payload.durationMinutes} minutes).${callLinkInfo}`,
         messageAr: `تم جدولة مكالمتك #${payload.requestNumber} في ${scheduledDateStr} (${payload.durationMinutes} دقيقة).${callLinkInfoAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call scheduled notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1184,14 +1127,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تأكيد المكالمة',
         message: `Call #${payload.requestNumber} confirmed for ${scheduledDateStr} (${payload.durationMinutes} minutes).${callLinkInfo}`,
         messageAr: `تم تأكيد المكالمة #${payload.requestNumber} في ${scheduledDateStr} (${payload.durationMinutes} دقيقة).${callLinkInfoAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call scheduled notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
   }
@@ -1199,8 +1142,6 @@ export class NotificationIntegrationService {
   async notifyCallRescheduled(
     payload: CallRescheduledNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const oldDateStr = payload.oldScheduledAt.toLocaleString();
     const newDateStr = payload.newScheduledAt.toLocaleString();
     const reasonText = payload.reason ? ` Reason: ${payload.reason}` : '';
@@ -1215,14 +1156,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إعادة جدولة المكالمة',
         message: `Your call #${payload.requestNumber} has been rescheduled from ${oldDateStr} to ${newDateStr}.${reasonText}`,
         messageAr: `تم إعادة جدولة مكالمتك #${payload.requestNumber} من ${oldDateStr} إلى ${newDateStr}.${reasonTextAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send reschedule notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1235,14 +1176,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إعادة جدولة المكالمة',
         message: `Call #${payload.requestNumber} has been rescheduled from ${oldDateStr} to ${newDateStr}.${reasonText}`,
         messageAr: `تم إعادة جدولة المكالمة #${payload.requestNumber} من ${oldDateStr} إلى ${newDateStr}.${reasonTextAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send reschedule notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
   }
@@ -1250,8 +1191,6 @@ export class NotificationIntegrationService {
   async notifyCallReminder(
     payload: CallReminderNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const scheduledDateStr = payload.scheduledAt.toLocaleString();
       const callLinkInfo = payload.callLink
@@ -1268,14 +1207,14 @@ export class NotificationIntegrationService {
         titleAr: 'تذكير بالمكالمة القادمة',
         message: `Reminder: Your call #${payload.requestNumber} is scheduled in ${payload.minutesUntilCall} minutes (${scheduledDateStr}).${callLinkInfo}`,
         messageAr: `تذكير: مكالمتك #${payload.requestNumber} مجدولة بعد ${payload.minutesUntilCall} دقيقة (${scheduledDateStr}).${callLinkInfoAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call reminder notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1284,8 +1223,6 @@ export class NotificationIntegrationService {
   async notifyCallCompleted(
     payload: CallCompletedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.subscriberId,
@@ -1294,14 +1231,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إكمال المكالمة',
         message: `Your call #${payload.requestNumber} has been completed (${payload.durationMinutes} minutes). Thank you for using our service.`,
         messageAr: `تم إكمال مكالمتك #${payload.requestNumber} (${payload.durationMinutes} دقيقة). شكراً لاستخدامك خدماتنا.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send call completed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1310,8 +1247,6 @@ export class NotificationIntegrationService {
   async notifyCallCancelled(
     payload: CallCancelledNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const cancelledByText =
       payload.cancelledBy === 'subscriber'
         ? 'you'
@@ -1336,14 +1271,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم إلغاء المكالمة',
         message: `Your call #${payload.requestNumber} has been cancelled by ${cancelledByText}.${reasonText}`,
         messageAr: `تم إلغاء مكالمتك #${payload.requestNumber} بواسطة ${cancelledByTextAr}.${reasonTextAr}`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send cancellation notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1357,14 +1292,14 @@ export class NotificationIntegrationService {
           titleAr: 'تم إلغاء المكالمة المعينة',
           message: `Call #${payload.requestNumber} assigned to you has been cancelled.${reasonText}`,
           messageAr: `تم إلغاء المكالمة #${payload.requestNumber} المعينة لك.${reasonTextAr}`,
-          relatedEntityType: 'CallRequest',
+          relatedEntityType: 'call',
           relatedEntityId: payload.callRequestId,
-          email: payload.providerEmail,
+          emailRequested: Boolean(payload.providerEmail),
         });
-      } catch (error) {
-        console.error(
+      } catch {
+        Logger.warn(
           '[NotificationIntegration] Failed to send cancellation notification to provider:',
-          error,
+          NotificationIntegrationService.name,
         );
       }
     }
@@ -1373,8 +1308,6 @@ export class NotificationIntegrationService {
   async notifyCallNoShow(
     payload: CallNoShowNotificationPayload,
   ): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const scheduledDateStr = payload.scheduledAt.toLocaleString();
 
     // Notify subscriber
@@ -1386,14 +1319,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تسجيل غياب عن المكالمة',
         message: `Your call #${payload.requestNumber} scheduled for ${scheduledDateStr} has been marked as no-show. Please contact support if this was an error.`,
         messageAr: `تم تسجيل غيابك عن المكالمة #${payload.requestNumber} المجدولة في ${scheduledDateStr}. يرجى التواصل مع الدعم إذا كان هذا خطأ.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send no-show notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1406,14 +1339,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم تسجيل غياب عن المكالمة',
         message: `Call #${payload.requestNumber} scheduled for ${scheduledDateStr} has been marked as no-show.`,
         messageAr: `تم تسجيل غياب عن المكالمة #${payload.requestNumber} المجدولة في ${scheduledDateStr}.`,
-        relatedEntityType: 'CallRequest',
+        relatedEntityType: 'call',
         relatedEntityId: payload.callRequestId,
-        email: payload.providerEmail,
+        emailRequested: Boolean(payload.providerEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send no-show notification to provider:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
   }
@@ -1425,8 +1358,6 @@ export class NotificationIntegrationService {
   async notifyQuotaWarning(
     payload: QuotaWarningNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -1435,13 +1366,13 @@ export class NotificationIntegrationService {
         titleAr: 'تحذير الحصة',
         message: `You have used ${payload.percentageUsed}% of your ${payload.resourceType} quota (${payload.currentUsage}/${payload.limit}). Consider upgrading your membership.`,
         messageAr: `لقد استخدمت ${payload.percentageUsed}% من حصتك لـ ${payload.resourceType} (${payload.currentUsage}/${payload.limit}). فكر في ترقية عضويتك.`,
-        relatedEntityType: 'Membership',
-        email: payload.userEmail,
+        relatedEntityType: 'membership',
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send quota warning notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1450,8 +1381,6 @@ export class NotificationIntegrationService {
   async notifyQuotaExceeded(
     payload: QuotaExceededNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -1460,13 +1389,13 @@ export class NotificationIntegrationService {
         titleAr: 'تجاوز الحصة',
         message: `You have exceeded your ${payload.resourceType} quota (limit: ${payload.limit}). Please upgrade your membership to continue using this feature.`,
         messageAr: `لقد تجاوزت حصتك لـ ${payload.resourceType} (الحد: ${payload.limit}). يرجى ترقية عضويتك لمواصلة استخدام هذه الميزة.`,
-        relatedEntityType: 'Membership',
-        email: payload.userEmail,
+        relatedEntityType: 'membership',
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send quota exceeded notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1475,8 +1404,6 @@ export class NotificationIntegrationService {
   async notifyMembershipExpiring(
     payload: MembershipExpiringNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const dateStr = payload.expirationDate.toLocaleDateString();
       return await this.sendNotificationUseCase.execute({
@@ -1486,14 +1413,14 @@ export class NotificationIntegrationService {
         titleAr: 'تنتهي العضوية قريباً',
         message: `Your ${payload.tierName} membership will expire in ${payload.daysRemaining} days (${dateStr}). Renew now to maintain your benefits.`,
         messageAr: `ستنتهي عضويتك ${payload.tierName} خلال ${payload.daysRemaining} يوم (${dateStr}). جدد الآن للحفاظ على مزاياك.`,
-        relatedEntityType: 'Membership',
+        relatedEntityType: 'membership',
         relatedEntityId: payload.membershipId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send membership expiring notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1502,8 +1429,6 @@ export class NotificationIntegrationService {
   async notifyMembershipExpired(
     payload: MembershipExpiredNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       return await this.sendNotificationUseCase.execute({
         userId: payload.userId,
@@ -1512,14 +1437,14 @@ export class NotificationIntegrationService {
         titleAr: 'انتهت العضوية',
         message: `Your ${payload.tierName} membership has expired. Renew now to restore your benefits and access.`,
         messageAr: `انتهت عضويتك ${payload.tierName}. جدد الآن لاستعادة مزاياك وصلاحياتك.`,
-        relatedEntityType: 'Membership',
+        relatedEntityType: 'membership',
         relatedEntityId: payload.membershipId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send membership expired notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1528,8 +1453,6 @@ export class NotificationIntegrationService {
   async notifyMembershipTierChange(
     payload: MembershipTierChangeNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const actionText = payload.isUpgrade ? 'upgraded' : 'changed';
       const actionTextAr = payload.isUpgrade ? 'ترقيتها' : 'تغييرها';
@@ -1543,14 +1466,14 @@ export class NotificationIntegrationService {
         titleAr: payload.isUpgrade ? 'تمت ترقية العضوية' : 'تم تغيير العضوية',
         message: `Your membership has been ${actionText} from ${payload.oldTierName} to ${payload.newTierName}.`,
         messageAr: `تمت ${actionTextAr} عضويتك من ${payload.oldTierName} إلى ${payload.newTierName}.`,
-        relatedEntityType: 'Membership',
+        relatedEntityType: 'membership',
         relatedEntityId: payload.membershipId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send membership tier change notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1563,8 +1486,6 @@ export class NotificationIntegrationService {
   async notifyInvoiceCreated(
     payload: InvoiceCreatedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
       const dueDateStr = payload.dueDate.toLocaleDateString();
@@ -1576,14 +1497,14 @@ export class NotificationIntegrationService {
         titleAr: 'فاتورة جديدة',
         message: `Invoice #${payload.invoiceNumber} has been created for ${amountStr}. Due date: ${dueDateStr}.`,
         messageAr: `تم إنشاء الفاتورة #${payload.invoiceNumber} بمبلغ ${amountStr}. تاريخ الاستحقاق: ${dueDateStr}.`,
-        relatedEntityType: 'MembershipInvoice',
+        relatedEntityType: 'invoice',
         relatedEntityId: payload.invoiceId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send invoice created notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1592,8 +1513,6 @@ export class NotificationIntegrationService {
   async notifyInvoicePaid(
     payload: InvoicePaidNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
@@ -1604,14 +1523,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم دفع الفاتورة',
         message: `Invoice #${payload.invoiceNumber} for ${amountStr} has been paid successfully. Thank you!`,
         messageAr: `تم دفع الفاتورة #${payload.invoiceNumber} بمبلغ ${amountStr} بنجاح. شكراً لك!`,
-        relatedEntityType: 'MembershipInvoice',
+        relatedEntityType: 'invoice',
         relatedEntityId: payload.invoiceId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send invoice paid notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1620,8 +1539,6 @@ export class NotificationIntegrationService {
   async notifyInvoiceOverdue(
     payload: InvoiceOverdueNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
@@ -1632,19 +1549,14 @@ export class NotificationIntegrationService {
         titleAr: 'فاتورة متأخرة',
         message: `Invoice #${payload.invoiceNumber} for ${amountStr} is ${payload.daysOverdue} days overdue. Please pay immediately to avoid service interruption.`,
         messageAr: `الفاتورة #${payload.invoiceNumber} بمبلغ ${amountStr} متأخرة ${payload.daysOverdue} يوم. يرجى الدفع فوراً لتجنب انقطاع الخدمة.`,
-        relatedEntityType: 'MembershipInvoice',
+        relatedEntityType: 'invoice',
         relatedEntityId: payload.invoiceId,
-        email: payload.userEmail,
-        channels: [
-          NotificationChannel.EMAIL,
-          NotificationChannel.IN_APP,
-          NotificationChannel.PUSH,
-        ],
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send invoice overdue notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1653,8 +1565,6 @@ export class NotificationIntegrationService {
   async notifyPaymentSuccess(
     payload: PaymentSuccessNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
@@ -1665,14 +1575,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم الدفع بنجاح',
         message: `Your payment of ${amountStr} has been processed successfully.${payload.description ? ` (${payload.description})` : ''}`,
         messageAr: `تم معالجة دفعتك بمبلغ ${amountStr} بنجاح.${payload.description ? ` (${payload.description})` : ''}`,
-        relatedEntityType: 'Transaction',
+        relatedEntityType: 'transaction',
         relatedEntityId: payload.transactionId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send payment success notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1681,8 +1591,6 @@ export class NotificationIntegrationService {
   async notifyPaymentFailed(
     payload: PaymentFailedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
@@ -1693,14 +1601,14 @@ export class NotificationIntegrationService {
         titleAr: 'فشل الدفع',
         message: `Your payment of ${amountStr} could not be processed.${payload.reason ? ` Reason: ${payload.reason}` : ''} Please try again or use a different payment method.`,
         messageAr: `تعذر معالجة دفعتك بمبلغ ${amountStr}.${payload.reason ? ` السبب: ${payload.reason}` : ''} يرجى المحاولة مرة أخرى أو استخدام طريقة دفع مختلفة.`,
-        relatedEntityType: 'Transaction',
+        relatedEntityType: 'transaction',
         relatedEntityId: payload.transactionId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send payment failed notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1709,8 +1617,6 @@ export class NotificationIntegrationService {
   async notifyRefundProcessed(
     payload: RefundProcessedNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const amountStr = `${payload.currency} ${payload.amount.toFixed(2)}`;
 
@@ -1721,92 +1627,14 @@ export class NotificationIntegrationService {
         titleAr: 'تم معالجة الاسترداد',
         message: `A refund of ${amountStr} has been processed for your account.${payload.reason ? ` Reason: ${payload.reason}` : ''} It may take 5-10 business days to appear in your account.`,
         messageAr: `تم معالجة استرداد بمبلغ ${amountStr} لحسابك.${payload.reason ? ` السبب: ${payload.reason}` : ''} قد يستغرق 5-10 أيام عمل ليظهر في حسابك.`,
-        relatedEntityType: 'Refund',
+        relatedEntityType: 'refund',
         relatedEntityId: payload.refundId,
-        email: payload.userEmail,
+        emailRequested: Boolean(payload.userEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send refund processed notification:',
-        error,
-      );
-      return null;
-    }
-  }
-
-  // ============================================
-  // GENERIC NOTIFICATION METHOD
-  // ============================================
-
-  async sendCustomNotification(
-    userId: string,
-    type: NotificationType | string,
-    title: string,
-    message: string,
-    options?: {
-      titleAr?: string;
-      messageAr?: string;
-      email?: string;
-      relatedEntityType?: string;
-      relatedEntityId?: string;
-      channels?: NotificationChannel[];
-    },
-  ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
-    try {
-      return await this.sendNotificationUseCase.execute({
-        userId,
-        type,
-        title,
-        titleAr: options?.titleAr,
-        message,
-        messageAr: options?.messageAr,
-        email: options?.email,
-        relatedEntityType: options?.relatedEntityType,
-        relatedEntityId: options?.relatedEntityId,
-        channels: options?.channels,
-      });
-    } catch (error) {
-      console.error(
-        '[NotificationIntegration] Failed to send custom notification:',
-        error,
-      );
-      return null;
-    }
-  }
-
-  // ============================================
-  // TEMPLATED NOTIFICATION METHOD
-  // ============================================
-
-  async sendTemplatedNotification(
-    userId: string,
-    templateCode: string,
-    variables: Record<string, string>,
-    options?: {
-      email?: string;
-      relatedEntityType?: string;
-      relatedEntityId?: string;
-      channels?: NotificationChannel[];
-    },
-  ): Promise<Notification | null> {
-    if (!this.sendTemplatedNotificationUseCase) return null;
-
-    try {
-      return await this.sendTemplatedNotificationUseCase.execute({
-        userId,
-        templateCode,
-        variables,
-        email: options?.email,
-        relatedEntityType: options?.relatedEntityType,
-        relatedEntityId: options?.relatedEntityId,
-        channels: options?.channels,
-      });
-    } catch (error) {
-      console.error(
-        '[NotificationIntegration] Failed to send templated notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1816,12 +1644,7 @@ export class NotificationIntegrationService {
   // SLA NOTIFICATIONS
   // ============================================
 
-  /**
-   * Notify about SLA breach - sent to subscriber and provider
-   */
   async notifySLABreach(payload: SLABreachNotificationPayload): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const requestTypeLabel = this.formatRequestType(payload.requestType);
 
     // Notify subscriber
@@ -1833,14 +1656,14 @@ export class NotificationIntegrationService {
         titleAr: 'تنبيه انتهاك اتفاقية مستوى الخدمة',
         message: `Your ${requestTypeLabel} #${payload.requestNumber} has exceeded the SLA deadline. Our team is prioritizing this request.`,
         messageAr: `تجاوز ${requestTypeLabel} #${payload.requestNumber} الموعد النهائي لاتفاقية مستوى الخدمة. فريقنا يعطي الأولوية لهذا الطلب.`,
-        relatedEntityType: this.getEntityType(payload.requestType),
+        relatedEntityType: payload.requestType,
         relatedEntityId: payload.requestId,
-        email: payload.subscriberEmail,
+        emailRequested: Boolean(payload.subscriberEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send SLA breach notification to subscriber:',
-        error,
+        NotificationIntegrationService.name,
       );
     }
 
@@ -1854,14 +1677,14 @@ export class NotificationIntegrationService {
           titleAr: 'عاجل: انتهاك اتفاقية مستوى الخدمة',
           message: `${requestTypeLabel} #${payload.requestNumber} has breached SLA. Immediate attention required.`,
           messageAr: `${requestTypeLabel} #${payload.requestNumber} انتهك اتفاقية مستوى الخدمة. مطلوب اهتمام فوري.`,
-          relatedEntityType: this.getEntityType(payload.requestType),
+          relatedEntityType: payload.requestType,
           relatedEntityId: payload.requestId,
-          email: payload.providerEmail,
+          emailRequested: Boolean(payload.providerEmail),
         });
-      } catch (error) {
-        console.error(
+      } catch {
+        Logger.warn(
           '[NotificationIntegration] Failed to send SLA breach notification to provider:',
-          error,
+          NotificationIntegrationService.name,
         );
       }
     }
@@ -1871,8 +1694,6 @@ export class NotificationIntegrationService {
    * Notify about SLA at-risk status - sent to provider
    */
   async notifySLAAtRisk(payload: SLAAtRiskNotificationPayload): Promise<void> {
-    if (!this.sendNotificationUseCase) return;
-
     const requestTypeLabel = this.formatRequestType(payload.requestType);
 
     // Notify provider if assigned
@@ -1885,14 +1706,14 @@ export class NotificationIntegrationService {
           titleAr: 'تحذير اتفاقية مستوى الخدمة',
           message: `${requestTypeLabel} #${payload.requestNumber} is at risk of SLA breach. ${payload.hoursRemaining} hours remaining until deadline.`,
           messageAr: `${requestTypeLabel} #${payload.requestNumber} معرض لخطر انتهاك اتفاقية مستوى الخدمة. ${payload.hoursRemaining} ساعات متبقية حتى الموعد النهائي.`,
-          relatedEntityType: this.getEntityType(payload.requestType),
+          relatedEntityType: payload.requestType,
           relatedEntityId: payload.requestId,
-          email: payload.providerEmail,
+          emailRequested: Boolean(payload.providerEmail),
         });
-      } catch (error) {
-        console.error(
+      } catch {
+        Logger.warn(
           '[NotificationIntegration] Failed to send SLA at-risk notification to provider:',
-          error,
+          NotificationIntegrationService.name,
         );
       }
     }
@@ -1904,8 +1725,6 @@ export class NotificationIntegrationService {
   async notifySLADailyReport(
     payload: SLADailyReportNotificationPayload,
   ): Promise<Notification | null> {
-    if (!this.sendNotificationUseCase) return null;
-
     try {
       const reportSummary =
         `Total Active: ${payload.summary.totalActive}, ` +
@@ -1920,12 +1739,12 @@ export class NotificationIntegrationService {
         titleAr: `تقرير اتفاقية مستوى الخدمة اليومي - ${payload.reportDate.toISOString().split('T')[0]}`,
         message: `SLA Summary: ${reportSummary}`,
         messageAr: `ملخص اتفاقية مستوى الخدمة: ${reportSummary}`,
-        email: payload.adminEmail,
+        emailRequested: Boolean(payload.adminEmail),
       });
-    } catch (error) {
-      console.error(
+    } catch {
+      Logger.warn(
         '[NotificationIntegration] Failed to send SLA daily report notification:',
-        error,
+        NotificationIntegrationService.name,
       );
       return null;
     }
@@ -1944,16 +1763,5 @@ export class NotificationIntegrationService {
       call: 'Call Request',
     };
     return typeMap[requestType] || requestType;
-  }
-
-  private getEntityType(requestType: string): string {
-    const entityMap: Record<string, string> = {
-      consultation: 'ConsultationRequest',
-      legal_opinion: 'LegalOpinionRequest',
-      service: 'ServiceRequest',
-      litigation: 'LitigationCase',
-      call: 'CallRequest',
-    };
-    return entityMap[requestType] || requestType;
   }
 }

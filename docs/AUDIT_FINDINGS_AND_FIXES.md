@@ -2,7 +2,7 @@
 
 **Baseline** `main` at `d0645f8` · **Review status** Open · **Release recommendation** Hold production rollout
 
-**5 of 53 findings closed locally. AUTH-02 remains open through Phase 3.** The detailed audit and HTTP inventory describe the original baseline. Check an item only after recording the change and the result of its verification in the [review log](#review-log). A temporary restriction can reduce risk while the permanent fix remains open.
+**6 of 53 findings closed locally. AUTH-02 remains open through Phase 3.** The detailed audit and HTTP inventory describe the original baseline. Check an item only after recording the change and the result of its verification in the [review log](#review-log). A temporary restriction can reduce risk while the permanent fix remains open.
 
 [Detailed findings and source references](NESTJS_FEATURE_AUDIT.md) · [All 381 application handlers](NESTJS_HTTP_INVENTORY.md) · [Verification baseline](NESTJS_FEATURE_AUDIT.md#verification-record)
 
@@ -32,7 +32,7 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 - [ ] **AUTH-04 · Enforce resource ownership.** [Phase 4A](#auth-04-phase-4a) protects membership operations and [Phase 4B](#auth-04-phase-4b) protects billing locally. [Phase 4C](#auth-04-phase-4c) covers consultations. [Phase 4D](#auth-04-phase-4d) covers legal opinions. [Phase 4E](#auth-04-phase-4e) covers litigation cases. [Phase 4F](#auth-04-phase-4f) covers calls. [Phase 4G](#auth-04-phase-4g) covers support tickets. [Phase 4H](#auth-04-phase-4h) verified all 185 routes locally. **Keep AUTH-04 open pending staging verification.**
 - [ ] **ACCESS-01 · Restrict financial and membership routes.** [All seven phases](#access-01-financial-and-membership-routes) passed local checks. **Keep ACCESS-01 open pending staging verification and permission review.**
 - [ ] **ACCESS-02 · Protect routing administration.** [All nine phases](#access-02-routing-administration) passed local verification across 14 endpoints. **Keep ACCESS-02 open pending staging verification.**
-- [ ] **ACCESS-03 · Protect notifications.** Phase 4H removed public history and scoped inbox records, counts and preference paths to the actor. Reserve sending, template management and any cross-user actions for authorized roles. **Verify** read, unread count, preferences, deletion and template actions across two accounts.
+- [ ] **ACCESS-03 · Protect notifications.** [All nine phases](#access-03-notification-and-template-access) passed local verification across 33 endpoints. **Keep ACCESS-03 open pending staging verification.**
 - [ ] **ACCESS-04 · Enforce provider boundaries.** Phases 4C through 4F check individual eligibility for consultations, opinions, litigation cases and calls. Scope team, profile, service, schedule, specialization and dashboard operations to a verified organization. Define an approved public projection for active providers. **Verify** isolation between two organizations and absence of private fields in public results.
 
 ### Document safety
@@ -58,8 +58,8 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 [NestJS evidence](NESTJS_FEATURE_AUDIT.md#5-fix-nest-injection-and-validation-before-relying-on-endpoint-tests) · [Deployment evidence](NESTJS_FEATURE_AUDIT.md#6-make-deployment-reproducible-and-protect-test-data)
 
 - [x] **NEST-01 · Repair consultation injection.** [Phase 4C](#auth-04-phase-4c) fixed the eight affected use cases and exercised all 15 handlers through Nest and PostgreSQL.
-- [ ] **NEST-02 · Validate request contracts.** Replace 44 whole-body Object parameters and four Object queries with runtime DTOs. Decorate the 11 body and four query inputs that rejected valid fields. Validate each SLA batch item and parse booleans explicitly. **Verify** accepted valid data, rejected unknown fields and correct handling of the string `false` with production pipes.
-- [ ] **NEST-03 · Fix route order.** Phase 4A places the membership tier listing before the generic ID route. Move the notification template listing ahead of the generic notification ID route. **Verify** the intended handler and guard policy for literal paths and normal IDs.
+- [ ] **NEST-02 · Validate request contracts.** ACCESS-03 corrected notification contracts. Recheck remaining modules against the baseline of 44 whole-body Object parameters, four Object queries and 15 inputs that rejected valid fields. Replace remaining untyped inputs with decorated runtime DTOs. Validate each SLA batch item and parse booleans explicitly. **Verify** accepted valid data, rejected unknown fields and correct handling of the string `false` with production pipes.
+- [x] **NEST-03 · Fix route order.** Phase 4A and [ACCESS-03](#access-03-notification-and-template-access) register the literal membership tier and template collections before the generic ID routes. Signed HTTP tests verified the intended handlers and authorization for both collections and individual IDs.
 - [x] **TEST-01 · Isolate integration tests.** The [billing suite](../test/billing.integration.spec.ts) uses only [temporary PostgreSQL](../test/support/temporary-postgres.ts) with dedicated fixtures. Removed shared table cleanup and added an explicit [CI step](../.github/workflows/ci.yml). Verified locally with an unusable application connection and a forced audit failure.
 - [x] **TEST-02 · Restore test and type checks.** Replaced stale refund and dispute mocks and obsolete transaction assertions. The Nest integration tests use the real billing module and unit-of-work token. All unit suites and the full source type check pass locally.
 - [ ] **TEST-03 · Exercise production HTTP behavior.** Phase 4H shared the validation pipe and exception filter, substituted external integrations in the ownership suite and verified an anonymous root request returns 401. **Verify** authentication, validation and expected errors in CI before merging. Fail when an expected suite is missing.
@@ -96,7 +96,7 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 ### Operations and reporting
 
 - [ ] **SLA-01 · Count each breach once.** Separate current totals from new transitions and coordinate workers across replicas. **Verify** one new breach yields one count and one alert across two workers, with no duplicate on the next run.
-- [ ] **MSG-01 · Track delivery outcomes.** Persist delivery jobs, retries and channel results. Define preference overrides and make unavailable SMS or push channels explicit. **Verify** opt-out, missing recipient, provider failure and retry without duplicate delivery.
+- [ ] **MSG-01 · Track delivery outcomes.** ACCESS-03 respects opt-outs and reports storage and email outcomes without claiming unsupported delivery. Persist delivery jobs, retries and channel results. Review any mandatory overrides and unsupported channels. **Verify** opt-out, missing recipient, provider failure and retry without duplicate delivery.
 - [ ] **AUDIT-01 · Connect audit logging.** Register the audit module and write actor, action, resource, outcome, time and correlation ID for sensitive actions. **Verify** representative events reach storage without confidential content.
 - [ ] **RPT-01 · Reconcile financial reporting.** Separate revenue, refunds, top-ups and payouts by currency and period. **Verify** against a known mixed-currency ledger. Keep financial close dependent on reconciled figures.
 - [ ] **RPT-02 · Remove placeholder metrics.** Compute or label unavailable compliance, performance and operational fields. State the population covered by SLA metrics. **Verify** zero, missing and known nonzero fixtures.
@@ -457,6 +457,22 @@ The default financial controls deny settlement and paid benefit changes pending 
 | 8. Coordinate writes | Added transactional actor audits, version checks, deterministic ordering and a persistent per-rule cursor. Feature commands share the assignment transaction and defer notification delivery until commit. |
 | 9. Verify and maintain | Added [signed HTTP regressions](../test/support/routing-access.ts) to the PostgreSQL CI suite. Verified authorized and denied requests on all 14 routes and assignment for all five types. Tested races and forced failures on a disposable cluster. Hosted CI and staging remain outstanding. |
 
+## ACCESS-03 notification and template access
+
+**All nine phases implemented locally. Keep ACCESS-03 open pending staging verification.** See the [route contract and deployment notes](ACCESS_03_VERIFICATION_REPORT.md) and [staging checklist](ACCESS_03_VERIFICATION_REPORT.md#staging-acceptance-checklist).
+
+| Phase | Local result |
+|---|---|
+| 1. Authorization boundary | Separated [personal, dispatch and template controllers](../src/interface/http/notification.controller.ts) while preserving all 33 paths. Checked both HTTP guards and application policies. |
+| 2. Grants | Added nine permissions and 15 role mappings. Privileged actions require active local grants and matching token claims. No staff inbox bypass. Rehearsed reconciliation twice without permanent grants. |
+| 3. Personal data | Scoped 11 inbox and 11 preference handlers to the actor. Tested foreign reads, counts, lists, settings, updates and deletions with separate accounts. |
+| 4. Input and route handling | Added [runtime DTOs](../src/core/application/notification/notification.dto.ts) for notification requests. Tested the template collection and ordinary IDs through the matched HTTP handlers. NEST-03 closed locally. NEST-02 remains open elsewhere. |
+| 5. Dispatch | Separated manual and approved template sends, internal worker authority and named feature events. Resolved active recipients, verified email addresses and validated request participants or non-request ownership. Escaped email HTML. |
+| 6. Publication | Inactive creation, versioned draft edits, restricted activation and deletion, validated placeholders and literal preview. Historical templates require review and republication. |
+| 7. Preferences | Applied explicit event and channel opt-outs to direct and templated delivery. Bulk updates and resets are atomic. No new mandatory override. |
+| 8. Audit | Recorded redacted dispatch, template and preference mutations inside their transactions. Deferred transport until commit. Forced audit failures and concurrent template edits were tested on disposable PostgreSQL. |
+| 9. Regression and CI | Added [signed HTTP checks](../test/support/notification-access.ts) for all 33 routes. The harness now persists real business notifications and substitutes the mail transport. Hosted CI and live staging remain pending. |
+
 ## Review log
 
 Add a row when an item is assigned, contained, changed, verified or explicitly deferred. Keep the item open while verification is pending.
@@ -492,3 +508,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | ACCESS-01, ACCESS-02, ACCESS-03 and TEST-03 · Partial | Codex | Checked the seven-controller public allowlist, restricted provider workload and inbox routes, and shared HTTP validation and error handling. | Local working tree | Broader administration, dispatch, application-wide public exposure and hosted CI remain open. | 2026-12-28 |
 | ACCESS-01 · Phases 1–7 | Codex | [Restricted public and financial operations](#access-01-financial-and-membership-routes). ACCESS-01 and AUTH-04 remain open pending staging. | Local working tree | Passed 1,546 project and 1,536 disposable PostgreSQL requests, 70 identity and membership tests, 13 billing tests, 338 Jest tests, 4 HTTP tests, TypeScript, scoped lint, Nest build and Prisma comparison. Verified rollback of 74 tables and the tier sequence. [Deployment impact and remaining evidence](ACCESS_01_VERIFICATION_REPORT.md). | 2026-12-28 |
 | ACCESS-02 · Phases 1–9 | Codex | [Protected routing administration](#access-02-routing-administration). ACCESS-02 stays open pending staging. | Local working tree | Passed all 14 routing endpoints within 1,794 project and 1,796 disposable PostgreSQL requests, 355 unit tests and the Nest build. [Grant review, client changes and remaining evidence](ACCESS_02_VERIFICATION_REPORT.md). | 2026-12-28 |
+| ACCESS-03 · Phases 1–9 and NEST-03 | Codex | [Protected notifications and template publication](#access-03-notification-and-template-access). NEST-03 closed locally. ACCESS-03 stays open for staging. | Local working tree | Verified 33 handlers within 2,171 project and 2,181 disposable PostgreSQL requests. Passed 373 unit tests, four HTTP tests, TypeScript, scoped lint, Nest build and Prisma comparison. [Remaining evidence and client changes](ACCESS_03_VERIFICATION_REPORT.md). | 2026-12-28 |

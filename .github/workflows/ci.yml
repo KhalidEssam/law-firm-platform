@@ -84,7 +84,7 @@ jobs:
       - name: Check support ticket ownership on PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:support:postgres
 
-      - name: Verify public routes, financial access, routing and signed JWT ownership on PostgreSQL
+      - name: Verify public routes, financial access, routing, notifications and signed JWT ownership on PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:ownership:postgres
         env:
           LOG_LEVEL: silent

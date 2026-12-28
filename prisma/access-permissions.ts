@@ -1,3 +1,11 @@
+const notifications = [
+  'notification:send',
+  'notification:send-templated',
+  'template:read',
+  'template:create',
+  'template:update',
+  'template:render',
+];
 const routing = [
   'routing:read',
   'routing:create',
@@ -13,8 +21,11 @@ const routing = [
 // Privileged operations are explicitly assigned. The general seed must not
 // automatically give human administrators service-only verification rights.
 export const accessGrants: Record<string, string[]> = {
-  admin: routing,
+  admin: [...routing, ...notifications],
   system_admin: [
+    ...notifications,
+    'template:activate',
+    'template:delete',
     ...routing,
     'routing:activate',
     'routing:delete',
@@ -35,6 +46,7 @@ export const accessGrants: Record<string, string[]> = {
     'read:dashboard',
   ],
   system: [
+    'notification:dispatch',
     'routing:automate',
     'service:assign',
     'verify:payment-methods',

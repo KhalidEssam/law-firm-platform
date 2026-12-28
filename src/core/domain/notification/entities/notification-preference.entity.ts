@@ -6,6 +6,27 @@
 import { Entity } from '../../base/Entity';
 import { NotificationChannel } from '../value-objects/notification-channel.enum';
 
+// A channel-wide choice also applies to events introduced after it was made.
+// Lowercase template codes belong to the manual announcement category.
+export function isChannelEnabled(
+  rows: ReadonlyArray<
+    Pick<NotificationPreferenceProps, 'eventType' | 'channel' | 'enabled'>
+  >,
+  eventType: string,
+  channel: NotificationChannel,
+) {
+  const match = (event: string) =>
+    rows.find((p) => p.channel === channel && p.eventType === event)?.enabled;
+  const allowed = (event: string) =>
+    match(event) ??
+    match('*') ??
+    (channel === NotificationChannel.IN_APP ||
+      channel === NotificationChannel.EMAIL);
+  return (
+    allowed(eventType) &&
+    (!/^[a-z]/.test(eventType) || allowed('SYSTEM_ANNOUNCEMENT'))
+  );
+}
 interface NotificationPreferenceProps {
   userId: string;
   channel: NotificationChannel;
@@ -347,19 +368,7 @@ export class UserNotificationPreferences {
    * Check if a specific channel + event type is enabled
    */
   public isEnabled(channel: NotificationChannel, eventType: string): boolean {
-    const key = `${channel}:${eventType}`;
-    const pref = this.preferences.get(key);
-
-    // If no preference exists, default to true for in-app, email
-    // and false for SMS, push
-    if (!pref) {
-      return (
-        channel === NotificationChannel.IN_APP ||
-        channel === NotificationChannel.EMAIL
-      );
-    }
-
-    return pref.enabled;
+    return isChannelEnabled(this.all, eventType, channel);
   }
 
   /**

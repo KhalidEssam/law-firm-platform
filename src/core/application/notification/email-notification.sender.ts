@@ -3,14 +3,13 @@
 // src/core/application/notification/email-notification.sender.ts
 // ============================================
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { NotificationSender } from './interfaces/notification-sender.interface';
 import { Notification } from '../../domain/notification/entities/notification.entity';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class EmailNotificationSender extends NotificationSender {
-  private readonly logger = new Logger(EmailNotificationSender.name);
   private transporter: nodemailer.Transporter;
 
   constructor() {
@@ -35,25 +34,24 @@ export class EmailNotificationSender extends NotificationSender {
       html: this.buildHtmlContent(notification),
     };
 
-    try {
-      await this.transporter.sendMail(mailOptions);
-      this.logger.log(
-        `Email notification sent to ${recipient}: ${notification.type}`,
-      );
-    } catch (error) {
-      this.logger.error(`Failed to send email to ${recipient}`, error.stack);
-      throw error;
-    }
+    await this.transporter.sendMail(mailOptions);
   }
 
   private buildHtmlContent(notification: Notification): string {
+    const escapeText = (text: string) =>
+      text
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
     return `
             <!DOCTYPE html>
             <html dir="ltr" lang="en">
             <head>
                 <meta charset="UTF-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>${notification.title}</title>
+                <title>${escapeText(notification.title)}</title>
                 <style>
                     body {
                         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -96,11 +94,11 @@ export class EmailNotificationSender extends NotificationSender {
             </head>
             <body>
                 <div class="header">
-                    <span class="notification-type">${notification.type}</span>
-                    <h1 style="margin: 10px 0;">${notification.title}</h1>
+                    <span class="notification-type">${escapeText(notification.type)}</span>
+                    <h1 style="margin: 10px 0;">${escapeText(notification.title)}</h1>
                 </div>
                 <div class="content">
-                    <p>${notification.message.replace(/\n/g, '<br>')}</p>
+                    <p>${escapeText(notification.message).replace(/\n/g, '<br>')}</p>
                 </div>
                 <div class="footer">
                     <p>This is an automated notification from Exoln Lex</p>

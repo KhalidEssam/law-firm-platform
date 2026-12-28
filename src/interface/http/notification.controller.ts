@@ -1,811 +1,401 @@
-// ============================================
-// NOTIFICATION CONTROLLER
-// src/interface/http/notification.controller.ts
-// ============================================
-
 import {
   Controller,
   Get,
   Post,
-  Put,
   Patch,
+  Put,
   Delete,
-  Body,
-  Param,
-  Query,
   HttpCode,
-  HttpStatus,
-  NotFoundException,
+  Param,
+  Body,
+  Query,
+  ParseUUIDPipe,
+  ParseEnumPipe,
   UseGuards,
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
-
-// Use Cases - Notifications
-import {
-  SendNotificationUseCase,
-  SendTemplatedNotificationUseCase,
-  GetNotificationsUseCase,
-  MarkNotificationUseCase,
-  DeleteNotificationUseCase,
-} from '../../core/application/notification/use-cases/notification.use-cases';
-
-// Use Cases - Message Templates
-import {
-  CreateMessageTemplateUseCase,
-  GetMessageTemplateUseCase,
-  ListMessageTemplatesUseCase,
-  UpdateMessageTemplateUseCase,
-  DeleteMessageTemplateUseCase,
-  RenderMessageTemplateUseCase,
-} from '../../core/application/notification/use-cases/message-template.use-cases';
-
-// Use Cases - Preferences
-import {
-  GetNotificationPreferencesUseCase,
-  SetNotificationPreferenceUseCase,
-  BulkSetNotificationPreferencesUseCase,
-  InitializeNotificationPreferencesUseCase,
-  DeleteNotificationPreferencesUseCase,
-} from '../../core/application/notification/use-cases/notification-preference.use-cases';
-
-import { NotificationChannel } from '../../core/domain/notification/value-objects/notification-channel.enum';
-import {
-  IsOptional,
-  IsString,
-  IsIn,
-  IsISO8601,
-  Matches,
-} from 'class-validator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
+import { Roles } from '../../auth/roles.decorator';
+import { Permissions } from '../../auth/permissions.decorator';
+import { NotificationChannel as Channel } from '../../core/domain/notification/value-objects/notification-channel.enum';
+import type { Notification } from '../../core/domain/notification/entities/notification.entity';
+import {
+  NotificationAccessPolicy as Access,
+  type Actor,
+  staff,
+  publisher,
+} from '../../core/application/notification/notification-access.policy';
+import {
+  InboxUseCases,
+  PreferenceUseCases,
+  TemplateUseCases,
+  ManualDispatch,
+} from '../../core/application/notification/use-cases';
+import {
+  SendDto,
+  SendTemplateDto,
+  Page,
+  InboxQuery,
+  EventQuery,
+  PreferenceQuery,
+  PreferenceDto,
+  PreferenceBatch,
+  TemplateDto,
+  TemplateUpdate,
+  TemplateQuery,
+  TemplateCode,
+  VersionBody,
+  VersionQuery,
+  RenderDto,
+} from '../../core/application/notification/notification.dto';
 
+function ok<T>(data: T) {
+  return { success: true, data };
+}
+function notice(n: Notification) {
+  const {
+    id,
+    userId,
+    type,
+    title,
+    titleAr,
+    message,
+    messageAr,
+    relatedEntityType,
+    relatedEntityId,
+    isRead,
+    readAt,
+    createdAt,
+  } = n;
+  return {
+    id,
+    userId,
+    type,
+    title,
+    titleAr,
+    message,
+    messageAr,
+    relatedEntityType,
+    relatedEntityId,
+    isRead,
+    readAt,
+    createdAt,
+  };
+}
+function receipt(result: Awaited<ReturnType<ManualDispatch['send']>>) {
+  return ok({
+    id: result.notification.id,
+    stored: result.stored,
+    email: result.email,
+  });
+}
 class OwnInboxGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
     const { user, params } = context
       .switchToHttp()
-      .getRequest<{ user: AuthenticatedUser; params: { userId?: string } }>();
-    if (params.userId !== undefined && params.userId !== user.userId)
-      throw new NotFoundException();
+      .getRequest<{ user: Actor; params: { userId?: string } }>();
+    Access.owner(user, params.userId);
     return true;
   }
 }
 
-// ============================================
-// DTOs
-// ============================================
-
-class SendNotificationDto {
-  userId: string;
-  type: string;
-  title: string;
-  titleAr?: string;
-  message: string;
-  messageAr?: string;
-  relatedEntityType?: string;
-  relatedEntityId?: string;
-  channels?: NotificationChannel[];
-  email?: string;
+@LocalGrants(true)
+@Controller('notifications')
+export class NotificationDispatchController {
+  constructor(private readonly dispatch: ManualDispatch) {}
+  @Post()
+  @Roles(...staff)
+  @Permissions('notification:send')
+  async send(@CurrentUser() actor: Actor, @Body() dto: SendDto) {
+    return receipt(await this.dispatch.send(actor, dto));
+  }
+  @Post('templated')
+  @Roles(...staff)
+  @Permissions('notification:send-templated')
+  async sendTemplate(
+    @CurrentUser() actor: Actor,
+    @Body() dto: SendTemplateDto,
+  ) {
+    return receipt(await this.dispatch.templated(actor, dto));
+  }
 }
 
-class SendTemplatedNotificationDto {
-  userId: string;
-  templateCode: string;
-  variables: Record<string, string>;
-  relatedEntityType?: string;
-  relatedEntityId?: string;
-  channels?: NotificationChannel[];
-  email?: string;
+@LocalGrants(true)
+@Controller('notifications/templates')
+export class NotificationTemplateController {
+  constructor(private readonly templates: TemplateUseCases) {}
+  @Get()
+  @Roles(...staff)
+  @Permissions('template:read')
+  async list(@CurrentUser() actor: Actor, @Query() q: TemplateQuery) {
+    const { data, total } = await this.templates.list(actor, q);
+    return {
+      ...ok(data),
+      pagination: { total, limit: q.limit ?? 50, offset: q.offset ?? 0 },
+    };
+  }
+  @Get('code/:code')
+  @Roles(...staff)
+  @Permissions('template:read')
+  async byCode(@CurrentUser() actor: Actor, @Param() key: TemplateCode) {
+    return ok(await this.templates.get(actor, { code: key.code }));
+  }
+  @Get(':id')
+  @Roles(...staff)
+  @Permissions('template:read')
+  async get(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return ok(await this.templates.get(actor, { id }));
+  }
+  @Post()
+  @Roles(...staff)
+  @Permissions('template:create')
+  async create(@CurrentUser() actor: Actor, @Body() dto: TemplateDto) {
+    return ok(await this.templates.create(actor, dto));
+  }
+  @Put(':id')
+  @Roles(...staff)
+  @Permissions('template:update')
+  async update(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TemplateUpdate,
+  ) {
+    return ok(await this.templates.update(actor, id, dto));
+  }
+  @Patch(':id/activate')
+  @Roles(...publisher)
+  @Permissions('template:activate')
+  async activate(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VersionBody,
+  ) {
+    return ok(await this.templates.toggle(actor, id, dto.version, true));
+  }
+  @Patch(':id/deactivate')
+  @Roles(...publisher)
+  @Permissions('template:activate')
+  async deactivate(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VersionBody,
+  ) {
+    return ok(await this.templates.toggle(actor, id, dto.version, false));
+  }
+  @Delete(':id')
+  @HttpCode(204)
+  @Roles(...publisher)
+  @Permissions('template:delete')
+  async delete(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() q: VersionQuery,
+  ) {
+    await this.templates.delete(actor, id, q.version);
+  }
+  @Post(':id/render')
+  @Roles(...staff)
+  @Permissions('template:render')
+  async preview(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RenderDto,
+  ) {
+    return ok(await this.templates.preview(actor, id, dto.variables));
+  }
 }
 
-class ListNotificationsQueryDto {
-  @IsOptional()
-  @IsString()
-  userId?: string;
-  @IsOptional()
-  @IsString()
-  type?: string;
-  @IsOptional()
-  @IsIn(['true', 'false'])
-  isRead?: string;
-  @IsOptional()
-  @IsString()
-  relatedEntityType?: string;
-  @IsOptional()
-  @IsISO8601()
-  fromDate?: string;
-  @IsOptional()
-  @IsISO8601()
-  toDate?: string;
-  @IsOptional()
-  @Matches(/^[0-9]{1,4}$/)
-  limit?: string;
-  @IsOptional()
-  @Matches(/^[0-9]{1,9}$/)
-  offset?: string;
-  @IsOptional()
-  @IsIn(['createdAt', 'readAt'])
-  orderBy?: 'createdAt' | 'readAt';
-  @IsOptional()
-  @IsIn(['asc', 'desc'])
-  orderDir?: 'asc' | 'desc';
+@UseGuards(OwnInboxGuard)
+@Controller('notifications/preferences/user/:userId')
+export class NotificationPreferenceController {
+  constructor(private readonly prefs: PreferenceUseCases) {}
+  @Get()
+  async list(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+  ) {
+    return ok(await this.prefs.overview(actor, id));
+  }
+  @Get('channel/:channel')
+  async channel(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Param('channel', new ParseEnumPipe(Channel)) channel: Channel,
+  ) {
+    return ok(await this.prefs.list(actor, id, channel));
+  }
+  @Get('check')
+  async check(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Query() q: PreferenceQuery,
+  ) {
+    return ok({
+      enabled: (await this.prefs.channels(actor, id, q.eventType)).includes(
+        q.channel,
+      ),
+    });
+  }
+  @Get('channels-for-event')
+  async channels(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Query() q: EventQuery,
+  ) {
+    return ok({ channels: await this.prefs.channels(actor, id, q.eventType) });
+  }
+  @Post()
+  async set(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Body() dto: PreferenceDto,
+  ) {
+    return ok((await this.prefs.set(actor, id, [dto]))[0]);
+  }
+  @Put()
+  async bulk(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Body() dto: PreferenceBatch,
+  ) {
+    return ok(await this.prefs.set(actor, id, dto.preferences));
+  }
+  @Post('channel/:channel/enable-all')
+  @HttpCode(200)
+  async enable(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Param('channel', new ParseEnumPipe(Channel)) channel: Channel,
+  ) {
+    await this.prefs.setChannel(actor, id, channel, true);
+    return { success: true };
+  }
+  @Post('channel/:channel/disable-all')
+  @HttpCode(200)
+  async disable(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Param('channel', new ParseEnumPipe(Channel)) channel: Channel,
+  ) {
+    await this.prefs.setChannel(actor, id, channel, false);
+    return { success: true };
+  }
+  @Post('initialize')
+  async initialize(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+  ) {
+    return ok(await this.prefs.initialize(actor, id));
+  }
+  @Post('reset')
+  async reset(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+  ) {
+    return ok(await this.prefs.initialize(actor, id, true));
+  }
+  @Delete()
+  async clear(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+  ) {
+    return ok({ deletedCount: await this.prefs.clear(actor, id) });
+  }
 }
-
-class CreateTemplateDto {
-  code: string;
-  name: string;
-  channel: NotificationChannel;
-  subject?: string;
-  subjectAr?: string;
-  body: string;
-  bodyAr: string;
-  variables?: Array<{
-    name: string;
-    description?: string;
-    required: boolean;
-    defaultValue?: string;
-  }>;
-}
-
-class UpdateTemplateDto {
-  name?: string;
-  subject?: string;
-  subjectAr?: string;
-  body?: string;
-  bodyAr?: string;
-  variables?: Array<{
-    name: string;
-    description?: string;
-    required: boolean;
-    defaultValue?: string;
-  }>;
-  isActive?: boolean;
-}
-
-class ListTemplatesQueryDto {
-  channel?: NotificationChannel;
-  isActive?: string;
-  search?: string;
-  limit?: string;
-  offset?: string;
-  orderBy?: 'code' | 'name' | 'createdAt' | 'updatedAt';
-  orderDir?: 'asc' | 'desc';
-}
-
-class RenderTemplateDto {
-  variables: Record<string, string>;
-}
-
-class SetPreferenceDto {
-  channel: NotificationChannel;
-  eventType: string;
-  enabled: boolean;
-}
-
-class BulkSetPreferencesDto {
-  preferences: Array<{
-    channel: NotificationChannel;
-    eventType: string;
-    enabled: boolean;
-  }>;
-}
-
-// ============================================
-// NOTIFICATION CONTROLLER
-// ============================================
 
 @UseGuards(OwnInboxGuard)
 @Controller('notifications')
 export class NotificationController {
-  constructor(
-    // Notification use cases
-    private readonly sendNotificationUseCase: SendNotificationUseCase,
-    private readonly sendTemplatedNotificationUseCase: SendTemplatedNotificationUseCase,
-    private readonly getNotificationsUseCase: GetNotificationsUseCase,
-    private readonly markNotificationUseCase: MarkNotificationUseCase,
-    private readonly deleteNotificationUseCase: DeleteNotificationUseCase,
-    // Template use cases
-    private readonly createTemplateUseCase: CreateMessageTemplateUseCase,
-    private readonly getTemplateUseCase: GetMessageTemplateUseCase,
-    private readonly listTemplatesUseCase: ListMessageTemplatesUseCase,
-    private readonly updateTemplateUseCase: UpdateMessageTemplateUseCase,
-    private readonly deleteTemplateUseCase: DeleteMessageTemplateUseCase,
-    private readonly renderTemplateUseCase: RenderMessageTemplateUseCase,
-    // Preference use cases
-    private readonly getPreferencesUseCase: GetNotificationPreferencesUseCase,
-    private readonly setPreferenceUseCase: SetNotificationPreferenceUseCase,
-    private readonly bulkSetPreferencesUseCase: BulkSetNotificationPreferencesUseCase,
-    private readonly initPreferencesUseCase: InitializeNotificationPreferencesUseCase,
-    private readonly deletePreferencesUseCase: DeleteNotificationPreferencesUseCase,
-  ) {}
-
-  // ============================================
-  // NOTIFICATION ENDPOINTS
-  // ============================================
-
-  /**
-   * Send a notification to a user
-   */
-  @Post()
-  async sendNotification(@Body() dto: SendNotificationDto) {
-    const notification = await this.sendNotificationUseCase.execute(dto);
-    return {
-      success: true,
-      data: this.mapNotification(notification),
-    };
-  }
-
-  /**
-   * Send a templated notification
-   */
-  @Post('templated')
-  async sendTemplatedNotification(@Body() dto: SendTemplatedNotificationDto) {
-    const notification =
-      await this.sendTemplatedNotificationUseCase.execute(dto);
-    return {
-      success: true,
-      data: this.mapNotification(notification),
-    };
-  }
-
-  /**
-   * Get notification by ID
-   */
-  @Get(':id')
-  async getNotification(
-    @CurrentUser('userId') userId: string,
-    @Param('id') id: string,
-  ) {
-    const notification = await this.getNotificationsUseCase.byId(id, userId);
-    return {
-      success: true,
-      data: this.mapNotification(notification),
-    };
-  }
-
-  /**
-   * List notifications
-   */
+  constructor(private readonly inbox: InboxUseCases) {}
   @Get()
-  async listNotifications(
-    @CurrentUser('userId') userId: string,
-    @Query() query: ListNotificationsQueryDto,
-  ) {
-    if (query.userId !== undefined && query.userId !== userId)
-      throw new NotFoundException();
-    const result = await this.getNotificationsUseCase.list(userId, {
-      type: query.type,
-      isRead:
-        query.isRead === 'true'
-          ? true
-          : query.isRead === 'false'
-            ? false
-            : undefined,
-      relatedEntityType: query.relatedEntityType,
-      fromDate: query.fromDate ? new Date(query.fromDate) : undefined,
-      toDate: query.toDate ? new Date(query.toDate) : undefined,
-      limit: query.limit ? parseInt(query.limit) : 50,
-      offset: query.offset ? parseInt(query.offset) : 0,
-      orderBy: query.orderBy,
-      orderDir: query.orderDir,
-    });
-
+  async list(@CurrentUser() actor: Actor, @Query() q: InboxQuery) {
+    const { notifications, total } = await this.inbox.list(actor, q);
     return {
-      success: true,
-      data: result.notifications.map((n) => this.mapNotification(n)),
-      pagination: {
-        total: result.total,
-        limit: query.limit ? parseInt(query.limit) : 50,
-        offset: query.offset ? parseInt(query.offset) : 0,
-      },
+      ...ok(notifications.map(notice)),
+      pagination: { total, limit: q.limit ?? 50, offset: q.offset ?? 0 },
     };
   }
-
-  /**
-   * Get notifications for a specific user
-   */
   @Get('user/:userId')
-  async getUserNotifications(
-    @Param('userId') userId: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+  async forUser(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Query() q: Page,
   ) {
-    const notifications = await this.getNotificationsUseCase.forUser(userId, {
-      limit: limit ? parseInt(limit) : 50,
-      offset: offset ? parseInt(offset) : 0,
-    });
-
-    return {
-      success: true,
-      data: notifications.map((n) => this.mapNotification(n)),
-    };
+    return ok((await this.inbox.list(actor, q, id)).notifications.map(notice));
   }
-
-  /**
-   * Get unread notifications for a user
-   */
   @Get('user/:userId/unread')
-  async getUnreadNotifications(
-    @Param('userId') userId: string,
-    @Query('limit') limit?: string,
+  async unread(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Query() q: Page,
   ) {
-    const notifications = await this.getNotificationsUseCase.unreadForUser(
-      userId,
-      {
-        limit: limit ? parseInt(limit) : 50,
-      },
+    return ok(
+      (
+        await this.inbox.list(actor, { ...q, isRead: 'false' }, id)
+      ).notifications.map(notice),
     );
-
-    return {
-      success: true,
-      data: notifications.map((n) => this.mapNotification(n)),
-    };
   }
-
-  /**
-   * Get unread count for a user
-   */
   @Get('user/:userId/unread/count')
-  async getUnreadCount(@Param('userId') userId: string) {
-    const count = await this.getNotificationsUseCase.countUnread(userId);
-    return {
-      success: true,
-      data: { unreadCount: count },
-    };
+  async count(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
+  ) {
+    return ok({ unreadCount: await this.inbox.unread(actor, id) });
   }
-
-  /**
-   * Get notification stats for a user
-   */
   @Get('user/:userId/stats')
-  async getUserStats(@Param('userId') userId: string) {
-    const stats = await this.getNotificationsUseCase.getStats(userId);
-    return {
-      success: true,
-      data: stats,
-    };
-  }
-
-  /**
-   * Mark notification as read
-   */
-  @Patch(':id/read')
-  async markAsRead(
-    @CurrentUser('userId') userId: string,
-    @Param('id') id: string,
+  async stats(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
   ) {
-    const notification = await this.markNotificationUseCase.asRead(id, userId);
-    return {
-      success: true,
-      data: this.mapNotification(notification),
-    };
+    return ok(await this.inbox.stats(actor, id));
   }
-
-  /**
-   * Mark notification as unread
-   */
-  @Patch(':id/unread')
-  async markAsUnread(
-    @CurrentUser('userId') userId: string,
-    @Param('id') id: string,
-  ) {
-    const notification = await this.markNotificationUseCase.asUnread(
-      id,
-      userId,
-    );
-    return {
-      success: true,
-      data: this.mapNotification(notification),
-    };
-  }
-
-  /**
-   * Mark all notifications as read for a user
-   */
   @Post('user/:userId/read-all')
-  @HttpCode(HttpStatus.OK)
-  async markAllAsRead(@Param('userId') userId: string) {
-    const count = await this.markNotificationUseCase.allAsRead(userId);
-    return {
-      success: true,
-      data: { markedCount: count },
-    };
-  }
-
-  /**
-   * Delete a notification
-   */
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteNotification(
-    @CurrentUser('userId') userId: string,
-    @Param('id') id: string,
+  @HttpCode(200)
+  async markAll(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
   ) {
-    await this.deleteNotificationUseCase.byId(id, userId);
+    return ok({ markedCount: await this.inbox.markAll(actor, id) });
   }
-
-  /**
-   * Delete all notifications for a user
-   */
   @Delete('user/:userId')
-  async deleteUserNotifications(@Param('userId') userId: string) {
-    const count = await this.deleteNotificationUseCase.allForUser(userId);
-    return {
-      success: true,
-      data: { deletedCount: count },
-    };
-  }
-
-  // ============================================
-  // MESSAGE TEMPLATE ENDPOINTS
-  // ============================================
-
-  /**
-   * Create a message template (Admin only)
-   */
-  @Post('templates')
-  async createTemplate(@Body() dto: CreateTemplateDto) {
-    const template = await this.createTemplateUseCase.execute(dto);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
-  }
-
-  /**
-   * Get template by ID
-   */
-  @Get('templates/:id')
-  async getTemplate(@Param('id') id: string) {
-    const template = await this.getTemplateUseCase.byId(id);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
-  }
-
-  /**
-   * Get template by code
-   */
-  @Get('templates/code/:code')
-  async getTemplateByCode(@Param('code') code: string) {
-    const template = await this.getTemplateUseCase.byCode(code);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
-  }
-
-  /**
-   * List templates
-   */
-  @Get('templates')
-  async listTemplates(@Query() query: ListTemplatesQueryDto) {
-    const result = await this.listTemplatesUseCase.execute({
-      channel: query.channel,
-      isActive:
-        query.isActive === 'true'
-          ? true
-          : query.isActive === 'false'
-            ? false
-            : undefined,
-      search: query.search,
-      limit: query.limit ? parseInt(query.limit) : 50,
-      offset: query.offset ? parseInt(query.offset) : 0,
-      orderBy: query.orderBy,
-      orderDir: query.orderDir,
-    });
-
-    return {
-      success: true,
-      data: result.templates.map((t) => this.mapTemplate(t)),
-      pagination: {
-        total: result.total,
-        limit: query.limit ? parseInt(query.limit) : 50,
-        offset: query.offset ? parseInt(query.offset) : 0,
-      },
-    };
-  }
-
-  /**
-   * Update template
-   */
-  @Put('templates/:id')
-  async updateTemplate(
-    @Param('id') id: string,
-    @Body() dto: UpdateTemplateDto,
+  async clear(
+    @CurrentUser() actor: Actor,
+    @Param('userId', ParseUUIDPipe) id: string,
   ) {
-    const template = await this.updateTemplateUseCase.execute(id, dto);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
+    return ok({ deletedCount: await this.inbox.clear(actor, id) });
   }
-
-  /**
-   * Activate template
-   */
-  @Patch('templates/:id/activate')
-  async activateTemplate(@Param('id') id: string) {
-    const template = await this.updateTemplateUseCase.activate(id);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
-  }
-
-  /**
-   * Deactivate template
-   */
-  @Patch('templates/:id/deactivate')
-  async deactivateTemplate(@Param('id') id: string) {
-    const template = await this.updateTemplateUseCase.deactivate(id);
-    return {
-      success: true,
-      data: this.mapTemplate(template),
-    };
-  }
-
-  /**
-   * Delete template
-   */
-  @Delete('templates/:id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteTemplate(@Param('id') id: string) {
-    await this.deleteTemplateUseCase.execute(id);
-  }
-
-  /**
-   * Render/preview a template
-   */
-  @Post('templates/:id/render')
-  async renderTemplate(
-    @Param('id') id: string,
-    @Body() dto: RenderTemplateDto,
+  @Get(':id')
+  async get(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const rendered = await this.renderTemplateUseCase.preview(
-      id,
-      dto.variables,
-    );
-    return {
-      success: true,
-      data: rendered,
-    };
+    return ok(notice(await this.inbox.get(actor, id)));
   }
-
-  // ============================================
-  // PREFERENCE ENDPOINTS
-  // ============================================
-
-  /**
-   * Get user preferences
-   */
-  @Get('preferences/user/:userId')
-  async getUserPreferences(@Param('userId') userId: string) {
-    const result = await this.getPreferencesUseCase.forUser(userId);
-    return {
-      success: true,
-      data: result,
-    };
-  }
-
-  /**
-   * Get preferences by channel
-   */
-  @Get('preferences/user/:userId/channel/:channel')
-  async getUserChannelPreferences(
-    @Param('userId') userId: string,
-    @Param('channel') channel: NotificationChannel,
+  @Patch(':id/read')
+  async read(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const prefs = await this.getPreferencesUseCase.forUserAndChannel(
-      userId,
-      channel,
-    );
-    return {
-      success: true,
-      data: prefs.map((p) => ({
-        id: p.id,
-        channel: p.channel,
-        eventType: p.eventType,
-        enabled: p.enabled,
-      })),
-    };
+    return ok(notice(await this.inbox.mark(actor, id, true)));
   }
-
-  /**
-   * Check if notification is enabled
-   */
-  @Get('preferences/user/:userId/check')
-  async checkPreference(
-    @Param('userId') userId: string,
-    @Query('channel') channel: NotificationChannel,
-    @Query('eventType') eventType: string,
+  @Patch(':id/unread')
+  async markUnread(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const enabled = await this.getPreferencesUseCase.isEnabled(
-      userId,
-      channel,
-      eventType,
-    );
-    return {
-      success: true,
-      data: { enabled },
-    };
+    return ok(notice(await this.inbox.mark(actor, id, false)));
   }
-
-  /**
-   * Get enabled channels for an event type
-   */
-  @Get('preferences/user/:userId/channels-for-event')
-  async getEnabledChannels(
-    @Param('userId') userId: string,
-    @Query('eventType') eventType: string,
+  @Delete(':id')
+  @HttpCode(204)
+  async delete(
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const channels =
-      await this.getPreferencesUseCase.getEnabledChannelsForEvent(
-        userId,
-        eventType,
-      );
-    return {
-      success: true,
-      data: { channels },
-    };
-  }
-
-  /**
-   * Set a single preference
-   */
-  @Post('preferences/user/:userId')
-  async setPreference(
-    @Param('userId') userId: string,
-    @Body() dto: SetPreferenceDto,
-  ) {
-    const pref = await this.setPreferenceUseCase.execute({
-      userId,
-      channel: dto.channel,
-      eventType: dto.eventType,
-      enabled: dto.enabled,
-    });
-    return {
-      success: true,
-      data: {
-        id: pref.id,
-        channel: pref.channel,
-        eventType: pref.eventType,
-        enabled: pref.enabled,
-      },
-    };
-  }
-
-  /**
-   * Bulk set preferences
-   */
-  @Put('preferences/user/:userId')
-  async bulkSetPreferences(
-    @Param('userId') userId: string,
-    @Body() dto: BulkSetPreferencesDto,
-  ) {
-    const prefs = await this.bulkSetPreferencesUseCase.execute({
-      userId,
-      preferences: dto.preferences,
-    });
-    return {
-      success: true,
-      data: prefs.map((p) => ({
-        id: p.id,
-        channel: p.channel,
-        eventType: p.eventType,
-        enabled: p.enabled,
-      })),
-    };
-  }
-
-  /**
-   * Enable all for a channel
-   */
-  @Post('preferences/user/:userId/channel/:channel/enable-all')
-  @HttpCode(HttpStatus.OK)
-  async enableAllForChannel(
-    @Param('userId') userId: string,
-    @Param('channel') channel: NotificationChannel,
-  ) {
-    await this.bulkSetPreferencesUseCase.enableAllForChannel(userId, channel);
-    return { success: true };
-  }
-
-  /**
-   * Disable all for a channel
-   */
-  @Post('preferences/user/:userId/channel/:channel/disable-all')
-  @HttpCode(HttpStatus.OK)
-  async disableAllForChannel(
-    @Param('userId') userId: string,
-    @Param('channel') channel: NotificationChannel,
-  ) {
-    await this.bulkSetPreferencesUseCase.disableAllForChannel(userId, channel);
-    return { success: true };
-  }
-
-  /**
-   * Initialize default preferences for user
-   */
-  @Post('preferences/user/:userId/initialize')
-  async initializePreferences(@Param('userId') userId: string) {
-    const prefs = await this.initPreferencesUseCase.forUser(userId);
-    return {
-      success: true,
-      data: prefs.map((p) => ({
-        id: p.id,
-        channel: p.channel,
-        eventType: p.eventType,
-        enabled: p.enabled,
-      })),
-    };
-  }
-
-  /**
-   * Reset preferences to defaults
-   */
-  @Post('preferences/user/:userId/reset')
-  async resetPreferences(@Param('userId') userId: string) {
-    const prefs = await this.initPreferencesUseCase.resetToDefaults(userId);
-    return {
-      success: true,
-      data: prefs.map((p) => ({
-        id: p.id,
-        channel: p.channel,
-        eventType: p.eventType,
-        enabled: p.enabled,
-      })),
-    };
-  }
-
-  /**
-   * Delete all preferences for user
-   */
-  @Delete('preferences/user/:userId')
-  async deleteUserPreferences(@Param('userId') userId: string) {
-    const count = await this.deletePreferencesUseCase.forUser(userId);
-    return {
-      success: true,
-      data: { deletedCount: count },
-    };
-  }
-
-  // ============================================
-  // HELPERS
-  // ============================================
-
-  private mapNotification(n: any) {
-    return {
-      id: n.id,
-      userId: n.userId,
-      type: n.type,
-      title: n.title,
-      titleAr: n.titleAr,
-      message: n.message,
-      messageAr: n.messageAr,
-      relatedEntityType: n.relatedEntityType,
-      relatedEntityId: n.relatedEntityId,
-      isRead: n.isRead,
-      readAt: n.readAt,
-      createdAt: n.createdAt,
-    };
-  }
-
-  private mapTemplate(t: any) {
-    return {
-      id: t.id,
-      code: t.code,
-      name: t.name,
-      channel: t.channel,
-      subject: t.subject,
-      subjectAr: t.subjectAr,
-      body: t.body,
-      bodyAr: t.bodyAr,
-      variables: t.variables?.toJSON?.() ?? t.variables,
-      isActive: t.isActive,
-      createdAt: t.createdAt,
-      updatedAt: t.updatedAt,
-    };
+    await this.inbox.delete(actor, id);
   }
 }
