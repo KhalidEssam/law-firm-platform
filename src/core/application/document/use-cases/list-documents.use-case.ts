@@ -1,105 +1,93 @@
-// ============================================
-// LIST DOCUMENTS USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import { Document } from '../../../domain/document/entities/document.entity';
-import type {
-  IDocumentRepository,
-  ListDocumentsOptions,
-} from '../../../domain/document/ports/document.repository';
-import { DOCUMENT_REPOSITORY } from '../../../domain/document/ports/document.repository';
+import {
+  Inject,
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import {
+  requireActiveActor,
+  type AuthorizationActor as Actor,
+} from '../../auth/authorization-actor';
 import {
   DocumentCategory,
   DocumentVerificationStatus,
 } from '../../../domain/document/value-objects/document.vo';
-
-export interface ListDocumentsDTO {
-  uploadedBy?: string;
-  category?: DocumentCategory;
-  verificationStatus?: DocumentVerificationStatus;
-  isVerified?: boolean;
-  consultationId?: string;
-  legalOpinionId?: string;
-  serviceRequestId?: string;
-  litigationCaseId?: string;
-  supportTicketId?: string;
-  searchTerm?: string;
-  includeDeleted?: boolean;
-  limit?: number;
-  offset?: number;
+import {
+  DOCUMENT_REPOSITORY,
+  type IDocumentRepository,
+} from '../../../domain/document/ports/document.repository';
+import { metadata } from '../private-file';
+import { DocumentAccessPolicy as Policy } from '../document-access.policy';
+function page(
+  value: string | undefined,
+  defaultValue: number,
+  min: number,
+  max: number,
+) {
+  if (value === undefined) return defaultValue;
+  if (
+    !/^(0|[1-9]\d*)$/.test(value) ||
+    Number(value) < min ||
+    Number(value) > max
+  )
+    throw new BadRequestException();
+  return Number(value);
 }
-
-export interface ListDocumentsResult {
-  documents: Document[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
 @Injectable()
 export class ListDocumentsUseCase {
   constructor(
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
   ) {}
-
-  async execute(
-    viewerId: string,
-    dto?: ListDocumentsDTO,
-  ): Promise<ListDocumentsResult> {
-    const options: ListDocumentsOptions = {
-      viewerId,
-      uploadedBy: dto?.uploadedBy,
-      category: dto?.category,
-      verificationStatus: dto?.verificationStatus,
-      isVerified: dto?.isVerified,
-      consultationId: dto?.consultationId,
-      legalOpinionId: dto?.legalOpinionId,
-      serviceRequestId: dto?.serviceRequestId,
-      litigationCaseId: dto?.litigationCaseId,
-      supportTicketId: dto?.supportTicketId,
-      searchTerm: dto?.searchTerm,
-      includeDeleted: dto?.includeDeleted ?? false,
-      limit: dto?.limit ?? 50,
-      offset: dto?.offset ?? 0,
-    };
-
-    const [documents, total] = await Promise.all([
-      this.repository.list(options),
-      this.repository.count({
-        viewerId,
-        uploadedBy: options.uploadedBy,
-        category: options.category,
-        verificationStatus: options.verificationStatus,
-        isVerified: options.isVerified,
-        consultationId: options.consultationId,
-        legalOpinionId: options.legalOpinionId,
-        serviceRequestId: options.serviceRequestId,
-        litigationCaseId: options.litigationCaseId,
-        supportTicketId: options.supportTicketId,
-        searchTerm: options.searchTerm,
-        includeDeleted: options.includeDeleted,
-      }),
-    ]);
-
-    return {
-      documents,
-      total,
-      limit: options.limit!,
-      offset: options.offset!,
-    };
-  }
-
-  async listPendingVerification(limit?: number): Promise<Document[]> {
-    return this.repository.findPendingVerification(limit);
-  }
-
-  async listVerified(options?: {
-    verifiedBy?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<Document[]> {
-    return this.repository.findVerifiedDocuments(options);
+  async execute(actor: Actor, query: Record<string, string>, queue = false) {
+    requireActiveActor(actor);
+    if (Object.values(query).some((v) => typeof v !== 'string'))
+      throw new BadRequestException();
+    const {
+      uploadedBy,
+      category,
+      verificationStatus,
+      isVerified,
+      searchTerm,
+      limit: take,
+      offset: skip,
+      ...extra
+    } = query;
+    if (Policy.parent(extra))
+      throw new ForbiddenException('Use the parent document endpoint');
+    if (uploadedBy !== undefined) Policy.id(uploadedBy);
+    if (
+      (category !== undefined &&
+        !Object.values(DocumentCategory).some((c) => c === category)) ||
+      (verificationStatus !== undefined &&
+        !Object.values(DocumentVerificationStatus).some(
+          (s) => s === verificationStatus,
+        )) ||
+      (isVerified !== undefined && !['true', 'false'].includes(isVerified)) ||
+      searchTerm?.length > 200 ||
+      (queue &&
+        [uploadedBy, category, verificationStatus, isVerified, searchTerm].some(
+          (v) => v !== undefined,
+        ))
+    )
+      throw new BadRequestException();
+    const limit = page(take, 50, 1, 100),
+      offset = page(skip, 0, 0, 100000);
+    const { rows, total } = await this.repository.list(
+      actor,
+      {
+        uploadedBy,
+        category,
+        verificationStatus,
+        searchTerm,
+        isVerified:
+          isVerified === undefined ? undefined : isVerified === 'true',
+        limit,
+        offset,
+      },
+      queue,
+    );
+    await this.repository.audit(actor, actor.userId, 'metadata_viewed');
+    return { data: rows.map(metadata), total, limit, offset };
   }
 }

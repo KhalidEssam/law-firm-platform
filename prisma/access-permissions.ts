@@ -85,6 +85,8 @@ export const accessGrants: Record<string, string[]> = {
     'record:payment-methods',
   ],
   provider: [
+    'service:read-documents',
+    'service:upload-documents',
     'create:provider-profile',
     'update:provider-profile',
     'delete:provider-profile',

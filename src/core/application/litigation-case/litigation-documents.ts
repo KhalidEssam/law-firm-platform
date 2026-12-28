@@ -16,7 +16,7 @@ import type { CaseFile } from '../../domain/litigation-case/ports/litigation.uow
 @Injectable()
 export class LitigationDocuments {
   constructor(private readonly access: LitigationAccessPolicy) {}
-  async list(actor: AuthorizationActor, id: string) {
+  async list(actor: AuthorizationActor, id: string, fileId?: string) {
     return this.access.withCase(actor, id, 'read', async (tx, o) => {
       const audiences: LitigationAudience[] = ['evidence', 'delivered'];
       if (
@@ -25,28 +25,7 @@ export class LitigationDocuments {
           actor.userId !== o.subscriberId)
       )
         audiences.push('internal', 'filing');
-      const files = await tx.files(id, audiences);
-      return files.map(
-        ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }) => ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }),
-      );
+      return tx.files(id, audiences, fileId);
     });
   }
   // Check before storage, then lock and check again before saving the link.

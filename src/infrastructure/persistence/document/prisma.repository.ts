@@ -1,483 +1,323 @@
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
-// ============================================
-// PRISMA DOCUMENT REPOSITORY IMPLEMENTATION
-// src/infrastructure/persistence/document/prisma.repository.ts
-// ============================================
-
-import { PrismaClient } from '@prisma/client/extension';
-import { Document } from '../../../core/domain/document/entities/document.entity';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import { eligibleProfessional } from '../shared/eligible-professional';
+import {
+  requireActiveActor,
+  requirePermission,
+  hasPermission,
+  type AuthorizationActor as Actor,
+} from '../../../core/application/auth/authorization-actor';
+import type { Document } from '../../../core/domain/document/entities/document.entity';
 import type {
   IDocumentRepository,
-  ListDocumentsOptions,
-  DocumentsByRequestOptions,
-  DocumentStatistics,
+  Filters,
+  AccessEvent,
 } from '../../../core/domain/document/ports/document.repository';
-import {
-  StorageProvider,
-  DocumentCategory,
-  DocumentVerificationStatus,
-  DocumentRequestType,
-  DocumentMetadata,
-} from '../../../core/domain/document/value-objects/document.vo';
+import { requirePrivate } from '../../../core/application/document/private-file';
 
-// ============================================
-// MAPPER
-// ============================================
-
-class DocumentMapper {
-  static toDomain(raw: any): Document {
-    return Document.create(
-      {
-        uploadedBy: raw.uploadedBy,
-        fileName: raw.fileName,
-        fileUrl: raw.fileUrl,
-        fileType: raw.fileType,
-        fileSize: raw.fileSize,
-        storageProvider:
-          (raw.storageProvider as StorageProvider) ||
-          StorageProvider.CLOUDINARY,
-        publicId: raw.publicId,
-        category: raw.category as DocumentCategory,
-        description: raw.description,
-        consultationId: raw.consultationId,
-        legalOpinionId: raw.legalOpinionId,
-        serviceRequestId: raw.serviceRequestId,
-        litigationCaseId: raw.litigationCaseId,
-        supportTicketId: raw.supportTicketId,
-        isVerified: raw.isVerified,
-        verificationStatus:
-          (raw.verificationStatus as DocumentVerificationStatus) ||
-          DocumentVerificationStatus.PENDING,
-        verifiedBy: raw.verifiedBy,
-        verifiedAt: raw.verifiedAt,
-        verificationNotes: raw.verificationNotes,
-        metadata: raw.metadata as DocumentMetadata,
-        checksum: raw.checksum,
-        uploadedAt: raw.uploadedAt,
-        deletedAt: raw.deletedAt,
-      },
-      raw.id,
-    );
-  }
-
-  static toPersistence(domain: Document): any {
-    return {
-      id: domain.id,
-      uploadedBy: domain.uploadedBy,
-      fileName: domain.fileName,
-      fileUrl: domain.fileUrl,
-      fileType: domain.fileType,
-      fileSize: domain.fileSize,
-      storageProvider: domain.storageProvider,
-      publicId: domain.publicId,
-      category: domain.category,
-      description: domain.description,
-      consultationId: domain.consultationId,
-      legalOpinionId: domain.legalOpinionId,
-      serviceRequestId: domain.serviceRequestId,
-      litigationCaseId: domain.litigationCaseId,
-      supportTicketId: domain.supportTicketId,
-      isVerified: domain.isVerified,
-      verificationStatus: domain.verificationStatus,
-      verifiedBy: domain.verifiedBy,
-      verifiedAt: domain.verifiedAt,
-      verificationNotes: domain.verificationNotes,
-      metadata: domain.metadata,
-      checksum: domain.checksum,
-      uploadedAt: domain.uploadedAt,
-      deletedAt: domain.deletedAt,
-    };
-  }
+const standalone = {
+  deletedAt: null,
+  serviceRequestId: null,
+  consultationId: null,
+  legalOpinionId: null,
+  litigationCaseId: null,
+  supportTicketId: null,
+};
+const fields = {
+  id: true,
+  fileName: true,
+  fileSize: true,
+  fileType: true,
+  uploadedAt: true,
+  isVerified: true,
+  storageProvider: true,
+  objectKey: true,
+  resourceType: true,
+  storageVersion: true,
+  deliveryMode: true,
+  deliveryState: true,
+} as const;
+type Tx = Prisma.TransactionClient;
+const event = (actor: Actor, id: string, name: AccessEvent) => ({
+  userId: actor.userId,
+  entityId: id,
+  action: 'document.' + name,
+});
+function reviewer(actor: Actor) {
+  requirePermission(actor, ['admin', 'verifier'], 'documents:verify');
 }
-
-// ============================================
-// PRISMA DOCUMENT REPOSITORY
-// ============================================
-
-// Attached consultation records must never be accessible through generic document operations.
 export class PrismaDocumentRepository implements IDocumentRepository {
-  constructor(private readonly prisma: PrismaClient) {}
-
-  async create(document: Document): Promise<Document> {
+  constructor(private readonly db: PrismaService) {}
+  private async service(tx: Tx, actor: Actor, id: string, write = false) {
+    requireActiveActor(actor);
+    const [parent] = await tx.$queryRaw<
+      {
+        subscriberId: string;
+        assignedProviderId: string | null;
+        documentManagerId: string | null;
+        status: string;
+      }[]
+    >`SELECT "subscriberId","assignedProviderId","documentManagerId",status FROM "ServiceRequest" WHERE id=${id} AND "deletedAt" IS NULL FOR SHARE`;
     if (
-      document.consultationId ||
-      document.legalOpinionId ||
-      document.litigationCaseId ||
-      (document.supportTicketId !== undefined &&
-        document.supportTicketId !== null)
+      !parent ||
+      (write &&
+        ![
+          'pending',
+          'assigned',
+          'scheduled',
+          'in_progress',
+          'quote_sent',
+          'quote_accepted',
+          'rescheduled',
+        ].includes(parent.status))
+    )
+      throw new NotFoundException();
+    if (
+      parent.subscriberId === actor.userId &&
+      actor.roles.includes('subscriber')
+    )
+      return 'subscriber';
+    if (
+      parent.assignedProviderId === actor.userId &&
+      parent.subscriberId !== actor.userId &&
+      hasPermission(actor, ['provider'], 'service:read-documents') &&
+      (!write ||
+        hasPermission(actor, ['provider'], 'service:upload-documents')) &&
+      (await eligibleProfessional(tx, actor.userId, false, ['provider']))
+    )
+      return 'provider';
+    if (
+      parent.documentManagerId === actor.userId &&
+      parent.subscriberId !== actor.userId &&
+      parent.assignedProviderId !== actor.userId &&
+      hasPermission(actor, ['admin'], 'service:manage-documents')
+    )
+      return 'manager';
+    throw new NotFoundException();
+  }
+  async checkServiceUpload(actor: Actor, id: string) {
+    await this.db.$transaction((tx) => this.service(tx, actor, id, true));
+  }
+  async create(actor: Actor, file: Document) {
+    requireActiveActor(actor);
+    if (
+      actor.userId !== file.uploadedBy ||
+      file.consultationId ||
+      file.legalOpinionId ||
+      file.litigationCaseId ||
+      file.supportTicketId
     )
       throw new ForbiddenException();
-    const data = DocumentMapper.toPersistence(document);
-    delete data.deletedAt;
-    // Remove fields not in schema
-    delete data.storageProvider;
-    delete data.publicId;
-    delete data.category;
-    delete data.verificationStatus;
-    delete data.verifiedBy;
-    delete data.verifiedAt;
-    delete data.verificationNotes;
-    delete data.metadata;
-    delete data.checksum;
-
-    const created = await this.prisma.document.create({ data });
-    return DocumentMapper.toDomain(created);
-  }
-
-  async findById(id: string): Promise<Document | null> {
-    const record = await this.prisma.document.findUnique({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        id,
-      },
-    });
-    return record ? DocumentMapper.toDomain(record) : null;
-  }
-
-  // Review writes must never restore a file or move it between parents.
-  async update(document: Document): Promise<Document> {
-    if (
-      document.requestType &&
-      document.requestType !== DocumentRequestType.SERVICE_REQUEST
-    )
-      throw new ForbiddenException();
-    const result = await this.prisma.document.updateMany({
-      where: {
-        id: document.id,
-        uploadedBy: document.uploadedBy,
-        deletedAt: null,
-        consultationId: null,
-        legalOpinionId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        serviceRequestId: document.serviceRequestId ?? null,
-      },
-      data: { isVerified: document.isVerified },
-    });
-    if (result.count !== 1) throw new ForbiddenException();
-    return document;
-  }
-
-  async list(options?: ListDocumentsOptions): Promise<Document[]> {
-    if (
-      options?.consultationId ||
-      options?.legalOpinionId ||
-      options?.litigationCaseId ||
-      options?.supportTicketId !== undefined
-    )
-      throw new ForbiddenException();
-    const records = await this.prisma.document.findMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        AND: this.standaloneAccess(options?.viewerId),
-        ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
-        ...(options?.isVerified !== undefined && {
-          isVerified: options.isVerified,
-        }),
-        ...(options?.serviceRequestId && {
-          serviceRequestId: options.serviceRequestId,
-        }),
-
-        ...(options?.searchTerm && {
-          OR: [
-            { fileName: { contains: options.searchTerm, mode: 'insensitive' } },
-            {
-              description: {
-                contains: options.searchTerm,
-                mode: 'insensitive',
-              },
-            },
-          ],
-        }),
-        ...(options?.includeDeleted ? {} : { deletedAt: null }),
-      },
-      take: options?.limit,
-      skip: options?.offset,
-      orderBy: { uploadedAt: 'desc' },
-    });
-    return records.map(DocumentMapper.toDomain);
-  }
-
-  async count(
-    options?: Omit<ListDocumentsOptions, 'limit' | 'offset'>,
-  ): Promise<number> {
-    if (
-      options?.consultationId ||
-      options?.legalOpinionId ||
-      options?.litigationCaseId ||
-      options?.supportTicketId !== undefined
-    )
-      throw new ForbiddenException();
-    return await this.prisma.document.count({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        AND: this.standaloneAccess(options?.viewerId),
-        ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
-        ...(options?.isVerified !== undefined && {
-          isVerified: options.isVerified,
-        }),
-        ...(options?.serviceRequestId && {
-          serviceRequestId: options.serviceRequestId,
-        }),
-
-        ...(options?.includeDeleted ? {} : { deletedAt: null }),
-      },
-    });
-  }
-
-  async findByRequest(options: DocumentsByRequestOptions): Promise<Document[]> {
-    const whereClause = this.getRequestWhereClause(
-      options.requestType,
-      options.requestId,
-    );
-
-    const records = await this.prisma.document.findMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        ...whereClause,
-        ...(options.includeDeleted ? {} : { deletedAt: null }),
-      },
-      orderBy: { uploadedAt: 'desc' },
-    });
-    return records.map(DocumentMapper.toDomain);
-  }
-
-  async findByConsultation(consultationId: string): Promise<Document[]> {
-    return this.findByRequest({
-      requestType: DocumentRequestType.CONSULTATION,
-      requestId: consultationId,
-    });
-  }
-
-  async findByLegalOpinion(legalOpinionId: string): Promise<Document[]> {
-    return this.findByRequest({
-      requestType: DocumentRequestType.LEGAL_OPINION,
-      requestId: legalOpinionId,
-    });
-  }
-
-  async findByServiceRequest(serviceRequestId: string): Promise<Document[]> {
-    return this.findByRequest({
-      requestType: DocumentRequestType.SERVICE_REQUEST,
-      requestId: serviceRequestId,
-    });
-  }
-
-  async findByLitigationCase(litigationCaseId: string): Promise<Document[]> {
-    return this.findByRequest({
-      requestType: DocumentRequestType.LITIGATION_CASE,
-      requestId: litigationCaseId,
-    });
-  }
-
-  async findBySupportTicket(supportTicketId: string): Promise<Document[]> {
-    return this.findByRequest({
-      requestType: DocumentRequestType.SUPPORT_TICKET,
-      requestId: supportTicketId,
-    });
-  }
-
-  async findByUploader(
-    uploadedBy: string,
-    options?: { limit?: number; offset?: number; includeDeleted?: boolean },
-  ): Promise<Document[]> {
-    const records = await this.prisma.document.findMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        uploadedBy,
-        ...(options?.includeDeleted ? {} : { deletedAt: null }),
-      },
-      take: options?.limit,
-      skip: options?.offset,
-      orderBy: { uploadedAt: 'desc' },
-    });
-    return records.map(DocumentMapper.toDomain);
-  }
-
-  async findPendingVerification(limit?: number): Promise<Document[]> {
-    const records = await this.prisma.document.findMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        isVerified: false,
-        deletedAt: null,
-      },
-      take: limit,
-      orderBy: { uploadedAt: 'asc' },
-    });
-    return records.map(DocumentMapper.toDomain);
-  }
-
-  async findVerifiedDocuments(options?: {
-    verifiedBy?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<Document[]> {
-    const records = await this.prisma.document.findMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        isVerified: true,
-        deletedAt: null,
-      },
-      take: options?.limit,
-      skip: options?.offset,
-      orderBy: { uploadedAt: 'desc' },
-    });
-    return records.map(DocumentMapper.toDomain);
-  }
-
-  async verifyMultiple(
-    ids: string[],
-    _verifiedBy: string,
-    _notes?: string,
-  ): Promise<number> {
-    const result = await this.prisma.document.updateMany({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        id: { in: ids },
-        isVerified: false,
-        deletedAt: null,
-      },
-      data: {
-        isVerified: true,
-      },
-    });
-    return result.count;
-  }
-
-  async getStatistics(options?: {
-    uploadedBy?: string;
-    requestType?: DocumentRequestType;
-    requestId?: string;
-  }): Promise<DocumentStatistics> {
-    const whereClause: any = {
-      consultationId: null,
-      litigationCaseId: null,
-      supportTicketId: null,
-      legalOpinionId: null,
-      deletedAt: null,
-    };
-
-    if (options?.uploadedBy) {
-      whereClause.uploadedBy = options.uploadedBy;
-    }
-
-    if (options?.requestType && options?.requestId) {
-      Object.assign(
-        whereClause,
-        this.getRequestWhereClause(options.requestType, options.requestId),
-      );
-    }
-
-    const [total, totalSize, verifiedCount] = await Promise.all([
-      this.prisma.document.count({ where: whereClause }),
-      this.prisma.document.aggregate({
-        where: whereClause,
-        _sum: { fileSize: true },
-      }),
-      this.prisma.document.count({
-        where: {
-          consultationId: null,
-          litigationCaseId: null,
-          supportTicketId: null,
-          legalOpinionId: null,
-          ...whereClause,
-          isVerified: true,
+    const {
+      id,
+      uploadedBy,
+      fileName,
+      fileSize,
+      fileType,
+      uploadedAt,
+      category,
+      description,
+      serviceRequestId,
+    } = file;
+    await this.db.$transaction(async (tx) => {
+      const role = serviceRequestId
+        ? await this.service(tx, actor, serviceRequestId, true)
+        : null;
+      await tx.document.create({
+        data: {
+          id,
+          uploadedBy,
+          fileName,
+          fileSize,
+          fileType,
+          uploadedAt,
+          category,
+          description,
+          serviceRequestId,
+          fileUrl: file.fileUrl,
+          reviewRequested: !role && file.reviewRequested,
+          serviceAudience: role
+            ? role === 'subscriber'
+              ? 'evidence'
+              : 'internal'
+            : null,
+          ...requirePrivate(file),
         },
-      }),
-    ]);
-
+      });
+    });
+  }
+  files(actor: Actor, serviceRequestId?: string, id?: string) {
+    requireActiveActor(actor);
+    return this.db.$transaction(async (tx) => {
+      const role = serviceRequestId
+        ? await this.service(tx, actor, serviceRequestId)
+        : null;
+      const where: Prisma.DocumentWhereInput = role
+        ? {
+            ...standalone,
+            serviceRequestId,
+            id,
+            serviceAudience: {
+              in:
+                role === 'subscriber' ? ['evidence'] : ['evidence', 'internal'],
+            },
+          }
+        : { ...standalone, uploadedBy: actor.userId, id };
+      return tx.document.findMany({
+        where,
+        select: fields,
+        orderBy: { uploadedAt: 'desc' },
+      });
+    });
+  }
+  async list(actor: Actor, f: Filters, queue = false) {
+    requireActiveActor(actor);
+    if (queue) reviewer(actor);
+    const where: Prisma.DocumentWhereInput = {
+      ...standalone,
+      ...(queue
+        ? { reviewRequested: true, isVerified: false, reviewStatus: 'pending' }
+        : {
+            uploadedBy: actor.userId,
+            isVerified: f.isVerified,
+            reviewStatus:
+              f.verificationStatus === 'verified'
+                ? undefined
+                : f.verificationStatus,
+          }),
+      AND: {
+        uploadedBy: f.uploadedBy,
+        isVerified:
+          f.verificationStatus === undefined
+            ? undefined
+            : f.verificationStatus === 'verified',
+      },
+      category: f.category,
+      fileName: f.searchTerm
+        ? { contains: f.searchTerm, mode: 'insensitive' }
+        : undefined,
+    };
+    return this.db.$transaction(
+      async (tx) => {
+        const rows = await tx.document.findMany({
+          where,
+          select: fields,
+          take: f.limit,
+          skip: f.offset,
+          orderBy: [{ uploadedAt: 'desc' }, { id: 'asc' }],
+        });
+        return { rows, total: await tx.document.count({ where }) };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+  async statistics(actor: Actor) {
+    requireActiveActor(actor);
+    const groups = await this.db.document.groupBy({
+      by: ['reviewStatus', 'isVerified'],
+      where: { ...standalone, uploadedBy: actor.userId },
+      _sum: { fileSize: true },
+      _count: true,
+    });
+    let total = 0,
+      totalSize = 0;
+    const byVerificationStatus = { verified: 0, pending: 0, rejected: 0 };
+    for (const row of groups) {
+      total += row._count;
+      totalSize += row._sum.fileSize ?? 0;
+      byVerificationStatus[
+        row.isVerified
+          ? 'verified'
+          : row.reviewStatus === 'rejected'
+            ? 'rejected'
+            : 'pending'
+      ] += row._count;
+    }
     return {
       total,
-      byCategory: {},
-      byVerificationStatus: {
-        verified: verifiedCount,
-        pending: total - verifiedCount,
-      },
-      totalSize: totalSize._sum.fileSize || 0,
-      averageSize: total > 0 ? (totalSize._sum.fileSize || 0) / total : 0,
+      totalSize,
+      byVerificationStatus,
+      averageSize: totalSize / (total || 1),
     };
   }
-
-  async exists(id: string): Promise<boolean> {
-    const count = await this.prisma.document.count({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
+  async review(
+    actor: Actor,
+    id: string,
+    verified: boolean,
+    serviceRequestId?: string,
+  ) {
+    reviewer(actor);
+    await this.db.$transaction(async (tx) => {
+      if (
+        serviceRequestId &&
+        (await this.service(tx, actor, serviceRequestId, true)) !== 'manager'
+      )
+        throw new NotFoundException();
+      const where: Prisma.DocumentWhereInput = {
+        ...standalone,
         id,
-        deletedAt: null,
-      },
+        ...(serviceRequestId
+          ? {
+              serviceRequestId,
+              serviceAudience: { in: ['evidence', 'internal'] },
+            }
+          : { reviewRequested: true }),
+        ...(verified
+          ? { isVerified: false }
+          : { reviewStatus: { not: 'rejected' } }),
+      };
+      const { count } = await tx.document.updateMany({
+        where,
+        data: {
+          isVerified: verified,
+          reviewStatus: verified ? 'verified' : 'rejected',
+        },
+      });
+      if (!count) throw new NotFoundException();
+      await tx.auditLog.create({
+        data: {
+          userId: actor.userId,
+          entityId: id,
+          action: verified ? 'document.verified' : 'document.rejected',
+        },
+      });
     });
-    return count > 0;
   }
-
-  async existsByFileUrl(fileUrl: string): Promise<boolean> {
-    const count = await this.prisma.document.count({
-      where: {
-        consultationId: null,
-        litigationCaseId: null,
-        supportTicketId: null,
-        legalOpinionId: null,
-        fileUrl,
-        deletedAt: null,
-      },
+  async audit(actor: Actor, id: string, name: AccessEvent) {
+    await this.db.auditLog.create({ data: event(actor, id, name) });
+  }
+  issue(actor: Actor, id: string, scope: string, expiresAt: Date) {
+    return this.db.$transaction(async (tx) => {
+      await tx.documentDownloadGrant.deleteMany({
+        where: { expiresAt: { lte: new Date() } },
+      });
+      const grant = await tx.documentDownloadGrant.create({
+        data: { userId: actor.userId, documentId: id, scope, expiresAt },
+      });
+      await tx.auditLog.create({
+        data: event(actor, id, 'temporary_access_issued'),
+      });
+      return grant.id;
     });
-    return count > 0;
   }
-
-  // Unattached uploads may be awaiting a private consultation link.
-  private standaloneAccess(viewerId?: string) {
-    return {
-      OR: [
-        ...(viewerId ? [{ uploadedBy: viewerId }] : []),
-
-        { serviceRequestId: { not: null } },
-      ],
-    };
-  }
-  private getRequestWhereClause(
-    requestType: DocumentRequestType,
-    requestId: string,
-  ): Record<string, string> {
-    if (!requestId?.trim()) throw new BadRequestException('Missing parent ID');
-    switch (requestType) {
-      case DocumentRequestType.CONSULTATION:
-        throw new ForbiddenException();
-      case DocumentRequestType.LEGAL_OPINION:
-        throw new ForbiddenException();
-      case DocumentRequestType.SERVICE_REQUEST:
-        return { serviceRequestId: requestId };
-      case DocumentRequestType.LITIGATION_CASE:
-        throw new ForbiddenException();
-      case DocumentRequestType.SUPPORT_TICKET:
-        throw new ForbiddenException();
-      default:
-        throw new BadRequestException('Unknown document parent');
-    }
+  async authorize(actor: Actor, id: string, scope: string, grant?: string) {
+    await this.db.$transaction(async (tx) => {
+      if (grant !== undefined) {
+        const result = await tx.documentDownloadGrant.deleteMany({
+          where: {
+            id: grant,
+            userId: actor.userId,
+            documentId: id,
+            scope,
+            expiresAt: { gt: new Date() },
+          },
+        });
+        if (result.count !== 1) throw new NotFoundException();
+      }
+      await tx.auditLog.create({
+        data: event(actor, id, 'download_authorized'),
+      });
+    });
   }
 }

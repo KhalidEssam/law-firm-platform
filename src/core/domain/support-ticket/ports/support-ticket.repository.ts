@@ -45,6 +45,12 @@ export type TicketFile = {
   uploadedBy: string;
   fileName: string;
   fileUrl: string;
+  storageProvider?: string | null;
+  objectKey?: string | null;
+  resourceType?: string | null;
+  deliveryMode?: string | null;
+  storageVersion?: string | null;
+  deliveryState?: string | null;
   fileType: string;
   fileSize: number;
   description?: string | null;
@@ -101,6 +107,7 @@ export interface ISupportTicketRepository {
   files(
     id: string,
     audiences: TicketAudience[],
+    fileId?: string,
   ): Promise<(TicketFile & { isVerified: boolean })[]>;
   saveFile(
     id: string,

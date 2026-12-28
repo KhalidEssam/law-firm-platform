@@ -33,6 +33,12 @@ export interface OpinionFile {
   fileName: string;
   fileType: string;
   fileUrl: string;
+  storageProvider?: string | null;
+  objectKey?: string | null;
+  resourceType?: string | null;
+  deliveryMode?: string | null;
+  storageVersion?: string | null;
+  deliveryState?: string | null;
   fileSize: number;
   description?: string | null;
   uploadedAt: Date;

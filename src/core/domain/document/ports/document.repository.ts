@@ -1,113 +1,71 @@
-// ============================================
-// DOCUMENT REPOSITORY INTERFACE (PORT)
-// src/core/domain/document/ports/document.repository.ts
-// ============================================
+import type { Document } from '../entities/document.entity';
+import type { AuthorizationActor as Actor } from '../../../application/auth/authorization-actor';
+export type PrivateIdentity = {
+  storageProvider: string;
+  objectKey: string;
+  resourceType: string;
+  deliveryMode: string;
+  storageVersion: string;
+  deliveryState: string;
+};
+export type StoredFile = {
+  id: string;
+  fileName: string;
+  fileType: string;
+  fileSize: number;
+  uploadedAt: Date;
+  isVerified: boolean;
+} & { [K in keyof PrivateIdentity]?: string | null };
 
-import { Document } from '../entities/document.entity';
-import {
-  DocumentCategory,
-  DocumentVerificationStatus,
-  DocumentRequestType,
-} from '../value-objects/document.vo';
-
-// ============================================
-// DI TOKENS
-// ============================================
-
-export const DOCUMENT_REPOSITORY = Symbol('DOCUMENT_REPOSITORY');
-
-// ============================================
-// FILTER & PAGINATION INTERFACES
-// ============================================
-
-export interface ListDocumentsOptions {
-  viewerId?: string;
+export const DOCUMENT_REPOSITORY = Symbol('DocumentRepository');
+export type Filters = {
+  limit: number;
+  offset: number;
   uploadedBy?: string;
-  category?: DocumentCategory;
-  verificationStatus?: DocumentVerificationStatus;
+  category?: string;
+  verificationStatus?: string;
   isVerified?: boolean;
-  consultationId?: string;
-  legalOpinionId?: string;
-  serviceRequestId?: string;
-  litigationCaseId?: string;
-  supportTicketId?: string;
   searchTerm?: string;
-  includeDeleted?: boolean;
-  limit?: number;
-  offset?: number;
-}
-
-export interface DocumentsByRequestOptions {
-  requestType: DocumentRequestType;
-  requestId: string;
-  includeDeleted?: boolean;
-}
-
-export interface DocumentStatistics {
-  total: number;
-  byCategory: Record<string, number>;
-  byVerificationStatus: Record<string, number>;
-  totalSize: number;
-  averageSize: number;
-}
-
-// ============================================
-// DOCUMENT REPOSITORY INTERFACE
-// ============================================
-
+};
+export type AccessEvent =
+  | 'metadata_viewed'
+  | 'download_authorized'
+  | 'download_failed'
+  | 'download_completed'
+  | 'download_denied'
+  | 'temporary_access_issued';
 export interface IDocumentRepository {
-  // Basic CRUD
-  create(document: Document): Promise<Document>;
-  findById(id: string): Promise<Document | null>;
-  update(document: Document): Promise<Document>;
-
-  // Queries
-  list(options?: ListDocumentsOptions): Promise<Document[]>;
-  count(
-    options?: Omit<ListDocumentsOptions, 'limit' | 'offset'>,
-  ): Promise<number>;
-
-  // Request-specific queries
-  findByRequest(options: DocumentsByRequestOptions): Promise<Document[]>;
-  findByConsultation(consultationId: string): Promise<Document[]>;
-  findByLegalOpinion(legalOpinionId: string): Promise<Document[]>;
-  findByServiceRequest(serviceRequestId: string): Promise<Document[]>;
-  findByLitigationCase(litigationCaseId: string): Promise<Document[]>;
-  findBySupportTicket(supportTicketId: string): Promise<Document[]>;
-
-  // User-specific queries
-  findByUploader(
-    uploadedBy: string,
-    options?: {
-      limit?: number;
-      offset?: number;
-      includeDeleted?: boolean;
-    },
-  ): Promise<Document[]>;
-
-  // Verification queries
-  findPendingVerification(limit?: number): Promise<Document[]>;
-  findVerifiedDocuments(options?: {
-    verifiedBy?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<Document[]>;
-
-  // Batch operations
-  verifyMultiple(
-    ids: string[],
-    verifiedBy: string,
-    notes?: string,
-  ): Promise<number>;
-
-  // Statistics
-  getStatistics(options?: {
-    uploadedBy?: string;
-    requestType?: DocumentRequestType;
-    requestId?: string;
-  }): Promise<DocumentStatistics>;
-
-  // Validation
-  exists(id: string): Promise<boolean>;
-  existsByFileUrl(fileUrl: string): Promise<boolean>;
+  checkServiceUpload(actor: Actor, id: string): Promise<void>;
+  create(actor: Actor, file: Document): Promise<void>;
+  files(actor: Actor, serviceId?: string, id?: string): Promise<StoredFile[]>;
+  list(
+    actor: Actor,
+    filters: Filters,
+    queue?: boolean,
+  ): Promise<{ rows: StoredFile[]; total: number }>;
+  statistics(actor: Actor): Promise<{
+    total: number;
+    totalSize: number;
+    averageSize: number;
+    byVerificationStatus: Record<string, number>;
+  }>;
+  review(
+    actor: Actor,
+    id: string,
+    verified: boolean,
+    serviceId?: string,
+  ): Promise<void>;
+  issue(
+    actor: Actor,
+    id: string,
+    scope: string,
+    expiresAt: Date,
+  ): Promise<string>;
+  authorize(
+    actor: Actor,
+    id: string,
+    scope: string,
+    grant?: string,
+  ): Promise<void>;
+  audit(actor: Actor, id: string, event: AccessEvent): Promise<void>;
 }

@@ -1,5 +1,8 @@
 import { SupportTicketAccessPolicy } from '../../support-ticket/support-ticket-access.policy';
-import type { AuthorizationActor } from '../../auth/authorization-actor';
+import {
+  requireActiveActor,
+  type AuthorizationActor,
+} from '../../auth/authorization-actor';
 import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
 import { LitigationDocuments } from '../../litigation-case/litigation-documents';
 // ============================================
@@ -11,26 +14,26 @@ import {
   Inject,
   BadRequestException,
   ForbiddenException,
-  Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import * as path from 'path';
 import { Document } from '../../../domain/document/entities/document.entity';
 import type { IDocumentRepository } from '../../../domain/document/ports/document.repository';
 import { DOCUMENT_REPOSITORY } from '../../../domain/document/ports/document.repository';
 import {
-  StorageProvider,
+  DEFAULT_MAX_FILE_SIZE,
   DocumentCategory,
   DocumentRequestType,
   DocumentVerificationStatus,
   isValidFileType,
   isValidFileSize,
-  getExtensionFromMimeType,
 } from '../../../domain/document/value-objects/document.vo';
 import { DocumentStorageService } from '../services/storage/document-storage.service';
-import type { FileUploadInput } from '../services/storage/storage-provider.interface';
+import { requirePrivate } from '../private-file';
+import { DocumentAccessPolicy as Policy } from '../document-access.policy';
 
 export interface UploadDocumentDTO {
-  actor?: AuthorizationActor;
+  actor: AuthorizationActor;
   uploadedBy: string;
   file: {
     buffer: Buffer;
@@ -44,9 +47,7 @@ export interface UploadDocumentDTO {
   // Metadata
   category?: DocumentCategory;
   description?: string;
-  tags?: string[];
-  // Storage options
-  preferredProvider?: StorageProvider;
+  reviewRequested?: boolean;
 }
 
 export interface UploadDocumentResult {
@@ -57,8 +58,6 @@ export interface UploadDocumentResult {
 
 @Injectable()
 export class UploadDocumentUseCase {
-  private readonly logger = new Logger(UploadDocumentUseCase.name);
-
   constructor(
     private readonly opinions: OpinionDocuments,
     private readonly litigation: LitigationDocuments,
@@ -91,17 +90,45 @@ export class UploadDocumentUseCase {
   ];
 
   async execute(dto: UploadDocumentDTO): Promise<UploadDocumentResult> {
-    // Validate file extension (prevents double extension attacks like .php.jpg)
+    requireActiveActor(dto.actor);
+    if (dto.actor.userId !== dto.uploadedBy) throw new ForbiddenException();
+    if (dto.requestType !== undefined || dto.requestId !== undefined) {
+      if (
+        !dto.requestType ||
+        !Object.values(DocumentRequestType).includes(dto.requestType) ||
+        !dto.requestId ||
+        dto.reviewRequested
+      )
+        throw new BadRequestException();
+      Policy.id(dto.requestId);
+    }
+    if (
+      dto.category !== undefined &&
+      !Object.values(DocumentCategory).includes(dto.category)
+    )
+      throw new BadRequestException();
+    if (
+      dto.description !== undefined &&
+      (typeof dto.description !== 'string' || dto.description.length > 2000)
+    )
+      throw new BadRequestException();
+    if (
+      !dto.file.size ||
+      dto.file.size !== dto.file.buffer.length ||
+      dto.file.size > DEFAULT_MAX_FILE_SIZE
+    )
+      throw new BadRequestException();
+    if (dto.requestType === DocumentRequestType.SERVICE_REQUEST)
+      await this.repository.checkServiceUpload(
+        dto.actor,
+        Policy.id(dto.requestId!),
+      );
     if (dto.requestType === DocumentRequestType.CONSULTATION)
       throw new BadRequestException(
         'Upload a standalone file and attach its ID through the consultation endpoint',
       );
     const ticket = dto.requestType === DocumentRequestType.SUPPORT_TICKET;
-    if (ticket) {
-      if (!dto.actor || dto.actor.userId !== dto.uploadedBy)
-        throw new ForbiddenException();
-      await this.tickets.upload(dto.actor, dto.requestId);
-    }
+    if (ticket) await this.tickets.upload(dto.actor, dto.requestId);
     const litigation = dto.requestType === DocumentRequestType.LITIGATION_CASE;
     if (litigation) await this.litigation.upload(dto.actor, dto.requestId);
     const opinion = dto.requestType === DocumentRequestType.LEGAL_OPINION;
@@ -128,114 +155,41 @@ export class UploadDocumentUseCase {
     }
 
     // Check if storage is available
-    if (!this.storageService.hasAvailableProvider()) {
-      throw new BadRequestException(
-        'No storage provider is configured. Please contact administrator.',
-      );
-    }
-
-    try {
-      // Prepare upload input
-      const uploadInput: FileUploadInput = {
-        buffer: dto.file.buffer,
-        fileName: dto.file.originalName,
-        mimeType: dto.file.mimeType,
-        folder: this.getFolderPath(dto.requestType, dto.category),
-        tags: dto.tags,
-        metadata: {
-          uploadedBy: dto.uploadedBy,
-          category: dto.category || DocumentCategory.ATTACHMENT,
-          requestType: dto.requestType || 'standalone',
-        },
-      };
-
-      // Upload to storage
-      const uploadResult = dto.preferredProvider
-        ? await this.storageService.uploadTo(dto.preferredProvider, uploadInput)
-        : await this.storageService.upload(uploadInput);
-
-      if (!uploadResult.success) {
-        this.logger.error(`Upload failed: ${uploadResult.error}`);
-        return {
-          success: false,
-          error: uploadResult.error || 'Upload failed',
-        };
-      }
-
-      // Create document entity
-      const document = Document.create({
-        uploadedBy: dto.uploadedBy,
-        fileName: dto.file.originalName,
-        fileUrl: uploadResult.fileUrl,
-        fileType: dto.file.mimeType,
-        fileSize: dto.file.size,
-        storageProvider: uploadResult.provider,
-        publicId: uploadResult.publicId,
-        category: dto.category,
-        description: dto.description,
-        ...this.getRequestAssociation(dto.requestType, dto.requestId),
-        isVerified: false,
-        verificationStatus: DocumentVerificationStatus.PENDING,
-        metadata: {
-          originalName: dto.file.originalName,
-          mimeType: dto.file.mimeType,
-          size: dto.file.size,
-          extension: getExtensionFromMimeType(dto.file.mimeType) || '',
-          uploadedAt: new Date(),
-          provider: uploadResult.provider,
-          publicId: uploadResult.publicId,
-        },
-        uploadedAt: new Date(),
-      });
-
-      // Save to database
-      let savedDocument: Document;
-      if (ticket) {
-        await this.tickets.upload(dto.actor, dto.requestId, document);
-        savedDocument = document;
-      } else if (litigation) {
-        await this.litigation.upload(dto.actor, dto.requestId, document);
-        savedDocument = document;
-      } else if (opinion) {
-        await this.opinions.upload(dto.actor, dto.requestId, document);
-        savedDocument = document;
-      } else savedDocument = await this.repository.create(document);
-
-      this.logger.log(
-        `Document uploaded successfully: ${savedDocument.id} (${dto.file.originalName})`,
-      );
-
-      return {
-        success: true,
-        document: savedDocument,
-      };
-    } catch (error: unknown) {
-      if (ticket) throw error;
-      this.logger.error('Document upload failed:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Upload failed',
-      };
-    }
+    const uploadResult = await this.storageService.upload({
+      buffer: dto.file.buffer,
+      fileName: dto.file.originalName,
+      mimeType: dto.file.mimeType,
+    });
+    if (!uploadResult.success) throw new ServiceUnavailableException();
+    const document = Document.create({
+      resourceType: uploadResult.resourceType,
+      deliveryMode: uploadResult.deliveryMode,
+      storageVersion: uploadResult.storageVersion,
+      reviewRequested: dto.reviewRequested,
+      uploadedBy: dto.uploadedBy,
+      fileName: dto.file.originalName,
+      // The legacy consultation entity still requires a valid URL. Never persist a delivery URL.
+      fileUrl: 'https://private.invalid/document',
+      fileType: dto.file.mimeType,
+      fileSize: dto.file.size,
+      storageProvider: uploadResult.provider,
+      publicId: uploadResult.publicId,
+      category: dto.category,
+      description: dto.description,
+      ...this.getRequestAssociation(dto.requestType, dto.requestId),
+      isVerified: false,
+      verificationStatus: DocumentVerificationStatus.PENDING,
+      uploadedAt: new Date(),
+    });
+    requirePrivate(document);
+    if (ticket) await this.tickets.upload(dto.actor, dto.requestId, document);
+    else if (litigation)
+      await this.litigation.upload(dto.actor, dto.requestId, document);
+    else if (opinion)
+      await this.opinions.upload(dto.actor, dto.requestId, document);
+    else await this.repository.create(dto.actor, document);
+    return { success: true, document };
   }
-
-  private getFolderPath(
-    requestType?: DocumentRequestType,
-    category?: DocumentCategory,
-  ): string {
-    const parts: string[] = ['documents'];
-
-    if (requestType) {
-      parts.push(requestType);
-    }
-
-    if (category) {
-      parts.push(category);
-    }
-
-    return parts.join('/');
-  }
-
   private getRequestAssociation(
     requestType?: DocumentRequestType,
     requestId?: string,

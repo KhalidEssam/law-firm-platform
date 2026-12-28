@@ -1,3 +1,4 @@
+import { requirePrivate } from '../../../core/application/document/private-file';
 import { CaseStatusEnum } from '../../../core/domain/litigation-case/value-objects/litigation-case.vo';
 import { NotFoundException } from '@nestjs/common';
 import {
@@ -320,6 +321,7 @@ export class LitigationRepository implements LitigationTransaction {
     } = file;
     await this.db.document.create({
       data: {
+        ...requirePrivate(file),
         id,
         litigationCaseId,
         litigationAudience,
@@ -351,6 +353,10 @@ export class LitigationRepository implements LitigationTransaction {
           ? { isVerified: true }
           : { deletedAt: action === 'restore' ? null : new Date() },
     });
+    if (count && action !== 'verify')
+      await this.db.documentDownloadGrant.deleteMany({
+        where: { documentId: fileId },
+      });
     return count === 1;
   }
 }

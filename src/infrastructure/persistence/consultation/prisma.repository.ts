@@ -262,7 +262,26 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
       },
       data: { deletedAt: action === 'restore' ? null : new Date() },
     });
+    if (count)
+      await this.prisma.documentDownloadGrant.deleteMany({
+        where: { documentId: id },
+      });
     return count === 1;
+  }
+  files(consultationId: string, id?: string) {
+    return this.prisma.document.findMany({
+      where: {
+        consultationId,
+        id,
+        deletedAt: null,
+        legalOpinionId: null,
+        litigationCaseId: null,
+        serviceRequestId: null,
+        supportTicketId: null,
+        consultation: { deletedAt: null },
+      },
+      orderBy: { uploadedAt: 'desc' },
+    });
   }
   async attachDocument(id: string, consultationId: string, userId: string) {
     if (!id?.trim() || !consultationId?.trim() || !userId?.trim()) return null;
@@ -277,7 +296,7 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
         litigationCaseId: null,
         supportTicketId: null,
       },
-      data: { consultationId },
+      data: { consultationId, reviewRequested: false },
     });
     if (!count) return null;
     const row = await this.prisma.document.findUniqueOrThrow({ where: { id } });

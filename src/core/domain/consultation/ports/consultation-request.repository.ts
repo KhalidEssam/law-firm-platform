@@ -393,6 +393,10 @@ export interface ConsultationTransaction {
     id: string,
     details?: Record<string, string | null>,
   ): Promise<void>;
+  files(
+    consultationId: string,
+    id?: string,
+  ): Promise<import('../../document/ports/document.repository').StoredFile[]>;
   attachDocument(
     id: string,
     consultationId: string,

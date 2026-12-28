@@ -18,7 +18,7 @@ import type {
 @Injectable()
 export class OpinionDocuments {
   constructor(private readonly access: LegalOpinionAccessPolicy) {}
-  async list(actor: AuthorizationActor, id: string) {
+  async list(actor: AuthorizationActor, id: string, fileId?: string) {
     return this.access.withOpinion(actor, id, 'read', async (tx, o) => {
       const state = o.status.getValue();
       if (state === 'reconciliation_required') throw new NotFoundException();
@@ -30,28 +30,7 @@ export class OpinionDocuments {
       )
         audiences.push('internal');
       if (state === 'completed') audiences.push('delivered');
-      const files = await tx.files(id, audiences);
-      return files.map(
-        ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }) => ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }),
-      );
+      return tx.files(id, audiences, fileId);
     });
   }
   // Check before storage, then lock and check again before saving the link.

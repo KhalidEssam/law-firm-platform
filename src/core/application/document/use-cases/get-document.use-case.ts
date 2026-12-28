@@ -1,115 +1,199 @@
-// ============================================
-// GET DOCUMENT USE CASE
-// ============================================
-
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
-import { Document } from '../../../domain/document/entities/document.entity';
-import type {
-  IDocumentRepository,
-  DocumentStatistics,
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import {
+  requireActiveActor,
+  type AuthorizationActor as Actor,
+} from '../../auth/authorization-actor';
+import { ConsultationAccessPolicy } from '../../consultation/policies/consultation-access.policy';
+import { SupportTicketAccessPolicy } from '../../support-ticket/support-ticket-access.policy';
+import { LitigationDocuments } from '../../litigation-case/litigation-documents';
+import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
+import {
+  DOCUMENT_REPOSITORY,
+  type IDocumentRepository,
+  type StoredFile,
 } from '../../../domain/document/ports/document.repository';
-import { DOCUMENT_REPOSITORY } from '../../../domain/document/ports/document.repository';
-import { DocumentRequestType } from '../../../domain/document/value-objects/document.vo';
 import { DocumentStorageService } from '../services/storage/document-storage.service';
-
+import { DocumentAccessPolicy as Policy } from '../document-access.policy';
+import { metadata, requirePrivate } from '../private-file';
+type Parent = ReturnType<typeof Policy.parent>;
+type Query = Record<string, unknown>;
+const keys = new Map([
+  ['consultation', 'consultationId'],
+  ['legal_opinion', 'legalOpinionId'],
+  ['litigation_case', 'litigationCaseId'],
+  ['support_ticket', 'supportTicketId'],
+  ['service_request', 'serviceRequestId'],
+]);
+function binding(p: Parent) {
+  return p ? p.key + '=' + p.id : '';
+}
+export function exactSize(expected: number) {
+  let bytes = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      bytes += chunk.length;
+      if (bytes > expected) return done(new Error('Invalid document size'));
+      done(null, chunk);
+    },
+    flush(done) {
+      done(bytes === expected ? undefined : new Error('Incomplete document'));
+    },
+  });
+}
 @Injectable()
 export class GetDocumentUseCase {
   constructor(
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
-    private readonly storageService: DocumentStorageService,
+    private readonly consultations: ConsultationAccessPolicy,
+    private readonly opinions: OpinionDocuments,
+    private readonly litigation: LitigationDocuments,
+    private readonly tickets: SupportTicketAccessPolicy,
+    private readonly storage: DocumentStorageService,
   ) {}
-
-  async execute(id: string, viewerId: string): Promise<Document> {
-    const document = await this.repository.findById(id);
-
-    if (
-      !document ||
-      document.deletedAt ||
-      (!document.requestType && document.uploadedBy !== viewerId)
-    ) {
-      throw new NotFoundException(`Document with ID "${id}" not found`);
+  private async files(
+    actor: Actor,
+    parent: Parent,
+    id?: string,
+  ): Promise<StoredFile[]> {
+    requireActiveActor(actor);
+    switch (parent?.key) {
+      case 'consultationId':
+        return this.consultations.withRecord(actor, parent.id, 'read', (tx) =>
+          tx.files(parent.id, id),
+        );
+      case 'legalOpinionId':
+        return this.opinions.list(actor, parent.id, id);
+      case 'litigationCaseId':
+        return this.litigation.list(actor, parent.id, id);
+      case 'supportTicketId':
+        return this.tickets.files(actor, parent.id, id);
+      case 'serviceRequestId':
+        return this.repository.files(actor, parent.id, id);
+      default:
+        return this.repository.files(actor, undefined, id);
     }
-
-    return document;
   }
-
-  async getByRequest(
-    requestType: DocumentRequestType,
-    requestId: string,
-  ): Promise<Document[]> {
-    return this.repository.findByRequest({
-      requestType,
-      requestId,
-      includeDeleted: false,
-    });
+  async getByRequest(actor: Actor, type: string, id: string) {
+    const key = keys.get(type);
+    if (!key) throw new BadRequestException();
+    const rows = await this.files(actor, Policy.parent({ [key]: id }));
+    await this.repository.audit(actor, 'parent:' + id, 'metadata_viewed');
+    return { data: rows.map(metadata) };
   }
-
-  async getByConsultation(consultationId: string): Promise<Document[]> {
-    return this.repository.findByConsultation(consultationId);
+  private async one(actor: Actor, id: string, parent: Parent) {
+    const [row] = await this.files(actor, parent, Policy.id(id));
+    if (!row || row.id !== id) throw new NotFoundException();
+    return row;
   }
-
-  async getByLegalOpinion(legalOpinionId: string): Promise<Document[]> {
-    return this.repository.findByLegalOpinion(legalOpinionId);
+  async execute(actor: Actor, id: string, query: Query) {
+    const file = await this.one(actor, id, Policy.parent(query));
+    await this.repository.audit(actor, id, 'metadata_viewed');
+    return metadata(file);
   }
-
-  async getByServiceRequest(serviceRequestId: string): Promise<Document[]> {
-    return this.repository.findByServiceRequest(serviceRequestId);
+  async getSignedUrl(actor: Actor, id: string, { expiresIn, ...query }: Query) {
+    const ttl = Policy.seconds(expiresIn);
+    const parent = Policy.parent(query);
+    const file = await this.one(actor, id, parent);
+    requirePrivate(file);
+    if (!this.storage.hasAvailableProvider())
+      throw new ServiceUnavailableException();
+    const expiresAt = new Date(Date.now() + ttl * 1000);
+    const scope = binding(parent);
+    const grant = await this.repository.issue(actor, id, scope, expiresAt);
+    return {
+      signedUrl:
+        '/documents/' +
+        id +
+        '/download?grant=' +
+        grant +
+        (scope ? '&' + scope : ''),
+      expiresAt,
+    };
   }
-
-  async getByLitigationCase(litigationCaseId: string): Promise<Document[]> {
-    return this.repository.findByLitigationCase(litigationCaseId);
-  }
-
-  async getBySupportTicket(supportTicketId: string): Promise<Document[]> {
-    return this.repository.findBySupportTicket(supportTicketId);
-  }
-
-  async getByUploader(
-    uploadedBy: string,
-    options?: { limit?: number; offset?: number },
-  ): Promise<Document[]> {
-    return this.repository.findByUploader(uploadedBy, {
-      limit: options?.limit,
-      offset: options?.offset,
-      includeDeleted: false,
-    });
-  }
-
-  async getSignedUrl(
+  async download(
+    actor: Actor,
     id: string,
-    viewerId: string,
-    expiresIn?: number,
-  ): Promise<string | null> {
-    const document = await this.repository.findById(id);
-
-    if (
-      !document ||
-      document.deletedAt ||
-      (!document.requestType && document.uploadedBy !== viewerId)
-    ) {
-      throw new NotFoundException(`Document with ID "${id}" not found`);
+    { grant, preview, ...query }: Query,
+    res: Response,
+  ) {
+    requireActiveActor(actor);
+    Policy.id(id);
+    if (grant !== undefined) {
+      if (typeof grant !== 'string') throw new BadRequestException();
+      Policy.id(grant);
     }
-
-    if (!document.publicId) {
-      return document.fileUrl; // Return direct URL if no publicId
+    if (preview !== undefined && preview !== 'true' && preview !== 'false')
+      throw new BadRequestException();
+    const parent = Policy.parent(query);
+    const inline = preview === 'true';
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const disconnect = () => {
+      if (!res.writableFinished) abort();
+    };
+    res.once('close', disconnect);
+    const timer = setTimeout(abort, 30000);
+    let authorized = false;
+    try {
+      const file = await this.one(actor, id, parent);
+      requirePrivate(file);
+      if (inline && !metadata(file).canPreview) throw new ForbiddenException();
+      await this.repository.authorize(actor, id, binding(parent), grant);
+      authorized = true;
+      const source = await this.storage.openPrivate(file, controller.signal);
+      res.set({
+        'Cache-Control': 'private, no-store, max-age=0',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Referrer-Policy': 'no-referrer',
+        'Content-Type': inline
+          ? 'text/plain; charset=utf-8'
+          : 'application/octet-stream',
+        'Content-Disposition':
+          (inline ? 'inline' : 'attachment') +
+          '; filename="document-' +
+          id +
+          (inline ? '.txt' : '.bin') +
+          '"',
+        'Content-Length': String(file.fileSize),
+      });
+      await pipeline(source, exactSize(file.fileSize), res, {
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const denied =
+        error instanceof NotFoundException ||
+        error instanceof ForbiddenException;
+      await this.repository.audit(
+        actor,
+        id,
+        denied ? 'download_denied' : 'download_failed',
+      );
+      if (res.headersSent || res.destroyed) {
+        if (!res.destroyed) res.destroy();
+        return;
+      }
+      if (!authorized && denied) throw error;
+      throw new ServiceUnavailableException('Private delivery unavailable');
+    } finally {
+      clearTimeout(timer);
+      res.off('close', disconnect);
     }
-
-    return this.storageService.getSignedUrl(document.storageProvider, {
-      publicId: document.publicId,
-      expiresIn,
-    });
+    await this.repository.audit(actor, id, 'download_completed');
   }
-
-  async getStatistics(options?: {
-    uploadedBy?: string;
-    requestType?: DocumentRequestType;
-    requestId?: string;
-  }): Promise<DocumentStatistics> {
-    return this.repository.getStatistics(options);
-  }
-
-  async exists(id: string): Promise<boolean> {
-    return this.repository.exists(id);
+  getStatistics(actor: Actor, id: string) {
+    Policy.self(actor, id);
+    return this.repository.statistics(actor);
   }
 }

@@ -114,11 +114,14 @@ export enum DocumentRequestType {
  * Upload result from storage provider
  */
 export interface UploadResult {
+  resourceType?: string;
+  deliveryMode?: string;
+  storageVersion?: string;
   success: boolean;
-  fileUrl: string;
+
   publicId?: string; // Cloudinary public_id or S3 key
   provider: StorageProvider;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   error?: string;
 }
 

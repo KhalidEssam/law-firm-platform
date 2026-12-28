@@ -1468,7 +1468,28 @@ enum TicketAudience {
   released
 }
 
+// References require authentication and fresh authorization on redemption.
+model DocumentDownloadGrant {
+  scope String
+  id         String @id @default(uuid())
+  userId     String
+  documentId String
+  expiresAt  DateTime
+  @@index([expiresAt])
+  @@index([documentId])
+}
+
 model Document {
+  storageProvider String?
+  objectKey String?
+  resourceType String?
+  deliveryMode String?
+  storageVersion String?
+  deliveryState String @default("legacy")
+  serviceAudience String?
+  category String?
+  reviewStatus String @default("pending")
+  reviewRequested Boolean @default(false)
   ticketAudience TicketAudience?
   litigationAudience LitigationAudience?
   opinionAudience OpinionAudience?

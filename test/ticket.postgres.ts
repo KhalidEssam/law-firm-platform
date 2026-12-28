@@ -128,7 +128,10 @@ async function verify(db: PrismaClient) {
         return {
           success: true,
           fileUrl: 'https://example.test/' + randomUUID(),
-          provider: 's3',
+          provider: 'cloudinary',
+          deliveryMode: 'authenticated',
+          resourceType: 'raw',
+          storageVersion: '1',
           publicId: randomUUID(),
         };
       },
@@ -462,10 +465,7 @@ async function verify(db: PrismaClient) {
       (await get('admin', '/documents?uploadedBy=' + uid('first'))).total,
       0,
     );
-    assert.equal(
-      (await get('admin', '/documents/' + uid('first') + '/statistics')).total,
-      0,
-    );
+    await get('admin', '/documents/' + uid('first') + '/statistics', 404);
     await http('admin', 'put', ev + '/verify', 404);
     await http('admin', 'put', ev + '/reject', 404, { reason: 'reject' });
     await http('admin', 'put', ev + '/verify?supportTicketId=' + other.id, 404);

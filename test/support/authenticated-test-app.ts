@@ -88,7 +88,15 @@ export async function startApp(db: PrismaClient) {
     },
   };
   const storage = {
-    getStatus: () => ({ s3: { configured: true } }),
+    fail: false,
+    async openPrivate() {
+      effects.push({ name: 'open-private', payload: null });
+      if (storage.fail) throw new Error('sensitive storage detail');
+      return (await import('node:stream')).Readable.from([
+        Buffer.from('fixture'),
+      ]);
+    },
+    getStatus: () => ({ s3: { configured: false } }),
     delete: async () => {
       effects.push({ name: 'storage-delete', payload: null });
       return false;
@@ -98,7 +106,10 @@ export async function startApp(db: PrismaClient) {
       effects.push({ name: 'upload', payload: null });
       return {
         success: true,
-        provider: 's3',
+        provider: 'cloudinary',
+        deliveryMode: 'authenticated',
+        resourceType: 'raw',
+        storageVersion: '1',
         fileUrl: 'https://files.invalid/' + randomUUID(),
         publicId: randomUUID(),
       };
@@ -157,6 +168,7 @@ export async function startApp(db: PrismaClient) {
       evidence,
       effects,
       sender,
+      storage,
       matches,
       close: async () => {
         try {

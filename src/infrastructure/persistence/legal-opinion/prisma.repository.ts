@@ -1,3 +1,4 @@
+import { requirePrivate } from '../../../core/application/document/private-file';
 import { eligibleProfessional } from '../shared/eligible-professional';
 import { LegalOpinionRequest } from '../../../core/domain/legal-opinion/entities/legal-opinion-request.entity';
 import { OpinionRequestId } from '../../../core/domain/legal-opinion/value-objects/opinion-requestid.vo';
@@ -350,6 +351,7 @@ export class OpinionRepository implements OpinionTransaction {
     } = file;
     await this.db.document.create({
       data: {
+        ...requirePrivate(file),
         id,
         legalOpinionId,
         opinionAudience,
@@ -381,6 +383,10 @@ export class OpinionRepository implements OpinionTransaction {
           ? { isVerified: true }
           : { deletedAt: action === 'restore' ? null : new Date() },
     });
+    if (count && action !== 'verify')
+      await this.db.documentDownloadGrant.deleteMany({
+        where: { documentId: fileId },
+      });
     return count === 1;
   }
 

@@ -9,6 +9,20 @@ import type { Checks } from './ownership-assertions';
 
 const root = '/documents',
   admin = 'documentAdmin';
+const privateObject = {
+  storageProvider: 'cloudinary',
+  deliveryState: 'private',
+  resourceType: 'raw',
+  deliveryMode: 'authenticated',
+  storageVersion: '1',
+  fileSize: 7,
+};
+function safe(data: unknown) {
+  assert.doesNotMatch(
+    JSON.stringify(data),
+    /fileUrl|https?:|objectKey|storageVersion|publicId|storageProvider|verificationNotes|uploadedBy|deliveryMode|description/,
+  );
+}
 const file = {
   fileName: 'private.pdf',
   fileUrl: 'https://files.invalid/private',
@@ -28,7 +42,7 @@ function routes() {
       RequestMethod[method] + ' ' + root + (path === '/' ? '' : '/' + path),
     );
   }
-  assert.equal(new Set(output).size, 15);
+  assert.equal(new Set(output).size, 16);
   return output;
 }
 
@@ -83,10 +97,23 @@ async function parents(c: Checks) {
     ],
   ] as const) {
     const doc = await db.document.create({
-      data: { ...file, uploadedBy: ids.owner, ...fields },
+      data: {
+        ...file,
+        ...privateObject,
+        objectKey: randomUUID(),
+        uploadedBy: ids.owner,
+        ...fields,
+      },
     });
     const path = root + '/' + doc.id,
       query = '?' + key + '=' + id;
+    safe(await c.get('owner', path + query));
+    await c.get('other', path + '/download' + query, 404);
+    const { signedUrl } = await c.get('owner', path + '/signed-url' + query);
+    await c.get('owner', signedUrl);
+    await c.get('owner', path + '/download' + query);
+    await c.get('owner', path + '/download', 404);
+    const beforeDelete = await c.get('owner', path + '/signed-url' + query);
     await remove('owner', path, 404);
     await remove('owner', path + query, 403);
     await remove('admin', path + query + '&hardDelete=true', 400);
@@ -96,8 +123,10 @@ async function parents(c: Checks) {
       (await db.document.findUniqueOrThrow({ where: { id: doc.id } }))
         .deletedAt,
     );
+    await c.get('owner', beforeDelete.signedUrl, 404);
     await put('admin', path + '/restore', {}, 404);
     await put('admin', path + '/restore' + query);
+    await c.get('owner', beforeDelete.signedUrl, 404);
     assert.equal(
       (await db.document.findUniqueOrThrow({ where: { id: doc.id } }))
         .deletedAt,
@@ -149,8 +178,11 @@ export async function documentAccess(c: Checks) {
     const response = await request(h.app.getHttpServer())
       .post(root + '/upload' + suffix)
       .set('Authorization', tokens.owner)
+      .field('reviewRequested', suffix ? 'false' : 'true')
       .attach('file', Buffer.from('fixture'), 'private.pdf');
     assert.equal(response.status, 201, JSON.stringify(response.body));
+    safe(response.body);
+    assert.equal(response.body.canDownload, true);
     return response.body.id as string;
   };
   const standalone = await upload(),
@@ -163,21 +195,53 @@ export async function documentAccess(c: Checks) {
     db.document.findUniqueOrThrow({ where: { id } });
   const newFile = (serviceRequestId: string) =>
     db.document.create({
-      data: { ...file, uploadedBy: ids.owner, serviceRequestId },
+      data: {
+        ...file,
+        uploadedBy: ids.owner,
+        serviceRequestId,
+        serviceAudience: 'evidence',
+      },
     });
   const sibling = await newFile(a.id),
     foreign = await newFile(b.id);
   await get(admin, root + '/storage/status');
   await get('owner', root);
   await get('owner', path);
-  await get('owner', path + '/signed-url');
+  await deliveryChecks(c, standalone, evidence, a.id, b.id);
   await get('owner', root + '/' + ids.owner + '/statistics');
-  await get(admin, root + '/pending-verification');
+  await get(admin, root + '/pending-verification', 403);
+  await get('verifier', root + '/pending-verification');
+  await request(h.app.getHttpServer())
+    .get(path + '/download')
+    .set('Authorization', tokens.owner)
+    .expect(200);
   assert.equal((await get('owner', batch)).data.length, 2);
   await put('verifier', path + '/verify');
   assert.equal((await fresh(standalone)).isVerified, true);
+  assert.equal(
+    (
+      await get(
+        'owner',
+        root + '?verificationStatus=verified&searchTerm=private',
+      )
+    ).total,
+    1,
+  );
   await put('verifier', path + '/reject', { reason: 'Resubmit' });
   assert.equal((await fresh(standalone)).isVerified, false);
+  assert.equal(
+    (
+      await get(
+        'owner',
+        root + '?verificationStatus=rejected&searchTerm=private',
+      )
+    ).total,
+    1,
+  );
+  assert.equal(
+    (await get('verifier', root + '/pending-verification')).total,
+    0,
+  );
   assert.equal(
     (
       await put('verifier', root + '/verify/bulk', {
@@ -219,14 +283,17 @@ export async function documentAccess(c: Checks) {
     await put('owner', path + '/restore', {}, 404);
     await c.http(admin, 'delete', batch, { hardDelete: true }, 400);
   });
+  const stale = await get('owner', path + '/signed-url');
   await remove('owner', path);
+  await get('owner', stale.signedUrl, 404);
   assert.ok((await fresh(standalone)).deletedAt);
   await remove('owner', path, 404);
   await get('owner', path, 404);
   await get('owner', path + '/signed-url', 404);
-  await put('verifier', path + '/verify', {}, 400);
+  await put('verifier', path + '/verify', {}, 404);
   await put('other', path + '/restore', {}, 404);
   await put('owner', path + '/restore');
+  await get('owner', stale.signedUrl, 404);
   assert.equal((await fresh(standalone)).deletedAt, null);
   await get('owner', path);
   await remove(admin, attached + scope);
@@ -299,6 +366,14 @@ export async function documentAccess(c: Checks) {
   >`SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='"Document"'::regclass AND contype='f' AND confdeltype='r' AND conname IN ('Document_serviceRequestId_fkey','Document_consultationId_fkey','Document_legalOpinionId_fkey','Document_litigationCaseId_fkey','Document_supportTicketId_fkey')`;
   assert.equal(constraints[0].n, 5);
   if (!process.argv.includes('--local-rollback')) {
+    const link = await get('owner', path + '/signed-url');
+    const redeem = () =>
+      request(h.app.getHttpServer())
+        .get(link.signedUrl)
+        .set('Authorization', tokens.owner);
+    const downloads = await Promise.all([redeem(), redeem()]);
+    assert.deepEqual(downloads.map((r) => r.status).sort(), [200, 404]);
+
     const alreadyLinked = await db.document.findFirstOrThrow({
       where: { consultationId: { not: null } },
     });
@@ -359,5 +434,208 @@ export async function documentAccess(c: Checks) {
     paths.filter((path) => !passed.has(path)),
     [],
   );
-  console.log('DOC-01: 15/15 document routes, requests:', requests.length);
+  console.log('DOC-01/02: 16/16 document routes, requests:', requests.length);
+}
+
+async function deliveryChecks(
+  c: Checks,
+  id: string,
+  evidence: string,
+  parent: string,
+  other: string,
+) {
+  const { get, put, db, h, ids, tokens } = c;
+  const path = root + '/' + id,
+    issue = path + '/signed-url',
+    download = path + '/download',
+    service = root + '/' + evidence,
+    scope = '?serviceRequestId=' + parent;
+  const opens = () => h.effects.filter((e) => e.name === 'open-private').length;
+  const before = opens();
+  safe(await get('owner', path));
+  safe(await get('owner', root + '?searchTerm=private&limit=1&offset=0'));
+  await get('owner', root + '?limit=-1', 400);
+  await get('owner', root + '?limit=1x', 400);
+  await get('owner', root + '?offset[]=1', 400);
+  await get('other', root + '/' + ids.owner + '/statistics', 404);
+  await get('admin', root + '/' + ids.owner + '/statistics', 404);
+  await get('other', path, 404);
+  await get('other', download, 404);
+  await get('owner', download + '?preview=true', 403);
+  await get('owner', download + '?grant=', 400);
+  for (const value of [
+    '',
+    '29',
+    '601',
+    '1e2',
+    '30s',
+    '30&expiresIn=30',
+    '-30',
+    '30.5',
+  ])
+    await get('owner', issue + '?expiresIn=' + value, 400);
+  const row = await db.document.findUniqueOrThrow({ where: { id } });
+  assert.equal(row.fileUrl, 'https://private.invalid/document');
+  assert.equal(row.deliveryMode, 'authenticated');
+  assert.ok(row.objectKey);
+  const legacy = await db.document.create({
+    data: { ...file, uploadedBy: ids.owner },
+  });
+  const old = root + '/' + legacy.id;
+  assert.equal((await get('owner', old)).canDownload, false);
+  await get('owner', old + '/signed-url', 503);
+  await get('owner', old + '/download', 503);
+  await put('verifier', old + '/verify', {}, 404);
+  const queue = await get('verifier', root + '/pending-verification');
+  safe(queue);
+  assert.deepEqual(
+    queue.data.map((v: { id: string }) => v.id),
+    [id],
+  );
+  assert.equal(
+    (
+      await put('verifier', root + '/verify/bulk', {
+        documentIds: [legacy.id, evidence],
+      })
+    ).verified,
+    0,
+  );
+  const expires = await get('owner', issue + '?expiresIn=30');
+  const grant = new URL(
+    expires.signedUrl,
+    'https://test.invalid',
+  ).searchParams.get('grant')!;
+  await db.documentDownloadGrant.update({
+    where: { id: grant },
+    data: { expiresAt: new Date(0) },
+  });
+  await get('owner', expires.signedUrl, 404);
+  const link = await get('owner', issue + '?expiresIn=600');
+  assert.ok(link.signedUrl.startsWith(download + '?grant='));
+  assert.ok(Date.parse(link.expiresAt) <= Date.now() + 600000);
+  await get('anonymous', link.signedUrl, 401);
+  await get('other', link.signedUrl, 404);
+  await get(
+    'owner',
+    link.signedUrl.replace(id, evidence) + '&serviceRequestId=' + parent,
+    404,
+  );
+  assert.equal(opens(), before);
+  const response = await request(h.app.getHttpServer())
+    .get(link.signedUrl)
+    .set('Authorization', tokens.owner)
+    .expect(200);
+  assert.deepEqual(response.body, Buffer.from('fixture'));
+  assert.match(
+    response.headers['content-disposition'],
+    /^attachment; filename="document-[a-f0-9-]+.bin"$/,
+  );
+  assert.match(response.headers['cache-control'], /no-store/);
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.match(response.headers['content-security-policy'], /sandbox/);
+  await get('owner', link.signedUrl, 404);
+  assert.equal(opens(), before + 1);
+  h.storage.fail = true;
+  try {
+    safe(await get('owner', download, 503));
+  } finally {
+    h.storage.fail = false;
+  }
+  const textFile = await db.document.create({
+    data: {
+      ...file,
+      ...privateObject,
+      objectKey: randomUUID(),
+      fileType: 'text/plain',
+      uploadedBy: ids.owner,
+    },
+  });
+  const preview = await request(h.app.getHttpServer())
+    .get(root + '/' + textFile.id + '/download?preview=true')
+    .set('Authorization', tokens.owner)
+    .expect(200);
+  assert.match(preview.headers['content-type'], /^text\/plain/);
+  assert.equal(preview.text, 'fixture');
+  await get('owner', service, 404);
+  await get('owner', service + '?serviceRequestId=' + other, 404);
+  await get('other', service + scope, 404);
+  await get('admin', service + scope, 404);
+  await get(admin, service + scope);
+  const pending = await get('provider', service + '/signed-url' + scope);
+  const change = (assignedProviderId: string) =>
+    db.serviceRequest.update({
+      where: { id: parent },
+      data: { assignedProviderId },
+    });
+  await change(ids.second);
+  await get('provider', pending.signedUrl, 404);
+  await get('second', service + '/download' + scope);
+  await change(ids.provider);
+  await db.providerUser.updateMany({
+    where: { userId: ids.provider },
+    data: { isActive: false },
+  });
+  await get('provider', service + scope, 404);
+  await db.providerUser.updateMany({
+    where: { userId: ids.provider },
+    data: { isActive: true },
+  });
+  const uploads = () => h.effects.filter((e) => e.name === 'upload').length;
+  const prior = uploads();
+  const reader = h.sign(
+    c.subjects.provider,
+    ['user', 'provider'],
+    ['service:read-documents'],
+  );
+  await request(h.app.getHttpServer())
+    .post(root + '/upload')
+    .field('requestType', 'service_request')
+    .field('requestId', parent)
+    .set('Authorization', reader)
+    .attach('file', Buffer.from('fixture'), 'test.pdf')
+    .expect(404);
+  for (const [who, suffix, status] of [
+    ['other', 'service_request', 404],
+    ['owner', 'unknown', 400],
+  ] as const) {
+    await request(h.app.getHttpServer())
+      .post(root + '/upload')
+      .field('requestType', suffix)
+      .field('requestId', parent)
+      .set('Authorization', tokens[who])
+      .attach('file', Buffer.from('fixture'), 'test.pdf')
+      .expect(status);
+  }
+  assert.equal(uploads(), prior);
+  await db.document.update({
+    where: { id: evidence },
+    data: { serviceAudience: 'internal' },
+  });
+  await get('owner', service + scope, 404);
+  await get('provider', service + scope);
+  await db.document.update({
+    where: { id: evidence },
+    data: { serviceAudience: null },
+  });
+  await get('provider', service + scope, 404);
+  await db.document.update({
+    where: { id: evidence },
+    data: { serviceAudience: 'evidence' },
+  });
+  const audit = await db.auditLog.findMany({ where: { entityId: id } });
+  safe(audit);
+  for (const action of [
+    'download_authorized',
+    'temporary_access_issued',
+    'download_denied',
+    'download_failed',
+    'download_completed',
+    'metadata_viewed',
+  ])
+    assert.ok(
+      audit.some((a) => a.action === 'document.' + action),
+      action + ' ' + audit.map((a) => a.action).join(','),
+    );
+  assert.ok(!JSON.stringify(audit).includes(row.objectKey));
+  assert.ok(!JSON.stringify(audit).includes(grant));
 }

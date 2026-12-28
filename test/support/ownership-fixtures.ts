@@ -27,9 +27,11 @@ async function seed(db: PrismaClient) {
 export async function fingerprint(
   db: Prisma.TransactionClient,
   beforeMigration = false,
+  beforeDelivery = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter((t) => !beforeDelivery || t !== 'DocumentDownloadGrant')
     .filter(
       (t) =>
         !beforeMigration ||
@@ -101,7 +103,12 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"ProviderCredential"') IS NOT NULL AS ready`
     )[0].ready;
-    const before = await fingerprint(db, pending);
+    const deliveryPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"DocumentDownloadGrant"') IS NOT NULL AS ready`
+    )[0].ready;
+    const before = await fingerprint(db, pending, deliveryPending);
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
       db.$transaction(
@@ -134,6 +141,20 @@ export async function database(
               join(
                 __dirname,
                 '../../prisma/migrations/20261228080000_document_lifecycle/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(';')
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
+          if (deliveryPending) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261228090000_document_delivery/migration.sql',
               ),
               'utf8',
             );
@@ -178,7 +199,7 @@ export async function database(
         return true;
       },
     );
-    assert.deepEqual(await fingerprint(db, pending), before);
+    assert.deepEqual(await fingerprint(db, pending, deliveryPending), before);
     assert.deepEqual(await sequence(), original);
     console.log('Local rollback verified across', before.length, 'tables');
   } finally {

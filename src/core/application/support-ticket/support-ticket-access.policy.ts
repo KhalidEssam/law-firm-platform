@@ -373,32 +373,13 @@ export class SupportTicketAccessPolicy {
       return view(saved.ticket, actor.userId, true);
     });
   }
-  files(actor: Actor, id: string) {
+  files(actor: Actor, id: string, fileId?: string) {
     return this.withTicket(actor, { id }, 'read', async (tx, { ticket }) => {
       const audiences: TicketAudience[] = ['evidence', 'released'];
       if (ticket.subscriberId !== actor.userId) audiences.push('internal');
-      const files = await tx.files(id, audiences);
-      return files.map(
-        ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }) => ({
-          id,
-          fileName,
-          fileType,
-          fileUrl,
-          fileSize,
-          description,
-          isVerified,
-          uploadedAt,
-        }),
-      );
+      return fileId === undefined
+        ? tx.files(id, audiences)
+        : tx.files(id, audiences, fileId);
     });
   }
   async upload(

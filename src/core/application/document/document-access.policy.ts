@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import {
@@ -38,11 +42,22 @@ export function documentAudit(action: DocumentAction, correlationId: string) {
 }
 
 export class DocumentAccessPolicy {
+  static seconds(value: unknown) {
+    if (value === undefined) return 300;
+    if (typeof value !== 'string' || !/^([3-9]\d|[1-5]\d{2}|600)$/.test(value))
+      throw new BadRequestException('Expected 30 to 600 seconds');
+    return Number(value);
+  }
+  static self(actor: AuthorizationActor, id: string) {
+    requireActiveActor(actor);
+    if (this.id(id) !== actor.userId) throw new NotFoundException();
+  }
   static correlation(value?: string) {
     return value && isUUID(value) ? value : randomUUID();
   }
   static id(value: string) {
-    if (!isUUID(value)) throw new BadRequestException('Expected a UUID');
+    if (typeof value !== 'string' || !isUUID(value))
+      throw new BadRequestException('Expected a UUID');
     return value;
   }
   static empty(input: unknown) {

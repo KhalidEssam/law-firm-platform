@@ -354,8 +354,6 @@ export class DocumentResponseDTO {
   fileName: string;
 
   @ApiProperty({ example: 'https://s3.amazonaws.com/bucket/contract.pdf' })
-  fileUrl: string;
-
   @ApiProperty({ example: 'application/pdf' })
   fileType: string;
 

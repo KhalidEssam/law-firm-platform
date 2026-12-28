@@ -131,7 +131,10 @@ async function verify(db: PrismaClient) {
         return {
           success: true,
           fileUrl: 'https://example.test/' + randomUUID(),
-          provider: 's3',
+          provider: 'cloudinary',
+          deliveryMode: 'authenticated',
+          resourceType: 'raw',
+          storageVersion: '1',
           publicId: randomUUID(),
         };
       },

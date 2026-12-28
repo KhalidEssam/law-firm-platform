@@ -13,6 +13,10 @@ import {
 } from '../value-objects/document.vo';
 
 export interface DocumentProps {
+  resourceType?: string;
+  deliveryMode?: string;
+  storageVersion?: string;
+  reviewRequested?: boolean;
   uploadedBy: string;
   fileName: string;
   fileUrl: string;
@@ -75,6 +79,24 @@ export class Document extends AggregateRoot<DocumentProps> {
     return this.props.storageProvider;
   }
 
+  get resourceType() {
+    return this.props.resourceType;
+  }
+  get deliveryMode() {
+    return this.props.deliveryMode;
+  }
+  get storageVersion() {
+    return this.props.storageVersion;
+  }
+  get reviewRequested() {
+    return this.props.reviewRequested ?? false;
+  }
+  get deliveryState() {
+    return this.deliveryMode === 'authenticated' ? 'private' : 'legacy';
+  }
+  get objectKey() {
+    return this.publicId;
+  }
   get publicId(): string | undefined {
     return this.props.publicId;
   }

@@ -1,256 +1,116 @@
-// ============================================
-// CLOUDINARY STORAGE SERVICE
-// Primary storage provider for document uploads
-// ============================================
-
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
-import {
-  StorageProvider,
-  UploadResult,
-} from '../../../../domain/document/value-objects/document.vo';
-import {
-  IStorageProvider,
+import { v2 as cloudinary } from 'cloudinary';
+import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { StorageProvider } from '../../../../domain/document/value-objects/document.vo';
+import type { PrivateIdentity } from '../../../../domain/document/ports/document.repository';
+import type {
   FileUploadInput,
-  FileDeleteOptions,
-  SignedUrlOptions,
+  IStorageProvider,
 } from './storage-provider.interface';
-
-/**
- * Cloudinary configuration
- */
-export interface CloudinaryConfig {
-  cloudName: string;
-  apiKey: string;
-  apiSecret: string;
-  folder?: string;
-  secure?: boolean;
-}
-
 @Injectable()
 export class CloudinaryStorageService implements IStorageProvider {
-  private readonly logger = new Logger(CloudinaryStorageService.name);
-  private readonly config: CloudinaryConfig | null;
-  private isInitialized = false;
-
-  constructor(private readonly configService: ConfigService) {
-    this.config = this.loadConfig();
-    if (this.config) {
-      this.initialize();
-    }
-  }
-
-  private loadConfig(): CloudinaryConfig | null {
-    const cloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME');
-    const apiKey = this.configService.get<string>('CLOUDINARY_API_KEY');
-    const apiSecret = this.configService.get<string>('CLOUDINARY_API_SECRET');
-
-    if (!cloudName || !apiKey || !apiSecret) {
-      this.logger.warn(
-        'Cloudinary credentials not configured. Document upload will be disabled.',
-      );
-      return null;
-    }
-
-    return {
-      cloudName,
-      apiKey,
-      apiSecret,
-      folder: this.configService.get<string>('CLOUDINARY_FOLDER', 'exoln-lex'),
+  private readonly options: {
+    cloud_name?: string;
+    api_key?: string;
+    api_secret?: string;
+    secure: true;
+    resource_type: 'raw';
+    type: 'authenticated';
+  };
+  constructor(config: ConfigService) {
+    this.options = {
+      cloud_name: config.get<string>('CLOUDINARY_CLOUD_NAME'),
+      api_key: config.get<string>('CLOUDINARY_API_KEY'),
+      api_secret: config.get<string>('CLOUDINARY_API_SECRET'),
       secure: true,
+      resource_type: 'raw',
+      type: 'authenticated',
     };
   }
-
-  private initialize(): void {
-    if (!this.config) return;
-
+  isConfigured() {
+    const { cloud_name, api_key, api_secret } = this.options;
+    return !!(
+      cloud_name &&
+      /^[\w-]+$/.test(cloud_name) &&
+      api_key &&
+      api_secret
+    );
+  }
+  async upload({ buffer }: FileUploadInput) {
+    if (!this.isConfigured()) throw new ServiceUnavailableException();
+    const publicId = randomUUID();
     try {
-      cloudinary.config({
-        cloud_name: this.config.cloudName,
-        api_key: this.config.apiKey,
-        api_secret: this.config.apiSecret,
-        secure: this.config.secure,
-      });
-      this.isInitialized = true;
-      this.logger.log('Cloudinary storage service initialized successfully');
-    } catch (error) {
-      this.logger.error('Failed to initialize Cloudinary:', error);
-    }
-  }
-
-  getProvider(): StorageProvider {
-    return StorageProvider.CLOUDINARY;
-  }
-
-  isConfigured(): boolean {
-    return this.isInitialized && this.config !== null;
-  }
-
-  async upload(input: FileUploadInput): Promise<UploadResult> {
-    if (!this.isConfigured()) {
-      return {
-        success: false,
-        fileUrl: '',
-        provider: StorageProvider.CLOUDINARY,
-        error: 'Cloudinary is not configured',
-      };
-    }
-
-    try {
-      const folder = input.folder || this.config!.folder;
-      const resourceType = this.getResourceType(input.mimeType);
-
-      // Convert buffer to base64 data URI
-      const base64Data = `data:${input.mimeType};base64,${input.buffer.toString('base64')}`;
-
-      const result: UploadApiResponse = await cloudinary.uploader.upload(
-        base64Data,
+      const result = await cloudinary.uploader.upload(
+        'data:application/octet-stream;base64,' + buffer.toString('base64'),
         {
-          folder,
-          resource_type: resourceType,
-          public_id: this.generatePublicId(input.fileName),
-          tags: input.tags,
-          context: input.metadata,
-          use_filename: true,
-          unique_filename: true,
+          ...this.options,
+          public_id: publicId,
           overwrite: false,
+          timeout: 30000,
         },
       );
-
-      this.logger.log(`File uploaded to Cloudinary: ${result.public_id}`);
-
+      if (
+        result.public_id !== publicId ||
+        result.resource_type !== 'raw' ||
+        result.type !== 'authenticated' ||
+        !Number.isSafeInteger(result.version) ||
+        result.bytes !== buffer.length
+      )
+        throw new ServiceUnavailableException();
       return {
         success: true,
-        fileUrl: result.secure_url,
-        publicId: result.public_id,
         provider: StorageProvider.CLOUDINARY,
-        metadata: {
-          format: result.format,
-          bytes: result.bytes,
-          width: result.width,
-          height: result.height,
-          resourceType: result.resource_type,
-          createdAt: result.created_at,
-        },
+        publicId,
+        storageVersion: String(result.version),
+        resourceType: 'raw',
+        deliveryMode: 'authenticated',
       };
-    } catch (error: unknown) {
-      this.logger.error('Cloudinary upload failed:', error);
-      return {
-        success: false,
-        fileUrl: '',
-        provider: StorageProvider.CLOUDINARY,
-        error: error instanceof Error ? error.message : 'Upload failed',
-      };
-    }
-  }
-
-  async delete(options: FileDeleteOptions): Promise<boolean> {
-    if (!this.isConfigured()) {
-      this.logger.warn('Cloudinary is not configured, cannot delete file');
-      return false;
-    }
-
-    const publicId =
-      options.publicId || this.extractPublicIdFromUrl(options.fileUrl);
-
-    if (!publicId) {
-      this.logger.warn('No public_id provided for deletion');
-      return false;
-    }
-
-    try {
-      const result = await cloudinary.uploader.destroy(publicId);
-      const success = result.result === 'ok';
-
-      if (success) {
-        this.logger.log(`File deleted from Cloudinary: ${publicId}`);
-      } else {
-        this.logger.warn(
-          `Failed to delete file from Cloudinary: ${publicId}, result: ${result.result}`,
-        );
-      }
-
-      return success;
-    } catch (error: unknown) {
-      this.logger.error(`Cloudinary deletion failed for ${publicId}:`, error);
-      return false;
-    }
-  }
-
-  async getSignedUrl(options: SignedUrlOptions): Promise<string> {
-    if (!this.isConfigured()) {
-      throw new Error('Cloudinary is not configured');
-    }
-
-    const expiresAt =
-      Math.floor(Date.now() / 1000) + (options.expiresIn || 3600);
-
-    return cloudinary.url(options.publicId, {
-      secure: true,
-      sign_url: true,
-      type: 'authenticated',
-      expires_at: expiresAt,
-      ...options.transformation,
-    });
-  }
-
-  async getMetadata(publicId: string): Promise<Record<string, any> | null> {
-    if (!this.isConfigured()) {
-      return null;
-    }
-
-    try {
-      const result = await cloudinary.api.resource(publicId);
-      return {
-        publicId: result.public_id,
-        format: result.format,
-        bytes: result.bytes,
-        width: result.width,
-        height: result.height,
-        resourceType: result.resource_type,
-        createdAt: result.created_at,
-        secureUrl: result.secure_url,
-      };
-    } catch (error) {
-      this.logger.error(`Failed to get metadata for ${publicId}:`, error);
-      return null;
-    }
-  }
-
-  /**
-   * Get Cloudinary resource type from MIME type
-   */
-  private getResourceType(
-    mimeType: string,
-  ): 'image' | 'video' | 'raw' | 'auto' {
-    if (mimeType.startsWith('image/')) return 'image';
-    if (mimeType.startsWith('video/')) return 'video';
-    return 'raw'; // For documents (PDF, DOCX, etc.)
-  }
-
-  /**
-   * Generate a unique public_id from filename
-   */
-  private generatePublicId(fileName: string): string {
-    const baseName = fileName.replace(/\.[^/.]+$/, ''); // Remove extension
-    const sanitized = baseName.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 50);
-    const timestamp = Date.now();
-    return `${sanitized}_${timestamp}`;
-  }
-
-  /**
-   * Extract public_id from Cloudinary URL
-   */
-  private extractPublicIdFromUrl(url?: string): string | null {
-    if (!url) return null;
-
-    try {
-      // Cloudinary URL format: https://res.cloudinary.com/{cloud_name}/{resource_type}/upload/{version}/{public_id}.{format}
-      const match = url.match(/\/upload\/(?:v\d+\/)?(.+?)(?:\.[^.]+)?$/);
-      return match ? match[1] : null;
     } catch {
-      return null;
+      throw new ServiceUnavailableException('Private upload unavailable');
+    }
+  }
+  async openPrivate(file: PrivateIdentity, size: number, signal: AbortSignal) {
+    if (!this.isConfigured()) throw new ServiceUnavailableException();
+    try {
+      const url = new URL(
+        cloudinary.url(file.objectKey, {
+          ...this.options,
+          sign_url: true,
+          analytics: false,
+          version: file.storageVersion,
+        }),
+      );
+      if (
+        url.origin !== 'https://res.cloudinary.com' ||
+        !url.pathname.startsWith(
+          '/' + this.options.cloud_name + '/raw/authenticated/s--',
+        ) ||
+        !url.pathname.endsWith(
+          '/v' + file.storageVersion + '/' + file.objectKey,
+        )
+      )
+        throw new ServiceUnavailableException();
+      const result = await fetch(url, {
+        signal,
+        redirect: 'error',
+        headers: { 'Accept-Encoding': 'identity' },
+      });
+      const length = result.headers.get('content-length');
+      if (
+        result.status !== 200 ||
+        !result.body ||
+        (length !== null && Number(length) !== size)
+      ) {
+        await result.body?.cancel();
+        throw new ServiceUnavailableException();
+      }
+      return Readable.fromWeb(
+        result.body as import('node:stream/web').ReadableStream,
+      );
+    } catch {
+      throw new ServiceUnavailableException('Private delivery unavailable');
     }
   }
 }

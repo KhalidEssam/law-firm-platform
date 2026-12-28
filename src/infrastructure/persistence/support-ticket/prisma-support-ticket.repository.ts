@@ -1,3 +1,4 @@
+import { requirePrivate } from '../../../core/application/document/private-file';
 import { ConflictException } from '@nestjs/common';
 import { Prisma, type SupportTicket as Row } from '@prisma/client';
 import { SupportTicket } from '../../../core/domain/support-ticket/entities';
@@ -299,9 +300,13 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
       serviceRequestId: null,
     };
   }
-  files(id: string, audiences: TicketAudience[]) {
+  files(id: string, audiences: TicketAudience[], fileId?: string) {
     return this.db.document.findMany({
-      where: { ...this.fileScope(id), ticketAudience: { in: audiences } },
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        ticketAudience: { in: audiences },
+      },
       orderBy: { uploadedAt: 'desc' },
     });
   }
@@ -322,6 +327,7 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     } = file;
     await this.db.document.create({
       data: {
+        ...requirePrivate(file),
         id,
         supportTicketId,
         ticketAudience,
@@ -353,6 +359,10 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
           ? { isVerified: true }
           : { deletedAt: action === 'restore' ? null : new Date() },
     });
+    if (count && action !== 'verify')
+      await this.db.documentDownloadGrant.deleteMany({
+        where: { documentId: fileId },
+      });
     return count === 1;
   }
 }

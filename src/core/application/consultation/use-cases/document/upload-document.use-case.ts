@@ -33,7 +33,7 @@ export class UploadDocumentUseCase {
       uploadedBy: document.uploadedBy.getValue(),
       uploadedAt: document.uploadedAt,
       fileName: document.fileName.getValue(),
-      fileUrl: document.fileUrl.getValue(),
+
       fileType: document.fileType,
       fileSize: document.fileSize.getBytes(),
       fileSizeFormatted: document.fileSize.toString(),

@@ -86,6 +86,9 @@ export class PrismaDocumentLifecycle implements DocumentLifecycle {
           });
           if (count !== rows.length)
             throw new ConflictException('Document state changed');
+          await tx.documentDownloadGrant.deleteMany({
+            where: { documentId: { in: rows.map((r) => r.id) } },
+          });
           const details = {
             ...documentAudit(
               restore ? 'restore' : 'delete',

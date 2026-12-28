@@ -374,7 +374,7 @@ async function verify(db: PrismaClient) {
     );
     await get('owner', file, 404);
     await get('second', file + '/signed-url', 404);
-    await get('other', '/documents/request/consultation/' + id, 403);
+    await get('other', '/documents/request/consultation/' + id, 404);
     assert.equal(
       (await get('owner', '/documents?uploadedBy=' + uid('owner'))).total,
       0,
