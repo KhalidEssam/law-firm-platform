@@ -8,10 +8,8 @@ export class FinancialEvidencePolicy {
   requireSettlement(): void {
     throw new ForbiddenException('Independent settlement evidence required');
   }
-  requireEntitlement(price: number): void {
-    if (price !== 0)
-      throw new ForbiddenException(
-        'Paid membership requires a verified entitlement',
-      );
+  // Legacy mutation commands carry no purchase or grant, including for zero-priced tiers.
+  requireEntitlement(_price: number): void {
+    throw new ForbiddenException('Use a verified membership purchase');
   }
 }

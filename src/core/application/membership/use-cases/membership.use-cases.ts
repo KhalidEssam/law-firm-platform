@@ -1,3 +1,4 @@
+import { serviceCodes } from '../entitlements/membership-quota';
 import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import {
@@ -374,6 +375,17 @@ export class CheckQuotaUseCase {
         // Normalize the resource name to handle user-friendly names
         const normalizedResource = this.normalizeResource(resource as string);
 
+        const balance = await tx.window(membershipId, {
+          code: serviceCodes[normalizedResource],
+        });
+        if (balance)
+          return {
+            used: balance.used,
+            limit: balance.limit,
+            remaining: balance.remaining,
+          };
+        this.access.requireEntitlement(0);
+
         const quotaUsage =
           await tx.quotaUsage.findCurrentByMembership(membershipId);
         const used = quotaUsage?.getUsage(normalizedResource) || 0;
@@ -465,6 +477,15 @@ export class ConsumeQuotaUseCase {
 
         // Normalize the resource name to handle user-friendly names
         const normalizedResource = this.normalizeResource(resource as string);
+        if (!Number.isSafeInteger(amount) || amount <= 0)
+          throw new BadRequestException('Invalid units');
+        const balance = await tx.window(
+          membershipId,
+          { code: serviceCodes[normalizedResource] },
+          amount,
+        );
+        if (balance) return;
+        this.access.requireEntitlement(0);
 
         // 3. Get tier limit
         const resourceToQuotaField: Record<
@@ -633,6 +654,10 @@ export class CreateMembershipTierUseCase {
   ): Promise<MembershipTier> {
     requireMembershipStaff(actor, 'create:tiers', true);
     // Check if tier with same name already exists
+    if ((dto.price === 0) !== (dto.freeEnrollment === true))
+      throw new BadRequestException(
+        'Free enrollment must be explicit and zero priced',
+      );
     const existingTier = await this.tierRepository.findByName(dto.name);
     if (existingTier) {
       throw new BadRequestException(
@@ -662,6 +687,7 @@ export class CreateMembershipTierUseCase {
 
     // Create tier entity
     const tier = MembershipTier.create({
+      freeEnrollment: dto.freeEnrollment === true,
       name: dto.name,
       nameAr: dto.nameAr,
       description: dto.description,
@@ -752,6 +778,8 @@ export class UpdateMembershipTierUseCase {
       existingTier.descriptionAr = dto.descriptionAr;
     }
     if (dto.price !== undefined) {
+      if (existingTier.freeEnrollment)
+        throw new BadRequestException('Create a paid tier separately');
       existingTier.price = Money.create({
         amount: dto.price,
         currency: dto.currency || existingTier.price.currency,

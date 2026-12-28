@@ -69,10 +69,9 @@ describe('ACCESS-01 route boundaries', () => {
       ),
     ).toEqual({ roles: ['system admin'], permissions: ['read:reports'] });
   });
-  it('allows free entitlements and rejects paid or invalid prices without evidence', () => {
+  it('rejects every price-only grant without evidence', () => {
     const policy = new FinancialEvidencePolicy();
-    expect(() => policy.requireEntitlement(0)).not.toThrow();
-    for (const price of [1, NaN, -1])
+    for (const price of [0, 1, NaN, -1])
       expect(() => policy.requireEntitlement(price)).toThrow(
         ForbiddenException,
       );

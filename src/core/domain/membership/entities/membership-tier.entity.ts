@@ -24,7 +24,8 @@ export class MembershipTier {
     public benefits: string[], // 👈 Changed from TierBenefits to string[]
     public isActive: boolean, // 👈 Removed readonly
     public createdAt: Date, // 👈 Removed readonly (for updatedAt changes)
-    public updatedAt: Date, // 👈 Removed readonly
+    public updatedAt: Date,
+    public readonly freeEnrollment: boolean,
   ) {}
 
   /** ✅ Factory method for creating new tier */
@@ -41,6 +42,7 @@ export class MembershipTier {
     isActive?: boolean;
     createdAt?: Date;
     updatedAt?: Date;
+    freeEnrollment?: boolean;
   }): MembershipTier {
     return new MembershipTier(
       params.id ?? 0,
@@ -55,6 +57,7 @@ export class MembershipTier {
       params.isActive ?? true,
       params.createdAt ?? new Date(),
       params.updatedAt ?? new Date(),
+      params.freeEnrollment ?? false,
     );
   }
 
@@ -73,6 +76,7 @@ export class MembershipTier {
     isActive: boolean;
     createdAt: Date;
     updatedAt: Date;
+    freeEnrollment?: boolean;
   }): MembershipTier {
     return new MembershipTier(
       record.id,
@@ -87,6 +91,7 @@ export class MembershipTier {
       record.isActive,
       record.createdAt,
       record.updatedAt,
+      record.freeEnrollment ?? false,
     );
   }
 

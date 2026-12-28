@@ -64,6 +64,20 @@ export async function snapshot(
         p.currency !== p.invoice.currency
       )
         return null;
+      const purchase = await tx.membershipPurchase.findUnique({
+        where: { invoiceId: p.invoiceId },
+      });
+      if (
+        purchase &&
+        (purchase.state !== 'pending' ||
+          purchase.expiresAt <= new Date() ||
+          purchase.paymentId !== p.id ||
+          purchase.userId !== userId ||
+          purchase.membershipId !== p.invoice.membershipId ||
+          purchase.amountMinor !== minor(p.amount, p.currency) ||
+          purchase.currency !== p.currency)
+      )
+        return null;
       return build(
         p.amount,
         p.currency,
@@ -184,6 +198,14 @@ export async function postSource(
       await tx.membershipPayment.update({
         where: { id: sourceId, status: 'pending', providerTxnId: null },
         data: { status: 'paid', providerTxnId: transactionId },
+      });
+      await tx.membershipPurchase.updateMany({
+        where: {
+          invoiceId: obligationId,
+          paymentId: sourceId,
+          state: 'pending',
+        },
+        data: { state: 'confirmed', nextCheck: verifiedAt, attempts: 0 },
       });
       break;
     case 'opinion':

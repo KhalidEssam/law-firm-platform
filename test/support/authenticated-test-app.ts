@@ -1,3 +1,4 @@
+import { MEMBERSHIP_EVENTS } from '../../src/core/application/membership/entitlements/membership-entitlement.worker';
 import { TestPaymob } from './test-paymob';
 import { GATEWAY, DISPATCH } from '../../src/core/domain/payments/gateway';
 import { FinancialEvidencePolicy } from '../../src/core/application/auth/financial-evidence.policy';
@@ -136,8 +137,18 @@ export async function startApp(db: PrismaClient) {
     },
   };
   try {
+    const events = {
+      offline: false,
+      delivered: new Set<string>(),
+      async deliver(id: string) {
+        if (this.offline) throw new Error('offline');
+        this.delivered.add(id);
+      },
+    };
     const paymob = new TestPaymob();
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(MEMBERSHIP_EVENTS)
+      .useValue(events)
       .overrideProvider(GATEWAY)
       .useValue(paymob.gateway)
       .overrideProvider(DISPATCH)
@@ -182,6 +193,7 @@ export async function startApp(db: PrismaClient) {
       sign,
       evidence,
       paymob,
+      events,
       effects,
       sender,
       storage,

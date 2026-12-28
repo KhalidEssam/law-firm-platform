@@ -88,8 +88,15 @@ export class RecordServiceUsageUseCase {
         }
 
         // Get current billing period
-        const periodStart = membership.startDate;
+        const balance = await tx.window(
+          membership.id,
+          { serviceId: dto.serviceId },
+          1,
+        );
+        if (!balance) this.access.requireEntitlement(0);
+        const periodStart = balance?.startsAt ?? membership.startDate;
         const periodEnd =
+          balance?.endsAt ||
           membership.endDate ||
           new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
@@ -98,7 +105,7 @@ export class RecordServiceUsageUseCase {
           membership.tierId,
           dto.serviceId,
         );
-        if (tierService && tierService.quotaPerMonth !== null) {
+        if (!balance && tierService && tierService.quotaPerMonth !== null) {
           const currentMonthStart = new Date();
           currentMonthStart.setDate(1);
           currentMonthStart.setHours(0, 0, 0, 0);
@@ -309,6 +316,15 @@ export class CheckRemainingServiceQuotaUseCase {
       membershipId,
       'read',
       async (tx, membership) => {
+        const balance = await tx.window(membership.id, { serviceId });
+        if (balance)
+          return {
+            used: balance.used,
+            limit: balance.limit,
+            remaining: balance.remaining,
+            isUnlimited: balance.isUnlimited,
+          };
+        this.access.requireEntitlement(0);
         const tierService = await tx.tierServices.findByTierAndService(
           membership.tierId,
           serviceId,

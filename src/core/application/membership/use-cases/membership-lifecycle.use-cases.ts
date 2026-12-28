@@ -1,3 +1,4 @@
+import { MembershipEntitlementWorker } from '../entitlements/membership-entitlement.worker';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import {
   MembershipAccessPolicy,
@@ -14,10 +15,7 @@ import {
   MembershipChangeLog,
   MembershipChangeReason,
 } from '../../../domain/membership/entities/membership-change-log.entity';
-import {
-  type IMembershipRepository,
-  type IMembershipChangeLogRepository,
-} from '../ports/repository';
+import { type IMembershipRepository } from '../ports/repository';
 
 // ============================================
 // DTOs
@@ -154,39 +152,9 @@ export class ResumeMembershipUseCase {
 
 @Injectable()
 export class ExpireMembershipsUseCase {
-  constructor(
-    @Inject('IMembershipRepository')
-    private readonly membershipRepo: IMembershipRepository,
-    @Inject('IMembershipChangeLogRepository')
-    private readonly changeLogRepo: IMembershipChangeLogRepository,
-  ) {}
-
-  async execute(): Promise<{ expired: number; membershipIds: string[] }> {
-    // Find all expired active memberships
-    const expiredMemberships = await this.membershipRepo.findExpired();
-
-    const expiredIds: string[] = [];
-
-    for (const membership of expiredMemberships) {
-      // Create change log
-      const changeLog = MembershipChangeLog.create({
-        membershipId: membership.id,
-        oldTierId: membership.tierId,
-        newTierId: null,
-        reason: MembershipChangeReason.EXPIRATION,
-        changedBy: 'system',
-      });
-      await this.changeLogRepo.create(changeLog);
-
-      // Cancel the membership
-      await this.membershipRepo.cancel(membership.id);
-      expiredIds.push(membership.id);
-    }
-
-    return {
-      expired: expiredIds.length,
-      membershipIds: expiredIds,
-    };
+  constructor(private readonly worker: MembershipEntitlementWorker) {}
+  execute() {
+    return this.worker.expire();
   }
 }
 

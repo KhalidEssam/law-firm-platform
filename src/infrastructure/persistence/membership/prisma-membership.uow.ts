@@ -3,6 +3,7 @@
 // src/infrastructure/persistence/membership/prisma-membership.uow.ts
 // ============================================
 
+import { windowBalance } from '../../../core/application/membership/entitlements/membership-quota';
 import {
   PrismaMembershipChangeLogRepository,
   PrismaTierServiceRepository,
@@ -203,6 +204,13 @@ export class PrismaMembershipUnitOfWork implements IMembershipUnitOfWork {
       usage: new PrismaServiceUsageRepository(tx),
       tierServices: new PrismaTierServiceRepository(tx),
       payments: new PrismaMembershipPaymentRepository(tx),
+      window: (id, selector, units) => windowBalance(tx, id, selector, units),
+      async managed(id) {
+        return (
+          (await tx.membership.findUniqueOrThrow({ where: { id } }))
+            .lifecycle !== 'legacy'
+        );
+      },
       async lockMembership(id, ownerId, write) {
         // Hold the scoped parent through the last child query or mutation.
         const owner =
@@ -219,7 +227,7 @@ export class PrismaMembershipUnitOfWork implements IMembershipUnitOfWork {
           { amount: number; currency: string; status: string }[]
         >`
           SELECT amount,currency,status FROM "MembershipInvoice"
-          WHERE id = ${invoiceId} AND "membershipId" = ${membershipId} FOR UPDATE`;
+          WHERE id = ${invoiceId} AND "membershipId" = ${membershipId} AND NOT EXISTS (SELECT 1 FROM "MembershipPurchase" WHERE "invoiceId" = ${invoiceId}) FOR UPDATE`;
         return rows[0] ?? null;
       },
       async ownsUsageReferences(subscriberId, refs) {
@@ -384,6 +392,52 @@ class TransactionalMembershipRepository implements IMembershipRepository {
   }
 
   async cancel(membershipId: string): Promise<Membership> {
+    const m = await this.prisma.membership.findUniqueOrThrow({
+      where: { id: membershipId },
+    });
+    if (m.lifecycle !== 'legacy') {
+      const now = new Date();
+      if (
+        m.lifecycle !== 'active' ||
+        (await this.prisma.membershipPurchase.findFirst({
+          where: {
+            membershipId,
+            state: { in: ['pending', 'confirmed', 'review'] },
+          },
+        }))
+      )
+        throw new ConflictException('Resolve purchases before cancellation');
+      if (
+        await this.prisma.membershipPeriod.findFirst({
+          where: {
+            membershipId,
+            startsAt: { gt: now },
+            entitlement: { revokedAt: null },
+          },
+        })
+      )
+        throw new ConflictException(
+          'Review prepaid coverage before cancellation',
+        );
+      await this.prisma.membershipEntitlement.updateMany({
+        where: {
+          revokedAt: null,
+          period: { membershipId, endsAt: { gt: now } },
+        },
+        data: { revokedAt: now },
+      });
+      return this.mapToDomain(
+        await this.prisma.membership.update({
+          where: { id: membershipId },
+          data: {
+            isActive: false,
+            lifecycle: 'cancelled',
+            autoRenew: false,
+            revision: { increment: 1 },
+          },
+        }),
+      );
+    }
     const updated = await this.prisma.membership.update({
       where: { id: membershipId },
       data: {
@@ -475,6 +529,7 @@ class TransactionalMembershipTierRepository
       description: data.description,
       descriptionAr: data.descriptionAr,
       price: data.price,
+      freeEnrollment: data.freeEnrollment,
       currency: CurrencyMapper.toDomain(data.currency),
       billingCycle: BillingCycleMapper.toDomain(data.billingCycle),
       quota: quota,
@@ -563,6 +618,7 @@ class TransactionalMembershipTierRepository
         description: tier.description,
         descriptionAr: tier.descriptionAr,
         price: tier.price.amount,
+        freeEnrollment: tier.freeEnrollment,
         currency: CurrencyMapper.toPrisma(tier.price.currency),
         billingCycle: BillingCycleMapper.toPrisma(tier.billingCycle.value),
         benefits: tier.benefits as Prisma.InputJsonValue,

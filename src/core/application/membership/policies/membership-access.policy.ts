@@ -107,6 +107,15 @@ export class MembershipAccessPolicy {
       if (!membership || (!staff && membership.userId !== actor.userId)) {
         throw new NotFoundException('Membership not found');
       }
+      if (
+        ['pause', 'resume', 'changeTier', 'renew', 'reactivate'].includes(
+          operation,
+        ) &&
+        (await tx.managed(id))
+      )
+        throw new ForbiddenException(
+          'Use a membership purchase for changes to coverage',
+        );
       if (['renew', 'resume', 'reactivate'].includes(operation)) {
         const tier = await tx.tiers.findById(membership.tierId);
         if (!tier?.isActive)

@@ -293,8 +293,9 @@ export class CreateMembershipTierDto {
   descriptionAr?: string;
 
   @IsNumber()
-  @IsPositive()
+  @Min(0)
   price: number;
+  @IsOptional() @IsBoolean() freeEnrollment?: boolean;
 
   @IsOptional()
   @IsString()

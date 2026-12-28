@@ -6,6 +6,7 @@ import { PaymentsController } from '../../interface/http/payments.controller';
 
 @Module({
   controllers: [PaymentsController],
+  exports: [GATEWAY],
   providers: [
     PaymentService,
     PaymentWorker,

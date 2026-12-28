@@ -100,6 +100,15 @@ export interface MembershipTransaction extends IMembershipUnitOfWork {
   readonly usage: IServiceUsageRepository;
   readonly tierServices: ITierServiceRepository;
   readonly payments: IMembershipPaymentRepository;
+  window(
+    id: string,
+    selector: import('../../../application/membership/entitlements/membership-quota').Selector,
+    units?: number,
+  ): Promise<
+    | import('../../../application/membership/entitlements/membership-quota').Balance
+    | null
+  >;
+  managed(id: string): Promise<boolean>;
   lockMembership(
     id: string,
     ownerId: string | null,

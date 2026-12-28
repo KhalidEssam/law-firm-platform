@@ -230,7 +230,8 @@ export class PrismaMembershipRepository implements IMembershipRepository {
       where: {
         userId,
         isActive: true,
-        endDate: { gte: new Date() },
+        startDate: { lte: new Date() },
+        endDate: { gt: new Date() },
       },
     });
     return membership ? this.mapToDomain(membership) : null;
@@ -410,6 +411,7 @@ export class PrismaMembershipTierRepository
       description: data.description,
       descriptionAr: data.descriptionAr,
       price: data.price,
+      freeEnrollment: data.freeEnrollment,
       currency: CurrencyMapper.toDomain(data.currency),
       billingCycle: BillingCycleMapper.toDomain(data.billingCycle),
       quota: quota,
@@ -516,6 +518,7 @@ export class PrismaMembershipTierRepository
         description: tier.description,
         descriptionAr: tier.descriptionAr,
         price: tier.price.amount,
+        freeEnrollment: tier.freeEnrollment,
         currency: CurrencyMapper.toPrisma(tier.price.currency),
         billingCycle: BillingCycleMapper.toPrisma(tier.billingCycle.value),
         benefits: tier.benefits

@@ -1,3 +1,4 @@
+import { entitlements } from './support/entitlements';
 import { payments } from './support/payments';
 import { documentAccess } from './support/document-access';
 import { providerAccess } from './support/provider-access';
@@ -31,7 +32,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -43,11 +44,16 @@ test(
 
         if (
           !process.argv.includes('--provider-only') &&
+          !process.argv.includes('--entitlements-only') &&
           !process.argv.includes('--payments-only') &&
           !process.argv.includes('--document-only')
         )
           await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--entitlements-only')) {
+          await entitlements(c);
+          return;
+        }
         if (process.argv.includes('--payments-only')) {
           await payments(c);
           return;
@@ -77,6 +83,7 @@ test(
         await providerAccess(c);
         await documentAccess(c);
         await payments(c);
+        await entitlements(c);
         c.summary();
       } finally {
         await h.close();
@@ -288,6 +295,8 @@ async function usage(
     );
     await post('owner', usage, input, 403);
   });
+  // Synthetic legacy fixtures have no FIN-02 grant.
+  c.h.evidence.simulate = true;
   await post('staff', usage, input);
   const record = await db.serviceUsage.findFirstOrThrow({
     where: { callRequestId },
@@ -295,6 +304,7 @@ async function usage(
   assert.equal(record.membershipId, m.id);
   for (const suffix of ['', '/summary', '/' + m.serviceId + '/remaining'])
     await get('owner', usage + suffix);
+  c.h.evidence.simulate = false;
   await get('staff', usage + '/unbilled');
   await patch('staff', '/memberships/service-usage/' + record.id + '/bill', {
     amount: 12,

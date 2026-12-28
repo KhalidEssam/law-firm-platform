@@ -1,3 +1,11 @@
+import { PaymentsModule } from './payments.module';
+import { MembershipPurchasesController } from '../../interface/http/membership-purchases.controller';
+import { MembershipPurchaseService } from '../../core/application/membership/entitlements/membership-purchase.service';
+import { MembershipEntitlementService } from '../../core/application/membership/entitlements/membership-entitlement.service';
+import {
+  MembershipEntitlementWorker,
+  MEMBERSHIP_EVENTS,
+} from '../../core/application/membership/entitlements/membership-entitlement.worker';
 import { FinancialEvidencePolicy } from '../../core/application/auth/financial-evidence.policy';
 import { MembershipAccessPolicy } from '../../core/application/membership/policies/membership-access.policy';
 // ============================================
@@ -105,11 +113,16 @@ import { MembershipIntegrationService } from '../../core/application/membership/
 
 @Module({
   imports: [
+    PaymentsModule,
     PrismaModule,
     forwardRef(() => NotificationModule), // Notification integration
   ],
-  controllers: [MembershipController],
+  controllers: [MembershipController, MembershipPurchasesController],
   providers: [
+    MembershipPurchaseService,
+    MembershipEntitlementService,
+    MembershipEntitlementWorker,
+    { provide: MEMBERSHIP_EVENTS, useValue: null },
     FinancialEvidencePolicy,
     MembershipAccessPolicy,
     // ============================================

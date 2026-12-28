@@ -30,9 +30,22 @@ export async function fingerprint(
   beforeDelivery = false,
   beforeHistory = false,
   beforeFinance = false,
+  beforeEntitlements = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter(
+      (t) =>
+        !beforeEntitlements ||
+        ![
+          'MembershipPurchase',
+          'MembershipEntitlement',
+          'MembershipPeriod',
+          'MembershipQuotaWindow',
+          'MembershipEntitlementEvent',
+          'MembershipEventDelivery',
+        ].includes(t),
+    )
     .filter(
       (t) =>
         !beforeFinance ||
@@ -144,12 +157,18 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"PaymentIntent"') IS NOT NULL AS ready`
     )[0].ready;
+    const entitlementsPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"MembershipPurchase"') IS NOT NULL AS ready`
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
       deliveryPending,
       historyPending,
       financePending,
+      entitlementsPending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -221,6 +240,20 @@ export async function database(
               await tx.$executeRawUnsafe(statement);
           }
           if (financePending) await rehearsePayments(tx);
+          if (entitlementsPending) {
+            const migration = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261229100000_fin02_entitlements/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const sql of migration
+              .split(/;(?=(?:[^$]*\$fin\$[^$]*\$fin\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(sql);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -263,6 +296,7 @@ export async function database(
         deliveryPending,
         historyPending,
         financePending,
+        entitlementsPending,
       ),
       before,
     );

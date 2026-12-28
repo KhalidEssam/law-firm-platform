@@ -550,13 +550,17 @@ model UserRole {
 // MEMBERSHIP & PLANS
 // ============================================
 model Membership {
+  lifecycle MembershipLifecycle @default(legacy)
+  revision Int @default(0)
+  purchases MembershipPurchase[]
+  periods MembershipPeriod[]
   id        String    @id @default(uuid())
   userId    String    @unique
   tierId    Int
   startDate DateTime  @default(now())
   endDate   DateTime?
   isActive  Boolean   @default(true)
-  autoRenew Boolean   @default(true)
+  autoRenew Boolean   @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -574,6 +578,7 @@ model Membership {
 }
 
 model MembershipTier {
+  freeEnrollment Boolean @default(false)
   id            Int          @id @default(autoincrement())
   name          String       @unique
   nameAr        String?
@@ -635,6 +640,7 @@ model MembershipQuotaUsage {
 // BILLING & PAYMENTS
 // ============================================
 model MembershipInvoice {
+  purchase MembershipPurchase?
   id            String        @id @default(uuid())
   membershipId  String
   invoiceNumber String        @unique
@@ -654,6 +660,7 @@ model MembershipInvoice {
 }
 
 model MembershipPayment {
+  purchase MembershipPurchase?
   id            String            @id @default(uuid())
   invoiceId     String
   provider      String
@@ -2346,6 +2353,7 @@ model PaymentProviderEvent {
 }
 
 model PaymentSettlement {
+  grant MembershipEntitlement?
   id            String          @id @default(uuid())
   intentId      String          @unique
   intent        PaymentIntent   @relation(fields: [intentId], references: [id], onDelete: Restrict)
@@ -2390,5 +2398,134 @@ model PaymentOutbox {
   checks       Int               @default(0)
 
   @@unique([settlementId, kind])
+  @@index([deliveredAt, nextCheck])
+}
+
+enum MembershipLifecycle {
+  legacy
+  pending_payment
+  active
+  paused
+  expired
+  cancelled
+  revoked
+}
+
+enum MembershipGrantSource {
+  paid
+  free
+  trial
+  manual
+}
+
+enum PurchaseOperation {
+  activate
+  renew
+  reactivate
+}
+
+enum PurchaseState {
+  pending
+  confirmed
+  applied
+  expired
+  review
+}
+
+model MembershipPurchase {
+  id           String                       @id @default(uuid())
+  membershipId String
+  membership   Membership                   @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  userId       String
+  requestKey   String
+  operation    PurchaseOperation
+  source       MembershipGrantSource
+  state        PurchaseState                @default(pending)
+  tierId       Int
+  tierName     String
+  billingCycle BillingCycle
+  currency     Currency
+  amountMinor  BigInt
+  terms        Json
+  revision     Int
+  invoiceId    String?                      @unique
+  invoice      MembershipInvoice?           @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  paymentId    String?                      @unique
+  payment      MembershipPayment?           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  expiresAt    DateTime
+  nextCheck    DateTime                     @default(now())
+  attempts     Int                          @default(0)
+  createdAt    DateTime                     @default(now())
+  updatedAt    DateTime                     @updatedAt
+  grant        MembershipEntitlement?
+  events       MembershipEntitlementEvent[]
+
+  @@unique([userId, requestKey])
+  @@index([state, nextCheck])
+  @@index([membershipId, createdAt])
+}
+
+model MembershipEntitlement {
+  id           String                @id @default(uuid())
+  purchaseId   String                @unique
+  purchase     MembershipPurchase    @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  settlementId String?               @unique
+  settlement   PaymentSettlement?    @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  source       MembershipGrantSource
+  grantedAt    DateTime              @default(now())
+  revokedAt    DateTime?
+  period       MembershipPeriod?
+}
+
+model MembershipPeriod {
+  id            String                  @id @default(uuid())
+  membershipId  String
+  membership    Membership              @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  entitlementId String                  @unique
+  entitlement   MembershipEntitlement   @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  startsAt      DateTime
+  endsAt        DateTime
+  anchorDay     Int
+  windows       MembershipQuotaWindow[]
+
+  @@unique([membershipId, startsAt])
+  @@index([membershipId, endsAt])
+}
+
+model MembershipQuotaWindow {
+  id        String           @id @default(uuid())
+  periodId  String
+  period    MembershipPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  serviceId String
+  code      String
+  startsAt  DateTime
+  endsAt    DateTime
+  monthly   Int?
+  annual    Int?
+  used      Int              @default(0)
+
+  @@unique([periodId, serviceId, startsAt])
+  @@index([periodId, code, startsAt])
+}
+
+model MembershipEntitlementEvent {
+  delivery   MembershipEventDelivery?
+  id         String                   @id @default(uuid())
+  purchaseId String
+  purchase   MembershipPurchase       @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  kind       String
+  reason     String
+  createdAt  DateTime                 @default(now())
+
+  @@unique([purchaseId, kind])
+}
+
+model MembershipEventDelivery {
+  eventId     String                     @id
+  event       MembershipEntitlementEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  attempts    Int                        @default(0)
+  nextCheck   DateTime                   @default(now())
+  deliveredAt DateTime?
+
   @@index([deliveredAt, nextCheck])
 }

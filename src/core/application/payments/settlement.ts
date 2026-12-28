@@ -1,3 +1,4 @@
+import { quarantine } from '../membership/entitlements/membership-entitlement.service';
 import { randomUUID } from 'node:crypto';
 import type { PaymentAttempt, Prisma, SettlementState } from '@prisma/client';
 import type { Evidence } from '../../domain/payments/gateway';
@@ -58,6 +59,8 @@ export async function applyEvidence(
     return state;
   };
   const review = async (reason: string) => {
+    if (i.sourceType === 'membership')
+      await quarantine(tx, i.obligationId, reason);
     // Suspend further use of evidence during review. Never credit a refund here.
     if (a.settlement) {
       const reversedAt = new Date();
