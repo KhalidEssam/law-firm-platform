@@ -19,7 +19,8 @@ export const staff: AuthorizationActor = {
     'read:disputes',
     'update:disputes',
     'read:refunds',
-    'update:refunds',
+    'approve:refunds',
+    'process:refunds',
     'create:invoices',
     'read:invoices',
     'create:transactions',
@@ -66,6 +67,9 @@ export function billingFixture() {
     repo,
     tx,
     transaction,
-    access: new BillingAccessPolicy(uow as unknown as IBillingUnitOfWork),
+    access: new BillingAccessPolicy(uow as unknown as IBillingUnitOfWork, {
+      requireSettlement: jest.fn(),
+      requireEntitlement: jest.fn(),
+    }),
   };
 }

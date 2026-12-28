@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import {
   ForbiddenException,
   Inject,
@@ -21,20 +22,20 @@ const staff = ['system admin', 'platform'];
 const admins = ['system admin'];
 const writes = {
   'invoice.create': 'create:invoices',
-  'invoice.pay': 'update:invoices',
+  'invoice.pay': 'settle:invoices',
   'invoice.overdue': 'update:invoices',
   'invoice.cancel': 'delete:invoices',
   'invoice.delete': 'delete:invoices',
   'transaction.subscription': 'create:transactions',
   'transaction.topup': 'self',
   'transaction.service': 'self',
-  'transaction.pay': 'update:transactions',
+  'transaction.pay': 'settle:transactions',
   'transaction.fail': 'update:transactions',
-  'transaction.refund': 'update:transactions',
+  'transaction.refund': 'refund:transactions',
   'refund.request': 'self',
-  'refund.approve': 'update:refunds',
-  'refund.reject': 'update:refunds',
-  'refund.process': 'update:refunds',
+  'refund.approve': 'approve:refunds',
+  'refund.reject': 'approve:refunds',
+  'refund.process': 'process:refunds',
   'refund.delete': 'delete:refunds',
   'dispute.create': 'self',
   'dispute.review': 'update:disputes',
@@ -63,6 +64,7 @@ export function selfId(actor: AuthorizationActor, claimed?: string) {
 export class BillingAccessPolicy {
   constructor(
     @Inject(BILLING_UNIT_OF_WORK) private readonly uow: IBillingUnitOfWork,
+    private readonly evidence: FinancialEvidencePolicy = new FinancialEvidencePolicy(),
   ) {}
 
   staffRead(actor: AuthorizationActor, resource: Resource) {
@@ -109,6 +111,15 @@ export class BillingAccessPolicy {
         permission.startsWith('delete:') ? admins : staff,
         permission,
       );
+    if (
+      [
+        'invoice.pay',
+        'transaction.pay',
+        'transaction.refund',
+        'refund.process',
+      ].includes(operation)
+    )
+      this.evidence.requireSettlement();
     return this.uow.transaction(async (tx) => {
       const result = await work(tx, ownerId);
       if (result)

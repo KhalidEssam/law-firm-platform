@@ -1,3 +1,5 @@
+// Isolate ownership scenarios from the closed settlement boundary tested by ACCESS-01.
+const simulatedEvidence = { requireSettlement() {}, requireEntitlement() {} };
 import { MembershipAccessPolicy } from '../src/core/application/membership/policies/membership-access.policy';
 import { PrismaMembershipUnitOfWork } from '../src/infrastructure/persistence/membership/prisma-membership.uow';
 import {
@@ -2067,7 +2069,7 @@ function membershipActor(
 
 test('AUTH-04 limits membership creation, reads, changes, usage and cancellation to the authorized scope', async () => {
   const store = new PrismaMembershipUnitOfWork(prisma);
-  const policy = new MembershipAccessPolicy(store);
+  const policy = new MembershipAccessPolicy(store, simulatedEvidence);
   const owner = membershipActor((await account('membershipowner')).id);
   const stranger = membershipActor(
     (await account('membershipother')).id,
@@ -2083,7 +2085,7 @@ test('AUTH-04 limits membership creation, reads, changes, usage and cancellation
   const next = await prisma.membershipTier.create({
     data: { name: 'Second', price: 200 },
   });
-  const create = new CreateMembershipUseCase(store);
+  const create = new CreateMembershipUseCase(store, simulatedEvidence);
   await assert.rejects(
     create.execute(stranger, { userId: owner.userId, tierId: tier.id }),
     ForbiddenException,
@@ -2142,7 +2144,7 @@ test('AUTH-04 limits membership creation, reads, changes, usage and cancellation
 
 test('AUTH-04 binds payment initiation to the owned invoice and gates quota consumption and payment completion', async () => {
   const store = new PrismaMembershipUnitOfWork(prisma);
-  const policy = new MembershipAccessPolicy(store);
+  const policy = new MembershipAccessPolicy(store, simulatedEvidence);
   const owner = membershipActor((await account('quotaowner')).id);
   const other = membershipActor((await account('quotaother')).id);
   const operator = membershipActor(
@@ -2153,7 +2155,7 @@ test('AUTH-04 binds payment initiation to the owned invoice and gates quota cons
   const tier = await prisma.membershipTier.create({
     data: { name: 'Quota', price: 83 },
   });
-  const create = new CreateMembershipUseCase(store);
+  const create = new CreateMembershipUseCase(store, simulatedEvidence);
   const { id } = await create.execute(owner, { tierId: tier.id });
   const second = await create.execute(other, { tierId: tier.id });
   const resource = QuotaResource.CONSULTATIONS;
@@ -2176,7 +2178,7 @@ test('AUTH-04 binds payment initiation to the owned invoice and gates quota cons
     },
   });
   const start = new CreatePaymentUseCase(policy);
-  const complete = new CompletePaymentUseCase(store);
+  const complete = new CompletePaymentUseCase(store, simulatedEvidence);
   const dto = {
     invoiceId: invoice.id,
     amount: 83,
@@ -2221,13 +2223,16 @@ test('AUTH-04 binds payment initiation to the owned invoice and gates quota cons
 
 test('AUTH-04 rejects stale ownership and rolls back a failed scoped write', async () => {
   const store = new PrismaMembershipUnitOfWork(prisma);
-  const policy = new MembershipAccessPolicy(store);
+  const policy = new MembershipAccessPolicy(store, simulatedEvidence);
   const actor = membershipActor((await account('formerowner')).id);
   const next = membershipActor((await account('newowner')).id);
   const tier = await prisma.membershipTier.create({
     data: { name: 'Transferred', price: 99 },
   });
-  const { id } = await new CreateMembershipUseCase(store).execute(actor, {
+  const { id } = await new CreateMembershipUseCase(
+    store,
+    simulatedEvidence,
+  ).execute(actor, {
     tierId: tier.id,
   });
   const probe = new Error('intentional rollback');

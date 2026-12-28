@@ -1,6 +1,11 @@
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
+import { reportReaders } from '../../core/application/reports/report-access.policy';
 // src/interface/http/reports.controller.ts
 
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -58,6 +63,7 @@ import { ReportParametersData } from '../../core/domain/reports/value-objects/re
 // REPORTS CONTROLLER
 // ============================================
 
+@LocalGrants(true)
 @Controller('reports')
 export class ReportsController {
   constructor(
@@ -79,10 +85,11 @@ export class ReportsController {
   /**
    * List all reports with filtering
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles(...reportReaders)
   @Permissions('read:reports')
   @Get()
   async list(
+    @CurrentUser() actor: AuthorizationActor,
     @Query('reportType') reportType?: string,
     @Query('status') status?: string,
     @Query('generatedBy') generatedBy?: string,
@@ -93,6 +100,11 @@ export class ReportsController {
     @Query('orderBy') orderBy?: string,
     @Query('orderDirection') orderDirection?: string,
   ) {
+    if (
+      reportType !== undefined &&
+      !Object.values(ReportType).includes(reportType as ReportType)
+    )
+      throw new BadRequestException('Invalid report type');
     const query: ReportListQueryDto = {
       reportType: reportType as ReportType,
       status: status as JobStatus,
@@ -105,38 +117,44 @@ export class ReportsController {
       orderDirection: orderDirection as 'asc' | 'desc',
     };
 
-    return this.listReports.execute(query);
+    return this.listReports.execute(actor, query);
   }
 
   /**
    * Get report by ID
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles(...reportReaders)
   @Permissions('read:reports')
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    return this.getReportById.execute(id);
+  async findOne(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+  ) {
+    return this.getReportById.execute(actor, id);
   }
 
   /**
    * Delete a report
    */
-  @Roles('system_admin', 'platform_admin')
+  @Roles('system admin', 'platform admin')
   @Permissions('delete:reports')
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string) {
-    await this.deleteReport.execute(id);
+  async remove(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+  ) {
+    await this.deleteReport.execute(actor, id);
   }
 
   /**
    * Get report statistics
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles(...reportReaders)
   @Permissions('read:reports')
   @Get('statistics/summary')
-  async getStatistics() {
-    return this.getReportStatistics.execute();
+  async getStatistics(@CurrentUser() actor: AuthorizationActor) {
+    return this.getReportStatistics.execute(actor);
   }
 
   // ============================================
@@ -146,11 +164,16 @@ export class ReportsController {
   /**
    * Generate Financial Report
    */
-  @Roles('system_admin', 'platform_admin', 'finance_admin')
-  @Permissions('create:reports')
+  @Roles('system admin', 'platform admin', 'finance admin')
+  @Permissions(
+    'create:financial-reports',
+    'read:financial-reports',
+    'read:reports',
+  )
   @Post('generate/financial')
   @HttpCode(HttpStatus.CREATED)
   async generateFinancial(
+    @CurrentUser() actor: AuthorizationActor,
     @Body()
     body: {
       name?: string;
@@ -167,7 +190,8 @@ export class ReportsController {
       format: body.format,
     };
 
-    return this.generateFinancialReport.execute({
+    return this.generateFinancialReport.execute(actor, {
+      generatedBy: actor.userId,
       reportType: ReportType.FINANCIAL,
       name: body.name,
       parameters,
@@ -177,11 +201,12 @@ export class ReportsController {
   /**
    * Generate Operational Report
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('create:reports')
   @Post('generate/operational')
   @HttpCode(HttpStatus.CREATED)
   async generateOperational(
+    @CurrentUser() actor: AuthorizationActor,
     @Body()
     body: {
       name?: string;
@@ -199,6 +224,7 @@ export class ReportsController {
     };
 
     return this.generateOperationalReport.execute({
+      generatedBy: actor.userId,
       reportType: ReportType.OPERATIONAL,
       name: body.name,
       parameters,
@@ -208,11 +234,12 @@ export class ReportsController {
   /**
    * Generate Performance Report
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('create:reports')
   @Post('generate/performance')
   @HttpCode(HttpStatus.CREATED)
   async generatePerformance(
+    @CurrentUser() actor: AuthorizationActor,
     @Body()
     body: {
       name?: string;
@@ -222,6 +249,10 @@ export class ReportsController {
       format?: 'json' | 'csv' | 'pdf' | 'excel';
     },
   ) {
+    if (body.providerId !== undefined)
+      throw new BadRequestException(
+        'Provider-scoped generation is unavailable',
+      );
     const parameters: ReportParametersData = {
       startDate: body.startDate,
       endDate: body.endDate,
@@ -230,6 +261,7 @@ export class ReportsController {
     };
 
     return this.generatePerformanceReport.execute({
+      generatedBy: actor.userId,
       reportType: ReportType.PERFORMANCE,
       name: body.name,
       parameters,
@@ -239,11 +271,12 @@ export class ReportsController {
   /**
    * Generate Compliance Report
    */
-  @Roles('system_admin', 'platform_admin', 'compliance_officer')
+  @Roles('system admin', 'platform admin', 'compliance officer')
   @Permissions('create:reports')
   @Post('generate/compliance')
   @HttpCode(HttpStatus.CREATED)
   async generateCompliance(
+    @CurrentUser() actor: AuthorizationActor,
     @Body()
     body: {
       name?: string;
@@ -261,6 +294,7 @@ export class ReportsController {
     };
 
     return this.generateComplianceReport.execute({
+      generatedBy: actor.userId,
       reportType: ReportType.COMPLIANCE,
       name: body.name,
       parameters,
@@ -272,6 +306,7 @@ export class ReportsController {
 // ANALYTICS METRICS CONTROLLER
 // ============================================
 
+@LocalGrants(true)
 @Controller('analytics')
 export class AnalyticsController {
   constructor(
@@ -292,7 +327,7 @@ export class AnalyticsController {
   /**
    * Record a single metric
    */
-  @Roles('system_admin', 'platform_admin', 'service')
+  @Roles('system admin', 'platform admin', 'system')
   @Permissions('create:analytics')
   @Post('metrics')
   @HttpCode(HttpStatus.CREATED)
@@ -303,7 +338,7 @@ export class AnalyticsController {
   /**
    * Record multiple metrics in batch
    */
-  @Roles('system_admin', 'platform_admin', 'service')
+  @Roles('system admin', 'platform admin', 'system')
   @Permissions('create:analytics')
   @Post('metrics/batch')
   @HttpCode(HttpStatus.CREATED)
@@ -318,7 +353,7 @@ export class AnalyticsController {
   /**
    * Query metrics with filters
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Get('metrics')
   async query(
@@ -344,7 +379,7 @@ export class AnalyticsController {
   /**
    * List all available metric names
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Get('metrics/names')
   async getMetricNames() {
@@ -355,7 +390,7 @@ export class AnalyticsController {
   /**
    * Get metric summary
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Get('metrics/:metricName/summary')
   async getSummary(@Param('metricName') metricName: string) {
@@ -369,7 +404,7 @@ export class AnalyticsController {
   /**
    * Aggregate metrics
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Post('metrics/aggregate')
   async aggregate(@Body() dto: AggregateMetricDto) {
@@ -379,7 +414,7 @@ export class AnalyticsController {
   /**
    * Get time series data
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
+  @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Post('metrics/timeseries')
   async timeSeries(@Body() dto: TimeSeriesQueryDto) {
@@ -393,7 +428,7 @@ export class AnalyticsController {
   /**
    * Delete old metrics (data retention)
    */
-  @Roles('system_admin')
+  @Roles('system admin')
   @Permissions('delete:analytics')
   @Delete('metrics/cleanup')
   async cleanup(@Query('olderThanDays') olderThanDays: string) {
@@ -406,6 +441,7 @@ export class AnalyticsController {
 // DASHBOARD CONTROLLER
 // ============================================
 
+@LocalGrants(true)
 @Controller('dashboard')
 export class DashboardController {
   constructor(
@@ -417,11 +453,11 @@ export class DashboardController {
   /**
    * Get admin dashboard summary
    */
-  @Roles('system_admin', 'platform_admin', 'manager')
-  @Permissions('read:dashboard')
+  @Roles('system admin', 'platform admin', 'manager')
+  @Permissions('read:dashboard', 'read:reports', 'read:analytics')
   @Get('admin/summary')
-  async getAdminSummary() {
-    const reportStats = await this.getReportStatistics.execute();
+  async getAdminSummary(@CurrentUser() actor: AuthorizationActor) {
+    const reportStats = await this.getReportStatistics.execute(actor);
 
     // Get key metrics for the last 30 days
     const thirtyDaysAgo = new Date();
@@ -456,26 +492,21 @@ export class DashboardController {
   /**
    * Get provider dashboard summary
    */
-  @Roles('provider', 'provider_admin')
+  @Roles('provider', 'provider admin')
   @Permissions('read:dashboard')
   @Get('provider/summary')
-  async getProviderSummary(@Query('providerId') providerId: string) {
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-    // Get provider-specific metrics
-    const assignments = await this.queryMetrics.execute({
-      metricName: 'provider.assignments',
-      dimensions: { providerId },
-      startDate: sevenDaysAgo.toISOString(),
-      endDate: new Date().toISOString(),
-      limit: 100,
-    });
-
+  async getProviderSummary(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query('providerId') providerId: string,
+  ) {
+    const total = await this.queryMetrics.providerAssignments(
+      actor,
+      providerId,
+    );
     return {
       providerId,
       last7Days: {
-        assignments: assignments.total,
+        assignments: total,
       },
       generatedAt: new Date().toISOString(),
     };

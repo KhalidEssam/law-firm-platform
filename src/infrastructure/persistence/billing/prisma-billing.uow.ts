@@ -54,7 +54,7 @@ class PrismaBillingTransaction
       kind === 'membership'
         ? Prisma.sql`SELECT id FROM "Membership" WHERE id=${id} ${ownerId === undefined ? Prisma.empty : Prisma.sql`AND "userId"=${ownerId}`}`
         : kind === 'payment_method'
-          ? Prisma.sql`SELECT id FROM "PaymentMethod" WHERE id=${id} AND "userId"=${ownerId} AND "isActive" AND "deletedAt" IS NULL`
+          ? Prisma.sql`SELECT id FROM "PaymentMethod" WHERE id=${id} AND "userId"=${ownerId} AND "isActive" AND "deletedAt" IS NULL AND "details"->'isVerified' = 'true'::jsonb AND COALESCE("details"->'failedAttempts', '0'::jsonb) IN ('0'::jsonb,'1'::jsonb,'2'::jsonb)`
           : Prisma.sql`SELECT id FROM ${tables[kind]} WHERE id=${id} AND "subscriberId"=${ownerId} AND "deletedAt" IS NULL`;
     const rows = await this.db.$queryRaw<{ id: string }[]>`${source} FOR SHARE`;
     return rows.length === 1;

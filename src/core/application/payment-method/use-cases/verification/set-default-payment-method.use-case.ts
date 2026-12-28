@@ -6,15 +6,11 @@ import {
   Injectable,
   Inject,
   NotFoundException,
-  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethod } from '../../../../domain/payment-method/entities/payment-method.entities';
-import {
-  PaymentMethodId,
-  UserId,
-} from '../../../../domain/payment-method/value-objects/payment-method.vo';
+import { PaymentMethodId } from '../../../../domain/payment-method/value-objects/payment-method.vo';
 
 export interface SetDefaultPaymentMethodCommand {
   paymentMethodId: string;
@@ -31,6 +27,7 @@ export class SetDefaultPaymentMethodUseCase {
   async execute(command: SetDefaultPaymentMethodCommand): Promise<any> {
     const paymentMethod = await this.repository.findById(
       PaymentMethodId.create(command.paymentMethodId),
+      { ownerId: command.userId },
     );
 
     if (!paymentMethod) {
@@ -38,9 +35,7 @@ export class SetDefaultPaymentMethodUseCase {
     }
 
     if (paymentMethod.userId.getValue() !== command.userId) {
-      throw new ForbiddenException(
-        'You can only modify your own payment methods',
-      );
+      throw new NotFoundException('Payment method not found');
     }
 
     if (!paymentMethod.canBeUsed()) {
@@ -50,9 +45,6 @@ export class SetDefaultPaymentMethodUseCase {
     }
 
     // Unset all other defaults for this user
-    await this.repository.unsetAllDefaultsForUser(
-      UserId.create(command.userId),
-    );
 
     // Set this as default
     paymentMethod.setAsDefault();

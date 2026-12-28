@@ -1,3 +1,4 @@
+import type { MembershipTier } from '../../core/domain/membership/entities/membership-tier.entity';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 // ============================================
@@ -123,6 +124,18 @@ import {
 } from '../../core/application/membership/dto/index.dto';
 
 import { QuotaResource } from '../../core/domain/membership/value-objects/quota-resource.vo';
+
+interface PublicTierServiceResponseDto {
+  serviceId: string;
+  quotaPerMonth: number | null;
+  quotaPerYear: number | null;
+  rolloverUnused: boolean;
+  discountPercent: number;
+}
+type PublicQuotaDto = Pick<
+  PublicTierServiceResponseDto,
+  'quotaPerMonth' | 'quotaPerYear' | 'rolloverUnused'
+> & { isUnlimited: boolean };
 
 @LocalGrants(true)
 @Controller('memberships')
@@ -547,10 +560,26 @@ export class MembershipController {
   @Get('tiers/:tierId/services')
   async getTierServices(
     @Param('tierId', ParseIntPipe) tierId: number,
-  ): Promise<{ tierServices: any[] }> {
+  ): Promise<{ tierServices: PublicTierServiceResponseDto[] }> {
     await this.getTierById.execute(tierId);
     const tierServices = await this.getTierServicesByTierId.execute(tierId);
-    return { tierServices };
+    return {
+      tierServices: tierServices.map(
+        ({
+          serviceId,
+          quotaPerMonth,
+          quotaPerYear,
+          rolloverUnused,
+          discountPercent,
+        }) => ({
+          serviceId,
+          quotaPerMonth,
+          quotaPerYear,
+          rolloverUnused,
+          discountPercent,
+        }),
+      ),
+    };
   }
 
   /**
@@ -594,10 +623,17 @@ export class MembershipController {
   async checkTierServiceQuota(
     @Param('tierId', ParseIntPipe) tierId: number,
     @Param('serviceId') serviceId: string,
-  ): Promise<{ quota: any }> {
+  ): Promise<{ quota: PublicQuotaDto | null }> {
     await this.getTierById.execute(tierId);
     const quota = await this.checkServiceQuota.execute(tierId, serviceId);
-    return { quota };
+    return {
+      quota: quota && {
+        quotaPerMonth: quota.quotaPerMonth,
+        quotaPerYear: quota.quotaPerYear,
+        rolloverUnused: quota.rolloverUnused,
+        isUnlimited: quota.isUnlimited,
+      },
+    };
   }
 
   // ============================================
@@ -1007,18 +1043,26 @@ export class MembershipController {
     };
   }
 
-  private mapTierToResponse(tier: any): MembershipTierResponseDto {
+  private mapTierToResponse(tier: MembershipTier): MembershipTierResponseDto {
+    const limit = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : undefined;
     return {
       id: tier.id,
       name: tier.name,
-      nameAr: tier.nameAr,
-      description: tier.description,
-      descriptionAr: tier.descriptionAr,
+      nameAr: tier.nameAr ?? undefined,
+      description: tier.description ?? undefined,
+      descriptionAr: tier.descriptionAr ?? undefined,
       price: tier.price.amount,
       currency: tier.price.currency,
       billingCycle: tier.billingCycle.value,
-      quota: tier.quota,
-      benefits: tier.benefits,
+      quota: {
+        consultationsPerMonth: limit(tier.quota.consultationsPerMonth),
+        opinionsPerMonth: limit(tier.quota.opinionsPerMonth),
+        servicesPerMonth: limit(tier.quota.servicesPerMonth),
+        casesPerMonth: limit(tier.quota.casesPerMonth),
+        callMinutesPerMonth: limit(tier.quota.callMinutesPerMonth),
+      },
+      benefits: tier.benefits.filter((item) => typeof item === 'string'),
       isActive: tier.isActive,
     };
   }

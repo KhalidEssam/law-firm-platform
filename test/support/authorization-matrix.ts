@@ -83,7 +83,7 @@ GET /billing/invoices/number/:invoiceNumber|billingRead|user,partner,platform,sy
 GET /billing/invoices/membership/:membershipId|billingRead|user,partner,platform,system admin|
 GET /billing/invoices/membership/:membershipId/unpaid|billingRead|user,partner,platform,system admin|
 GET /billing/invoices/:id|billingRead|user,partner,platform,system admin|
-PATCH /billing/invoices/:id/paid|staff|system admin,platform|update:invoices
+PATCH /billing/invoices/:id/paid|staff|system admin,platform|settle:invoices
 PATCH /billing/invoices/:id/overdue|staff|system admin,platform|update:invoices
 DELETE /billing/invoices/:id|staff|system admin|delete:invoices
 POST /billing/transactions/subscription|staff|system admin,platform|create:transactions
@@ -97,9 +97,9 @@ GET /billing/transactions/user/:userId|billingRead|user,partner,platform,system 
 GET /billing/transactions/user/:userId/summary|billingRead|user,partner,platform,system admin|
 GET /billing/transactions/user/:userId/total-spent|billingRead|user,partner,platform,system admin|
 GET /billing/transactions/:id|billingRead|user,partner,platform,system admin|
-PATCH /billing/transactions/:id/paid|staff|system admin,platform|update:transactions
+PATCH /billing/transactions/:id/paid|staff|system admin,platform|settle:transactions
 PATCH /billing/transactions/:id/failed|staff|system admin,platform|update:transactions
-PATCH /billing/transactions/:id/refunded|staff|system admin,platform|update:transactions
+PATCH /billing/transactions/:id/refunded|staff|system admin,platform|refund:transactions
 POST /billing/refunds|own|user,partner,platform,system admin|
 GET /billing/refunds|staff|system admin,platform|read:refunds
 GET /billing/refunds/pending|staff|system admin,platform|read:refunds
@@ -109,9 +109,9 @@ GET /billing/refunds/total-refunded|staff|system admin,platform|read:refunds
 GET /billing/refunds/pending-amount|staff|system admin,platform|read:refunds
 GET /billing/refunds/user/:userId|billingRead|user,partner,platform,system admin|
 GET /billing/refunds/:id|billingRead|user,partner,platform,system admin|
-PATCH /billing/refunds/:id/approve|staff|system admin,platform|update:refunds
-PATCH /billing/refunds/:id/reject|staff|system admin,platform|update:refunds
-PATCH /billing/refunds/:id/process|staff|system admin,platform|update:refunds
+PATCH /billing/refunds/:id/approve|staff|system admin,platform|approve:refunds
+PATCH /billing/refunds/:id/reject|staff|system admin,platform|approve:refunds
+PATCH /billing/refunds/:id/process|staff|system admin,platform|process:refunds
 POST /billing/disputes|own|user,partner,platform,system admin|
 GET /billing/disputes|staff|system admin,platform|read:disputes
 GET /billing/disputes/open|staff|system admin,platform|read:disputes

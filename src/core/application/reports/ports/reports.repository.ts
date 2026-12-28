@@ -20,6 +20,7 @@ import {
 // ============================================
 
 export interface ReportFilter {
+  allowedTypes?: ReportType[];
   reportType?: ReportType;
   status?: JobStatus | JobStatus[];
   generatedBy?: string;
@@ -46,10 +47,10 @@ export interface IReportRepository {
   // CRUD Operations
   create(report: Report): Promise<Report>;
   update(report: Report): Promise<Report>;
-  delete(id: string): Promise<void>;
+  delete(id: string, allowed: ReportType[]): Promise<void>;
 
   // Query Operations
-  findById(id: string): Promise<Report | null>;
+  findById(id: string, allowed: ReportType[]): Promise<Report | null>;
   findAll(
     filter?: ReportFilter,
     pagination?: ReportPaginationOptions,
@@ -70,11 +71,11 @@ export interface IReportRepository {
   // Business Operations
   findPendingReports(): Promise<Report[]>;
   findFailedReports(): Promise<Report[]>;
-  findRecentReports(limit?: number): Promise<Report[]>;
+  findRecentReports(limit: number, allowed: ReportType[]): Promise<Report[]>;
 
   // Aggregations
-  countByType(): Promise<Record<ReportType, number>>;
-  countByStatus(): Promise<Record<JobStatus, number>>;
+  countByType(allowed: ReportType[]): Promise<Record<ReportType, number>>;
+  countByStatus(allowed: ReportType[]): Promise<Record<JobStatus, number>>;
 }
 
 // ============================================
@@ -110,6 +111,11 @@ export interface AggregationOptions {
 }
 
 export interface IAnalyticsMetricRepository {
+  providerAssignmentCount(
+    userId: string,
+    providerId: string,
+    since: Date,
+  ): Promise<number | null>;
   // CRUD Operations
   create(metric: AnalyticsMetric): Promise<AnalyticsMetric>;
   createMany(metrics: AnalyticsMetric[]): Promise<number>;

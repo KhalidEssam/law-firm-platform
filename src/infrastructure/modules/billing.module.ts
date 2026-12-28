@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../core/application/auth/financial-evidence.policy';
 import { BillingAccessPolicy } from '../../core/application/billing/policies/billing-access.policy';
 // ============================================
 // BILLING MODULE
@@ -113,6 +114,7 @@ import {
   ],
   controllers: [BillingController],
   providers: [
+    FinancialEvidencePolicy,
     BillingAccessPolicy,
     // ============================================
     // UNIT OF WORK

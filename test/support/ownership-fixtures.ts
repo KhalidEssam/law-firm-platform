@@ -1,3 +1,5 @@
+import { additions } from '../../prisma/reconcile-access';
+import { accessGrants } from '../../prisma/access-permissions';
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -126,7 +128,10 @@ export async function database(
         },
         { timeout: 180000, isolationLevel: 'Serializable' },
       ),
-      (err) => err === rollback,
+      (err) => {
+        if (err !== rollback) throw err;
+        return true;
+      },
     );
     assert.deepEqual(await fingerprint(db), before);
     assert.deepEqual(await sequence(), original);
@@ -162,12 +167,12 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
   );
   const missing = expected.filter((k) => !actual.includes(k));
   const extra = actual.filter((k) => !expected.includes(k));
-  const known = [
-    ...missingMembershipGrants,
-    'update:memberships',
-    'create:membership-payments',
-  ].map((name) => 'system_admin/' + name);
-  console.log('Catalog drift before fixtures', { missing, extra });
+  const known = additions;
+  console.log(
+    'Catalog differences before fixtures',
+    missing.length,
+    extra.length,
+  );
   assert.deepEqual(extra, []);
   assert.deepEqual(
     missing.filter(
@@ -237,6 +242,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     const claims = catalog
       .filter((r) => names.includes(r.name))
       .flatMap((r) => r.permissions.map((p) => p.permission.name));
+    for (const role of names) claims.push(...(accessGrants[role] ?? []));
     if (name === 'staff' || name === 'legacyStaff')
       claims.push(...missingMembershipGrants);
     tokens[name] = sign(
@@ -245,6 +251,20 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
       [...new Set(claims)],
     );
   }
+  tokens.general = sign(
+    subjects.staff,
+    ['user', 'system_admin'],
+    [
+      'read:reports',
+      'read:dashboard',
+      'read:analytics',
+      'create:reports',
+      'delete:reports',
+      'update:refunds',
+      'update:invoices',
+      'update:transactions',
+    ],
+  );
   tokens.unlinked = sign('auth0|unlinked', ['user'], []);
   tokens.noGrants = sign(
     subjects.noGrants,

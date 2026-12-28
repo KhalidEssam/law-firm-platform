@@ -160,11 +160,16 @@ export class PaymentMethodController {
   }
 
   @Post(':id/verify')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles('system')
+  @Permissions('verify:payment-methods')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Verify payment method' })
-  @ApiResponse({ status: 200, description: 'Payment method verified' })
+  @ApiOperation({
+    summary: 'Confirm payment method verification (system only)',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Independent gateway verification unavailable',
+  })
   @ApiResponse({ status: 404, description: 'Payment method not found' })
   async verifyPaymentMethod(
     @Param('id') id: string,
@@ -173,7 +178,7 @@ export class PaymentMethodController {
   ): Promise<any> {
     return await this.verifyPaymentMethodUseCase.execute({
       paymentMethodId: id,
-      userId: user.userId,
+      actor: user,
       verificationCode: dto.verificationCode,
     });
   }
@@ -211,8 +216,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/reset-failed-attempts')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles('system admin')
+  @Permissions('recover:payment-methods')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset failed payment attempts' })
   @ApiResponse({ status: 200, description: 'Failed attempts reset' })
@@ -222,7 +227,7 @@ export class PaymentMethodController {
   ): Promise<any> {
     return await this.resetFailedAttemptsUseCase.execute({
       paymentMethodId: id,
-      userId: user.userId,
+      actor: user,
     });
   }
 
@@ -391,8 +396,12 @@ export class PaymentMethodController {
     description: 'Payment method permanently deleted',
   })
   @ApiResponse({ status: 404, description: 'Payment method not found' })
-  async hardDeletePaymentMethod(@Param('id') id: string): Promise<void> {
+  async hardDeletePaymentMethod(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<void> {
     await this.hardDeletePaymentMethodUseCase.execute({
+      actor,
       paymentMethodId: id,
     });
   }
@@ -402,29 +411,35 @@ export class PaymentMethodController {
   // ============================================
 
   @Post(':id/mark-as-used')
-  @Roles('platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles('system')
+  @Permissions('record:payment-methods')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Mark payment method as used (Internal)' })
   @ApiResponse({ status: 204, description: 'Payment method marked as used' })
-  async markAsUsed(@Param('id') id: string): Promise<void> {
+  async markAsUsed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<void> {
     await this.markPaymentMethodAsUsedUseCase.execute({
       paymentMethodId: id,
+      actor: user,
     });
   }
 
   @Post(':id/record-failed-attempt')
-  @Roles('platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles('system')
+  @Permissions('record:payment-methods')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Record failed payment attempt (Internal)' })
   @ApiResponse({ status: 200, description: 'Failed attempt recorded' })
   async recordFailedAttempt(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body('reason') reason?: string,
   ): Promise<any> {
     return await this.recordFailedPaymentAttemptUseCase.execute({
       paymentMethodId: id,
+      actor: user,
       reason,
     });
   }

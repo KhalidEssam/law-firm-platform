@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../src/core/application/auth/financial-evidence.policy';
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -57,6 +58,11 @@ const actors: Record<string, AuthorizationActor> = {
       'create:invoices',
       'read:invoices',
       'update:invoices',
+      'settle:invoices',
+      'settle:transactions',
+      'refund:transactions',
+      'approve:refunds',
+      'process:refunds',
       'create:transactions',
       'read:transactions',
       'update:transactions',
@@ -112,6 +118,8 @@ before(async () => {
   }
   prisma = new PrismaClient({ adapter: new PrismaPg(cluster.config) });
   const module = await Test.createTestingModule({ imports: [BillingModule] })
+    .overrideProvider(FinancialEvidencePolicy)
+    .useValue({ requireSettlement: () => undefined })
     .overrideProvider(PrismaService)
     .useValue(prisma)
     .compile();
@@ -158,7 +166,13 @@ before(async () => {
       data: { id: 'm-' + id, userId: id, tierId: tier.id },
     });
     await prisma.paymentMethod.create({
-      data: { id: 'card-' + id, userId: id, type: 'mada', isActive: true },
+      data: {
+        id: 'card-' + id,
+        userId: id,
+        type: 'mada',
+        isActive: true,
+        details: { isVerified: true },
+      },
     });
     await prisma.serviceRequest.create({
       data: {

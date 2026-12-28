@@ -1,12 +1,22 @@
+import {
+  requirePermission,
+  type AuthorizationActor,
+} from '../../../auth/authorization-actor';
 // ============================================
 // RECORD FAILED PAYMENT ATTEMPT USE CASE
 // ============================================
 
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Inject,
+  NotFoundException,
+} from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethodId } from '../../../../domain/payment-method/value-objects/payment-method.vo';
 
 export interface RecordFailedPaymentAttemptCommand {
+  actor: AuthorizationActor;
   paymentMethodId: string;
   reason?: string;
 }
@@ -19,6 +29,7 @@ export class RecordFailedPaymentAttemptUseCase {
   ) {}
 
   async execute(command: RecordFailedPaymentAttemptCommand): Promise<any> {
+    requirePermission(command.actor, ['system'], 'record:payment-methods');
     const paymentMethod = await this.repository.findById(
       PaymentMethodId.create(command.paymentMethodId),
     );
@@ -27,6 +38,8 @@ export class RecordFailedPaymentAttemptUseCase {
       throw new NotFoundException('Payment method not found');
     }
 
+    if (!paymentMethod.isActive)
+      throw new BadRequestException('Payment method inactive');
     paymentMethod.recordFailedAttempt();
 
     const updated = await this.repository.update(paymentMethod);

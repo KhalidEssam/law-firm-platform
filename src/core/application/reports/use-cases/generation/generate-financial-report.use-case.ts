@@ -1,3 +1,6 @@
+import { requireFinancialExport } from '../../report-access.policy';
+import { type AuthorizationActor } from '../../../auth/authorization-actor';
+import { BadRequestException } from '@nestjs/common';
 // ============================================
 // GENERATE FINANCIAL REPORT USE CASE
 // ============================================
@@ -28,7 +31,15 @@ export class GenerateFinancialReportUseCase {
     private readonly dataProvider: IReportDataProvider,
   ) {}
 
-  async execute(dto: GenerateReportDto): Promise<ReportResponseDto> {
+  async execute(
+    actor: AuthorizationActor,
+    dto: GenerateReportDto,
+  ): Promise<ReportResponseDto> {
+    requireFinancialExport(actor);
+    if (dto.parameters?.providerId !== undefined)
+      throw new BadRequestException(
+        'Provider-scoped generation is unavailable',
+      );
     // Create the report record
     const report = Report.create({
       name:
@@ -36,7 +47,7 @@ export class GenerateFinancialReportUseCase {
         `Financial Report - ${new Date().toISOString().split('T')[0]}`,
       reportType: ReportType.FINANCIAL,
       parameters: dto.parameters,
-      generatedBy: dto.generatedBy,
+      generatedBy: actor.userId,
     });
 
     let savedReport = await this.reportRepo.create(report);

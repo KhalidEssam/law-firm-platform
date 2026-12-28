@@ -1,13 +1,11 @@
+import { financialAccess } from './support/financial-access';
+import { reconcile, additions } from '../prisma/reconcile-access';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  actors,
-  database,
-  missingMembershipGrants,
-} from './support/ownership-fixtures';
+import { actors, database } from './support/ownership-fixtures';
 import { startApp } from './support/authenticated-test-app';
 import {
   assertions,
@@ -16,31 +14,19 @@ import {
 } from './support/ownership-assertions';
 
 async function authorizeFixtures(c: Checks) {
-  const { db, roleId } = c;
-  // Additional scopes exist only on disposable or rollback-only data.
-  for (const [i, name] of missingMembershipGrants.entries()) {
-    const existing = await db.permission.findUnique({ where: { name } });
-    if (existing) {
-      assert.ok(
-        c.catalog
-          .find((r) => r.name === 'system_admin')
-          ?.permissions.some((p) => p.permissionId === existing.id),
-        'Missing or disabled system administrator mapping for ' + name,
-      );
-      continue;
-    }
-    assert.ok(process.argv.includes('--local-rollback'));
-    const permission = await db.permission.create({
-      data: { id: -100 - i, name },
-    });
-    await db.rolePermission.create({
-      data: { roleId: roleId('system_admin'), permissionId: permission.id },
-    });
-  }
+  const { db } = c;
+  await assert.rejects(
+    reconcile(db, ['user/settle:invoices'], true),
+    /Unapproved mapping/,
+  );
+  const result = await reconcile(db, additions, true);
+  for (const delta of Object.values(result.after))
+    assert.deepEqual(delta, { extra: [], missing: [] });
+  const repeat = await reconcile(db, additions, true);
+  assert.deepEqual(repeat.before, repeat.after);
 }
-
 test(
-  'AUTH-04 ownership through signed JWTs and PostgreSQL',
+  'AUTH-04 and ACCESS-01 through signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -53,6 +39,7 @@ test(
         await c.denials();
         await authorizeFixtures(c);
         for (const run of [
+          financialAccess,
           finance,
           consultation,
           opinions,
@@ -112,6 +99,53 @@ async function memberships(c: Checks) {
   ])
     await get('anonymous', path);
   await get('anonymous', tiers + '/' + unused, 404);
+  const catalog = (await get('anonymous', servicePath)).tierServices;
+  assert.deepEqual(Object.keys(catalog[0]).sort(), [
+    'discountPercent',
+    'quotaPerMonth',
+    'quotaPerYear',
+    'rolloverUnused',
+    'serviceId',
+  ]);
+  const quota = (
+    await get('anonymous', servicePath + '/' + service.id + '/quota')
+  ).quota;
+  assert.deepEqual(Object.keys(quota).sort(), [
+    'isUnlimited',
+    'quotaPerMonth',
+    'quotaPerYear',
+    'rolloverUnused',
+  ]);
+  await db.tierService.update({
+    where: { id: tierService.id },
+    data: { isActive: false },
+  });
+  assert.equal((await get('anonymous', servicePath)).tierServices.length, 0);
+  assert.equal(
+    (await get('anonymous', servicePath + '/' + service.id + '/quota')).quota,
+    null,
+  );
+  await db.tierService.update({
+    where: { id: tierService.id },
+    data: { isActive: true },
+  });
+  await db.service.update({
+    where: { id: serviceId },
+    data: { isActive: false },
+  });
+  assert.equal((await get('anonymous', servicePath)).tierServices.length, 0);
+  assert.equal(
+    (await get('anonymous', servicePath + '/' + service.id + '/quota')).quota,
+    null,
+  );
+  await db.service.update({
+    where: { id: serviceId },
+    data: { isActive: true },
+  });
+  await unchanged(async () => {
+    await post('owner', root, { tierId }, 403);
+  });
+  c.h.evidence.simulate = true;
   const { membership } = await post('owner', root, { tierId });
   assert.equal(membership.userId, ids.owner);
   const foreign = (await post('other', root, { tierId })).membership
@@ -163,6 +197,12 @@ async function memberships(c: Checks) {
       404,
     );
   });
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await post('owner', path + '/renew', { durationInMonths: 1 }, 403);
+    await post('owner', path + '/upgrade', { newTierId: higher }, 403);
+  });
+  c.h.evidence.simulate = true;
   await post('owner', path + '/renew', { durationInMonths: 1 });
   await patch('owner', path + '/auto-renew', { autoRenew: false });
   await db.membershipCoupon.create({
@@ -189,9 +229,15 @@ async function memberships(c: Checks) {
   const otherPath = root + '/' + foreign;
   await post('other', otherPath + '/pause', { reason: 'Brief absence' });
   await post('owner', otherPath + '/resume', {}, 404);
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await post('other', otherPath + '/resume', { extendEndDate: true }, 403);
+  });
+  c.h.evidence.simulate = true;
   const resumed = await post('other', otherPath + '/resume', {
     extendEndDate: true,
   });
+  c.h.evidence.simulate = false;
   assert.equal(resumed.membership.userId, ids.other);
   assert.equal(resumed.membership.isActive, true);
   await get('owner', path + '/status');
@@ -228,7 +274,12 @@ async function usage(
   });
   await remove('staff', m.edit);
   await remove('owner', m.path);
+  await c.unchanged(async () => {
+    await post('owner', m.path + '/reactivate', { durationInMonths: 1 }, 403);
+  });
+  c.h.evidence.simulate = true;
   await post('owner', m.path + '/reactivate', { durationInMonths: 1 });
+  c.h.evidence.simulate = false;
 }
 
 async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
@@ -272,6 +323,18 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
     await patch('owner', invoices + '/' + invoice.id + '/paid', {}, 403);
   });
   const { payment: pending } = await post('owner', pay, payment);
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await post(
+      'staff',
+      '/memberships/payments/' + pending.id + '/complete',
+      { providerTxnId: 'test-only' },
+      403,
+    );
+    await patch('staff', invoices + '/' + invoice.id + '/paid', {}, 403);
+    await patch('general', invoices + '/' + invoice.id + '/paid', {}, 403);
+  });
+  c.h.evidence.simulate = true;
   await post('staff', '/memberships/payments/' + pending.id + '/complete', {
     providerTxnId: 'test-only',
   });
@@ -285,7 +348,13 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   await get('other', method, 404);
   await db.paymentMethod.update({
     where: { id: card.id },
-    data: { details: { type: 'wallet', data: { walletId: 'owned' } } },
+    data: {
+      details: {
+        type: 'wallet',
+        isVerified: true,
+        data: { walletId: 'owned' },
+      },
+    },
   });
   await get('owner', method);
   await get('other', method, 404);
@@ -316,7 +385,17 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   const paid = (await post('owner', tx + '/service-payment', service))
     .transaction;
   await patch('staff', tx + '/' + top.id + '/failed');
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await patch('staff', tx + '/' + sub.id + '/paid', {}, 403);
+  });
+  c.h.evidence.simulate = true;
   await patch('staff', tx + '/' + sub.id + '/paid');
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await patch('staff', tx + '/' + sub.id + '/refunded', {}, 403);
+  });
+  c.h.evidence.simulate = true;
   await patch('staff', tx + '/' + sub.id + '/refunded');
   await patch('staff', tx + '/' + paid.id + '/paid');
   await get('staff', tx + '/reference/' + paid.reference);
@@ -334,11 +413,25 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
       amount: 42,
     })
   ).refund;
+  c.h.evidence.simulate = false;
+  await unchanged(async () => {
+    await patch('general', refunds + '/' + r.id + '/approve', {}, 403);
+  });
   await patch('staff', refunds + '/' + rejected.id + '/reject');
   await patch('staff', refunds + '/' + r.id + '/approve');
+  await unchanged(async () => {
+    await patch(
+      'staff',
+      refunds + '/' + r.id + '/process',
+      { refundReference: 'fixture' },
+      403,
+    );
+  });
+  c.h.evidence.simulate = true;
   const processed = await patch('staff', refunds + '/' + r.id + '/process', {
     refundReference: 'fixture',
   });
+  c.h.evidence.simulate = false;
   assert.equal(processed.refund.reviewedBy, ids.staff);
   for (const url of [
     tx + '/' + paid.id,

@@ -17,6 +17,7 @@
     "test:auth:browser": "node --test test/login-methods.browser.cjs",
     "review:auth:history": "node --require ts-node/register scripts/auth0/identity-history.ts",
     "verify:auth:staging": "node scripts/auth0/verify-staging.cjs",
+    "access:reconcile": "node --require ts-node/register prisma/reconcile-access.ts",
     "test:ownership:postgres": "node --require ts-node/register test/ownership.postgres.ts",
     "test:auth:postgres": "node --require ts-node/register test/auth-identity.postgres.ts",
     "test:opinion:postgres": "node --require ts-node/register test/opinion.postgres.ts",

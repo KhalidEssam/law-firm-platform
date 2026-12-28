@@ -2,7 +2,7 @@
 // PAYMENT METHOD PRISMA REPOSITORY
 // Infrastructure Layer - Database Adapter
 // ============================================
-import { Injectable } from '@nestjs/common';
+import { Injectable, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   IPaymentMethodRepository,
@@ -76,6 +76,7 @@ class PaymentMethodTypeMapper {
 @Injectable()
 export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
   constructor(private readonly prisma: PrismaService) {}
+  private readonly versions = new WeakMap<PaymentMethod, Date | null>();
 
   async save(paymentMethod: PaymentMethod): Promise<PaymentMethod> {
     const data = this.toPrisma(paymentMethod);
@@ -90,26 +91,47 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
   async update(paymentMethod: PaymentMethod): Promise<PaymentMethod> {
     const data = this.toPrisma(paymentMethod);
 
-    const updated = await this.prisma.paymentMethod.update({
-      where: { id: paymentMethod.id.getValue() },
-      data,
+    const previous = this.versions.get(paymentMethod);
+    if (previous === undefined)
+      throw new ConflictException('Reload payment method');
+    const userId = paymentMethod.userId.getValue(),
+      id = paymentMethod.id.getValue();
+    data.updatedAt = new Date(
+      Math.max(Date.now(), (previous?.getTime() ?? 0) + 1),
+    );
+    return this.prisma.$transaction(async (tx) => {
+      if (paymentMethod.isDefault) {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+        await tx.paymentMethod.updateMany({
+          where: { userId, isDefault: true, id: { not: id } },
+          data: { isDefault: false, updatedAt: data.updatedAt },
+        });
+      }
+      const result = await tx.paymentMethod.updateMany({
+        where: { id, userId, updatedAt: previous },
+        data,
+      });
+      if (result.count !== 1)
+        throw new ConflictException('Payment method changed');
+      return this.toDomain(
+        await tx.paymentMethod.findUniqueOrThrow({ where: { id } }),
+      );
     });
-
-    return this.toDomain(updated);
   }
 
   async findById(
     id: PaymentMethodId,
-    scope?: { ownerId?: string },
+    scope?: { ownerId?: string; includeDeleted?: boolean },
   ): Promise<PaymentMethod | null> {
     const paymentMethod = await this.prisma.paymentMethod.findUnique({
       where: {
         id: id.getValue(),
-        ...(scope ? { deletedAt: null, userId: scope.ownerId } : {}),
+        deletedAt: scope?.includeDeleted ? undefined : null,
+        userId: scope?.ownerId,
       },
     });
 
-    if (!paymentMethod || (scope && !paymentMethod.details)) return null;
+    if (!paymentMethod?.details) return null;
 
     return this.toDomain(paymentMethod);
   }
@@ -124,9 +146,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     const sortBy = pagination?.sortBy || 'createdAt';
     const sortOrder = pagination?.sortOrder || 'desc';
 
-    const where = {
-      userId: userId.getValue(),
-    };
+    const where = { userId: userId.getValue(), deletedAt: null };
 
     const [data, total] = await Promise.all([
       this.prisma.paymentMethod.findMany({
@@ -308,7 +328,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     }
 
     if (filters.isVerified !== undefined) {
-      where.isVerified = filters.isVerified;
+      where.details = { path: ['isVerified'], equals: filters.isVerified };
     }
 
     if (filters.isActive !== undefined) {
@@ -335,10 +355,8 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       }
     }
 
-    // Exclude deleted unless explicitly requested
-    if (!filters.searchTerm || !filters.searchTerm.includes('deleted')) {
-      where.deletedAt = null;
-    }
+    // Deleted methods are only available through explicit restoration.
+    where.deletedAt = null;
 
     const [data, total] = await Promise.all([
       this.prisma.paymentMethod.findMany({
@@ -429,7 +447,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     }
 
     if (filters?.isVerified !== undefined) {
-      where.isVerified = filters.isVerified;
+      where.details = { path: ['isVerified'], equals: filters.isVerified };
     }
 
     if (filters?.isActive !== undefined) {
@@ -602,6 +620,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
   private toDomain(prisma: PrismaPaymentMethod): PaymentMethod {
     const type = PaymentMethodType.create(prisma.type);
     const detailsJson = prisma.details as any;
+    if (!detailsJson) throw new ConflictException('Incomplete payment method');
 
     // Extract payment method details
     const details = PaymentMethodDetailsFactory.fromJSON({
@@ -613,13 +632,13 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     const nickname = detailsJson.nickname
       ? PaymentNickname.create(detailsJson.nickname)
       : undefined;
-    const isVerified = detailsJson.isVerified ?? false;
+    const isVerified = detailsJson.isVerified === true;
     const lastUsedAt = detailsJson.lastUsedAt
       ? new Date(detailsJson.lastUsedAt)
       : undefined;
     const failedAttempts = detailsJson.failedAttempts ?? 0;
 
-    return PaymentMethod.reconstitute({
+    const entity = PaymentMethod.reconstitute({
       id: PaymentMethodId.create(prisma.id),
       userId: UserId.create(prisma.userId),
       type,
@@ -634,6 +653,8 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       updatedAt: prisma.updatedAt || prisma.createdAt,
       deletedAt: prisma.deletedAt || undefined,
     });
+    this.versions.set(entity, prisma.updatedAt);
+    return entity;
   }
 
   private buildPaginationMeta(

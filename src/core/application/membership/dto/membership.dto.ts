@@ -576,7 +576,14 @@ export class MembershipTierResponseDto {
   price: number;
   currency: string;
   billingCycle: string;
-  quota?: TierQuotaDto;
+  quota?: Pick<
+    TierQuotaDto,
+    | 'consultationsPerMonth'
+    | 'opinionsPerMonth'
+    | 'servicesPerMonth'
+    | 'casesPerMonth'
+    | 'callMinutesPerMonth'
+  >;
   benefits?: string[];
   isActive: boolean;
   createdAt?: Date;

@@ -4,9 +4,9 @@
 
 import {
   Injectable,
+  BadRequestException,
   Inject,
   NotFoundException,
-  ForbiddenException,
 } from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethod } from '../../../../domain/payment-method/entities/payment-method.entities';
@@ -27,6 +27,7 @@ export class DeactivatePaymentMethodUseCase {
   async execute(command: DeactivatePaymentMethodCommand): Promise<any> {
     const paymentMethod = await this.repository.findById(
       PaymentMethodId.create(command.paymentMethodId),
+      { ownerId: command.userId },
     );
 
     if (!paymentMethod) {
@@ -34,11 +35,11 @@ export class DeactivatePaymentMethodUseCase {
     }
 
     if (paymentMethod.userId.getValue() !== command.userId) {
-      throw new ForbiddenException(
-        'You can only deactivate your own payment methods',
-      );
+      throw new NotFoundException('Payment method not found');
     }
 
+    if (!paymentMethod.isActive)
+      throw new BadRequestException('No change in activation');
     paymentMethod.deactivate();
 
     const updated = await this.repository.update(paymentMethod);

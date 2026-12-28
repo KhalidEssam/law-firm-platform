@@ -333,7 +333,7 @@ export class BillingController {
 
   @Patch('invoices/:id/paid')
   @Roles('system admin', 'platform')
-  @Permissions('update:invoices')
+  @Permissions('settle:invoices')
   async markInvoiceAsPaid(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -525,7 +525,7 @@ export class BillingController {
 
   @Patch('transactions/:id/paid')
   @Roles('system admin', 'platform')
-  @Permissions('update:transactions')
+  @Permissions('settle:transactions')
   async markTransactionAsPaid(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -553,7 +553,7 @@ export class BillingController {
 
   @Patch('transactions/:id/refunded')
   @Roles('system admin', 'platform')
-  @Permissions('update:transactions')
+  @Permissions('refund:transactions')
   async markTransactionAsRefunded(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -676,7 +676,7 @@ export class BillingController {
 
   @Patch('refunds/:id/approve')
   @Roles('system admin', 'platform')
-  @Permissions('update:refunds')
+  @Permissions('approve:refunds')
   async approveRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -688,7 +688,7 @@ export class BillingController {
 
   @Patch('refunds/:id/reject')
   @Roles('system admin', 'platform')
-  @Permissions('update:refunds')
+  @Permissions('approve:refunds')
   async rejectRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -700,7 +700,7 @@ export class BillingController {
 
   @Patch('refunds/:id/process')
   @Roles('system admin', 'platform')
-  @Permissions('update:refunds')
+  @Permissions('process:refunds')
   async processRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,

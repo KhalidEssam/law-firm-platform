@@ -14,8 +14,11 @@ export function intersectGrants(
   identity: VerifiedIdentity,
   grants: LocalGrant[],
 ) {
+  const claimed = new Set(
+    identity.roles.map((name) => name.replaceAll('_', ' ')),
+  );
   const effective = grants.filter((g) =>
-    identity.roles.includes(g.name.replaceAll('_', ' ')),
+    claimed.has(g.name.replaceAll('_', ' ')),
   );
   const roles = effective.map((g) => g.name.replaceAll('_', ' '));
   const allowed = new Set(effective.flatMap((g) => g.permissions));

@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import {
   ForbiddenException,
   Inject,
@@ -71,8 +72,12 @@ export class MembershipAccessPolicy {
   constructor(
     @Inject(MEMBERSHIP_UNIT_OF_WORK)
     private readonly store: IMembershipUnitOfWork,
+    private readonly evidence: FinancialEvidencePolicy = new FinancialEvidencePolicy(),
   ) {}
 
+  requireEntitlement(price: number) {
+    this.evidence.requireEntitlement(price);
+  }
   // The server chooses the operation. Only an explicit staff grant removes the owner predicate.
   async run<T>(
     actor: AuthorizationActor,
@@ -101,6 +106,12 @@ export class MembershipAccessPolicy {
       );
       if (!membership || (!staff && membership.userId !== actor.userId)) {
         throw new NotFoundException('Membership not found');
+      }
+      if (['renew', 'resume', 'reactivate'].includes(operation)) {
+        const tier = await tx.tiers.findById(membership.tierId);
+        if (!tier?.isActive)
+          throw new NotFoundException('Membership tier not found');
+        this.requireEntitlement(tier.price.amount);
       }
       const result = await work(tx, membership);
       if (policy.write || membership.userId !== actor.userId) {

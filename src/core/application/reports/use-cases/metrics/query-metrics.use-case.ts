@@ -1,3 +1,8 @@
+import {
+  requirePermission,
+  type AuthorizationActor,
+} from '../../../auth/authorization-actor';
+import { NotFoundException } from '@nestjs/common';
 // ============================================
 // QUERY METRICS USE CASE
 // ============================================
@@ -18,6 +23,18 @@ export class QueryMetricsUseCase {
     @Inject(ANALYTICS_METRIC_REPOSITORY)
     private readonly metricRepo: IAnalyticsMetricRepository,
   ) {}
+
+  async providerAssignments(actor: AuthorizationActor, id: string) {
+    requirePermission(actor, ['provider', 'provider admin'], 'read:dashboard');
+    if (typeof id !== 'string' || !id.trim()) throw new NotFoundException();
+    const count = await this.metricRepo.providerAssignmentCount(
+      actor.userId,
+      id,
+      new Date(Date.now() - 7 * 86400000),
+    );
+    if (count === null) throw new NotFoundException();
+    return count;
+  }
 
   async execute(query: MetricQueryDto): Promise<{
     data: MetricResponseDto[];

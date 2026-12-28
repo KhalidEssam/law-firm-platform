@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import {
   ownUserId,
@@ -51,6 +52,7 @@ export class CreateMembershipUseCase {
   constructor(
     @Inject(MEMBERSHIP_UNIT_OF_WORK)
     private readonly store: IMembershipUnitOfWork,
+    private readonly evidence: FinancialEvidencePolicy = new FinancialEvidencePolicy(),
   ) {}
 
   async execute(
@@ -85,6 +87,7 @@ export class CreateMembershipUseCase {
         );
       }
 
+      this.evidence.requireEntitlement(tier.price.amount);
       // Calculate end date based on billing cycle
       const startDate = new Date();
       const endDate = new Date(startDate);
@@ -577,6 +580,7 @@ export class CompletePaymentUseCase {
   constructor(
     @Inject(MEMBERSHIP_UNIT_OF_WORK)
     private readonly store: IMembershipUnitOfWork,
+    private readonly evidence: FinancialEvidencePolicy = new FinancialEvidencePolicy(),
   ) {}
 
   async execute(
@@ -595,6 +599,7 @@ export class CompletePaymentUseCase {
         throw new BadRequestException('Payment already completed');
       }
 
+      this.evidence.requireSettlement();
       await tx.audit(actor.userId, 'CompletePayment', paymentId);
       return await tx.payments.markAsCompleted(paymentId, providerTxnId);
     });

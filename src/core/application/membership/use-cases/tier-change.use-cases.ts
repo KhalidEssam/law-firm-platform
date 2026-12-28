@@ -94,6 +94,7 @@ export class ChangeMembershipTierUseCase {
           );
         }
 
+        this.access.requireEntitlement(newTier.price.amount);
         // Determine if upgrade or downgrade
         if (
           direction &&

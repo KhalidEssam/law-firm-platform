@@ -1,3 +1,5 @@
+import { visibleReports } from '../../report-access.policy';
+import { type AuthorizationActor } from '../../../auth/authorization-actor';
 // ============================================
 // GET REPORT BY ID USE CASE
 // ============================================
@@ -17,8 +19,12 @@ export class GetReportByIdUseCase {
     private readonly reportRepo: IReportRepository,
   ) {}
 
-  async execute(id: string): Promise<ReportResponseDto> {
-    const report = await this.reportRepo.findById(id);
+  async execute(
+    actor: AuthorizationActor,
+    id: string,
+  ): Promise<ReportResponseDto> {
+    const allowed = visibleReports(actor);
+    const report = await this.reportRepo.findById(id, allowed);
     if (!report) {
       throw new NotFoundException(`Report with ID ${id} not found`);
     }

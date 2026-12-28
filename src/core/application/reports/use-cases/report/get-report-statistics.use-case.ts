@@ -1,3 +1,5 @@
+import { visibleReports } from '../../report-access.policy';
+import { type AuthorizationActor } from '../../../auth/authorization-actor';
 // ============================================
 // GET REPORT STATISTICS USE CASE
 // ============================================
@@ -21,15 +23,16 @@ export class GetReportStatisticsUseCase {
     private readonly reportRepo: IReportRepository,
   ) {}
 
-  async execute(): Promise<{
+  async execute(actor: AuthorizationActor): Promise<{
     byType: Record<ReportType, number>;
     byStatus: Record<JobStatus, number>;
     recentReports: ReportResponseDto[];
   }> {
+    const allowed = visibleReports(actor);
     const [byType, byStatus, recentReports] = await Promise.all([
-      this.reportRepo.countByType(),
-      this.reportRepo.countByStatus(),
-      this.reportRepo.findRecentReports(5),
+      this.reportRepo.countByType(allowed),
+      this.reportRepo.countByStatus(allowed),
+      this.reportRepo.findRecentReports(5, allowed),
     ]);
 
     return {

@@ -1,3 +1,9 @@
+import { accessPermissions } from '../../prisma/access-permissions';
+import {
+  publicRoute,
+  approvedPublicRoutes,
+} from '../../src/auth/public-routes';
+import { MetadataScanner } from '@nestjs/core';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -21,6 +27,34 @@ import type { Harness } from './authenticated-test-app';
 
 type Verb = 'get' | 'post' | 'patch' | 'put' | 'delete';
 export function verifyRegistration({ app }: Harness) {
+  const publicHandlers: string[] = [];
+  const scanner = new MetadataScanner();
+  for (const module of app.get(ModulesContainer).values())
+    for (const { metatype: controller } of module.controllers.values()) {
+      if (!controller) continue;
+      for (const key of scanner.getAllMethodNames(controller.prototype)) {
+        const handler = controller.prototype[key];
+        if (!Reflect.hasMetadata(METHOD_METADATA, handler)) continue;
+        if (
+          !(
+            Reflect.getMetadata(IS_PUBLIC_KEY, handler) ??
+            Reflect.getMetadata(IS_PUBLIC_KEY, controller)
+          )
+        )
+          continue;
+        const route = publicRoute(controller, handler);
+        assert.ok(
+          route,
+          'Unapproved or conflicting public handler ' +
+            controller.name +
+            '.' +
+            key,
+        );
+        publicHandlers.push(route);
+      }
+    }
+  assert.deepEqual(publicHandlers.sort(), [...approvedPublicRoutes].sort());
+  assert.equal(new Set(publicHandlers).size, 37);
   const prefixes = new Set(contracts.map((c) => c.route.split('/')[1]));
   assert.equal(prefixes.size, 7);
   const actual: string[] = [];
@@ -189,7 +223,8 @@ export function assertions(db: PrismaClient, h: Harness, a: Actors) {
     console.log('Missing route permissions before fixtures:', [...missing]);
     for (const name of missing)
       assert.ok(
-        missingMembershipGrants.includes(name) &&
+        (missingMembershipGrants.includes(name) ||
+          accessPermissions.some((p) => p.name === name)) &&
           process.argv.includes('--local-rollback'),
         'Review missing grant ' + name,
       );

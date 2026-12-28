@@ -1,3 +1,4 @@
+import { publicRoute } from './public-routes';
 import { LocalGrants } from './decorators/local-grants.decorator';
 import {
   IDENTITY_RESOLVER,
@@ -28,7 +29,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         context.getClass(),
       ])
     )
-      return true;
+      return !!publicRoute(context.getClass(), handler);
 
     if (!(await super.canActivate(context))) return false;
     const request = context

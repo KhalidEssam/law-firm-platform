@@ -8,7 +8,6 @@ import {
   UserId,
   PaymentMethodType,
   PaymentMethodDetails,
-  PaymentMethodDetailsFactory,
   CardDetails,
   WalletDetails,
   BankTransferDetails,
@@ -100,11 +99,6 @@ export class PaymentMethod {
       if (this.props.details.isExpired()) {
         throw new Error('Payment method card is expired');
       }
-    }
-
-    // Failed attempts limit
-    if (this.props.failedAttempts >= 3) {
-      throw new Error('Payment method has exceeded maximum failed attempts');
     }
 
     // Cannot be default if not verified
@@ -269,8 +263,8 @@ export class PaymentMethod {
     }
 
     // Reset failed attempts when reactivating
+    if (this.props.failedAttempts >= 3) throw new Error('Recovery required');
     this.props.isActive = true;
-    this.props.failedAttempts = 0;
     this.props.updatedAt = new Date();
   }
 
@@ -313,7 +307,7 @@ export class PaymentMethod {
 
     this.props.details = newDetails;
     this.props.isVerified = false; // Require re-verification
-    this.props.failedAttempts = 0;
+    this.props.isDefault = false;
     this.props.updatedAt = new Date();
   }
 
@@ -340,6 +334,7 @@ export class PaymentMethod {
       throw new Error('Payment method is not deleted');
     }
 
+    if (this.props.failedAttempts >= 3) throw new Error('Recovery required');
     this.props.deletedAt = undefined;
     this.props.isActive = true;
     this.props.updatedAt = new Date();
@@ -467,7 +462,7 @@ export class PaymentMethod {
       id: this.props.id.getValue(),
       userId: this.props.userId.getValue(),
       type: this.props.type.getValue(),
-      details: PaymentMethodDetailsFactory.toJSON(this.props.details),
+
       nickname: this.props.nickname?.getValue(),
       displayName: this.getDisplayName(),
       maskedDetails: this.getMaskedDetails(),

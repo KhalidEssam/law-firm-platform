@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../core/application/auth/financial-evidence.policy';
 import { MembershipAccessPolicy } from '../../core/application/membership/policies/membership-access.policy';
 // ============================================
 // MEMBERSHIP MODULE - COMPLETE
@@ -109,6 +110,7 @@ import { MembershipIntegrationService } from '../../core/application/membership/
   ],
   controllers: [MembershipController],
   providers: [
+    FinancialEvidencePolicy,
     MembershipAccessPolicy,
     // ============================================
     // REPOSITORIES

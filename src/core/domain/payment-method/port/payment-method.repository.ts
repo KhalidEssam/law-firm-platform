@@ -70,7 +70,7 @@ export interface IPaymentMethodRepository {
 
   findById(
     id: PaymentMethodId,
-    scope?: { ownerId?: string },
+    scope?: { ownerId?: string; includeDeleted?: boolean },
   ): Promise<PaymentMethod | null>;
 
   findByUserId(

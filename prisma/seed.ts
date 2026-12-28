@@ -1,3 +1,4 @@
+import {accessGrants,accessPermissions} from './access-permissions';
 // prisma/seed.ts
 import 'dotenv/config';
 import { callPermissions, callRolePermissions } from './call-permissions';
@@ -121,6 +122,7 @@ export const permissions = [
     { name: 'read:disputes', description: 'View disputes', category: 'billing' },
     { name: 'update:disputes', description: 'Manage disputes', category: 'billing' },
     ...supportPermissions,
+    ...accessPermissions,
 ];
 
 // ============================================
@@ -354,7 +356,7 @@ export const rolePermissions: Record<string, string[]> = {
         'update:disputes',
     ],
 
-    // System Admin - full access (will be populated with all permissions)
+    // System Admin - computed below with explicit restricted grants
     system_admin: [],
 
     // System - background jobs
@@ -365,10 +367,13 @@ export const rolePermissions: Record<string, string[]> = {
     ],
 };
 
-// Calls and support tickets use explicit grants even for system administrators.
+// Calls, support and ACCESS-01 use explicit grants even for system administrators.
 rolePermissions.system_admin = permissions
-  .filter((p) => p.category !== 'calls' && p.category !== 'support')
+  .filter((p) => p.category !== 'calls' && p.category !== 'support' && p.category !== 'access')
   .map((p) => p.name);
+for (const [role, names] of Object.entries(accessGrants)) {
+  rolePermissions[role].push(...names);
+}
 for (const [role, names] of Object.entries(supportRolePermissions)) {
   (rolePermissions[role] ??= []).push(...names);
 }

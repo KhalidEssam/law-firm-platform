@@ -1,3 +1,5 @@
+import { visibleReports } from '../../report-access.policy';
+import { type AuthorizationActor } from '../../../auth/authorization-actor';
 // ============================================
 // LIST REPORTS USE CASE
 // ============================================
@@ -23,8 +25,11 @@ export class ListReportsUseCase {
     private readonly reportRepo: IReportRepository,
   ) {}
 
-  async execute(query: ReportListQueryDto): Promise<PaginatedReportsDto> {
-    const filter: ReportFilter = {};
+  async execute(
+    actor: AuthorizationActor,
+    query: ReportListQueryDto,
+  ): Promise<PaginatedReportsDto> {
+    const filter: ReportFilter = { allowedTypes: visibleReports(actor) };
     if (query.reportType) filter.reportType = query.reportType;
     if (query.status) filter.status = query.status;
     if (query.generatedBy) filter.generatedBy = query.generatedBy;

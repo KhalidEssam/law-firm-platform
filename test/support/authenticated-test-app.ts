@@ -1,3 +1,4 @@
+import { FinancialEvidencePolicy } from '../../src/core/application/auth/financial-evidence.policy';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -101,8 +102,20 @@ export async function startApp(db: PrismaClient) {
       };
     },
   };
+  const production = new FinancialEvidencePolicy();
+  const evidence = {
+    simulate: false,
+    requireSettlement() {
+      if (!this.simulate) production.requireSettlement();
+    },
+    requireEntitlement(price: number) {
+      if (!this.simulate) production.requireEntitlement(price);
+    },
+  };
   try {
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(FinancialEvidencePolicy)
+      .useValue(evidence)
       .overrideProvider(PrismaService)
       .useValue(db)
       .overrideProvider(NotificationIntegrationService)
@@ -137,6 +150,7 @@ export async function startApp(db: PrismaClient) {
     return {
       app,
       sign,
+      evidence,
       effects,
       matches,
       close: async () => {

@@ -2,7 +2,7 @@
 // ADD PAYMENT METHOD USE CASE
 // ============================================
 
-import { Injectable, Inject } from '@nestjs/common';
+import { Injectable, Inject, BadRequestException } from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethod } from '../../../../domain/payment-method/entities/payment-method.entities';
 import {
@@ -28,6 +28,10 @@ export class AddPaymentMethodUseCase {
   ) {}
 
   async execute(command: AddPaymentMethodCommand): Promise<any> {
+    if (command.setAsDefault)
+      throw new BadRequestException(
+        'Verify the payment method before choosing it as default',
+      );
     const userId = UserId.create(command.userId);
     const type = PaymentMethodType.create(command.type);
 
@@ -43,13 +47,6 @@ export class AddPaymentMethodUseCase {
       details,
       nickname: PaymentNickname.create(command.nickname),
     });
-
-    // If this should be default, unset all other defaults first
-    if (command.setAsDefault) {
-      await this.repository.unsetAllDefaultsForUser(userId);
-      paymentMethod.verify(); // Auto-verify if setting as default
-      paymentMethod.setAsDefault();
-    }
 
     const saved = await this.repository.save(paymentMethod);
     return this.toDto(saved);

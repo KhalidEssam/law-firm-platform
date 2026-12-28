@@ -1,3 +1,7 @@
+import {
+  requirePermission,
+  type AuthorizationActor,
+} from '../../../auth/authorization-actor';
 // ============================================
 // HARD DELETE PAYMENT METHOD USE CASE (ADMIN)
 // ============================================
@@ -7,6 +11,7 @@ import { type IPaymentMethodRepository } from '../../../../domain/payment-method
 import { PaymentMethodId } from '../../../../domain/payment-method/value-objects/payment-method.vo';
 
 export interface HardDeletePaymentMethodCommand {
+  actor: AuthorizationActor;
   paymentMethodId: string;
 }
 
@@ -18,6 +23,7 @@ export class HardDeletePaymentMethodUseCase {
   ) {}
 
   async execute(command: HardDeletePaymentMethodCommand): Promise<void> {
+    requirePermission(command.actor, ['admin'], 'delete:payment-methods');
     const exists = await this.repository.exists(
       PaymentMethodId.create(command.paymentMethodId),
     );
@@ -26,8 +32,11 @@ export class HardDeletePaymentMethodUseCase {
       throw new NotFoundException('Payment method not found');
     }
 
-    await this.repository.hardDelete(
-      PaymentMethodId.create(command.paymentMethodId),
-    );
+    if (
+      !(await this.repository.hardDelete(
+        PaymentMethodId.create(command.paymentMethodId),
+      ))
+    )
+      throw new NotFoundException('Payment method not found');
   }
 }

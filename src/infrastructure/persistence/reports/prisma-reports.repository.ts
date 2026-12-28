@@ -114,12 +114,16 @@ export class PrismaReportRepository implements IReportRepository {
     return ReportMapper.toDomain(updated);
   }
 
-  async delete(id: string): Promise<void> {
-    await this.prisma.report.delete({ where: { id } });
+  async delete(id: string, allowed: ReportType[]): Promise<void> {
+    await this.prisma.report.delete({
+      where: { id, reportType: { in: allowed } },
+    });
   }
 
-  async findById(id: string): Promise<Report | null> {
-    const report = await this.prisma.report.findUnique({ where: { id } });
+  async findById(id: string, allowed: ReportType[]): Promise<Report | null> {
+    const report = await this.prisma.report.findUnique({
+      where: { id, reportType: { in: allowed } },
+    });
     return report ? ReportMapper.toDomain(report) : null;
   }
 
@@ -217,16 +221,23 @@ export class PrismaReportRepository implements IReportRepository {
     return reports.map(ReportMapper.toDomain);
   }
 
-  async findRecentReports(limit: number = 10): Promise<Report[]> {
+  async findRecentReports(
+    limit: number,
+    allowed: ReportType[],
+  ): Promise<Report[]> {
     const reports = await this.prisma.report.findMany({
       orderBy: { generatedAt: 'desc' },
       take: limit,
+      where: { reportType: { in: allowed } },
     });
     return reports.map(ReportMapper.toDomain);
   }
 
-  async countByType(): Promise<Record<ReportType, number>> {
+  async countByType(
+    allowed: ReportType[],
+  ): Promise<Record<ReportType, number>> {
     const result = await this.prisma.report.groupBy({
+      where: { reportType: { in: allowed } },
       by: ['reportType'],
       _count: { id: true },
     });
@@ -239,8 +250,11 @@ export class PrismaReportRepository implements IReportRepository {
     return counts as Record<ReportType, number>;
   }
 
-  async countByStatus(): Promise<Record<JobStatus, number>> {
+  async countByStatus(
+    allowed: ReportType[],
+  ): Promise<Record<JobStatus, number>> {
     const result = await this.prisma.report.groupBy({
+      where: { reportType: { in: allowed } },
       by: ['status'],
       _count: { id: true },
     });
@@ -258,6 +272,8 @@ export class PrismaReportRepository implements IReportRepository {
 
     const where: any = {};
 
+    if (filter.allowedTypes)
+      where.AND = [{ reportType: { in: filter.allowedTypes } }];
     if (filter.reportType) {
       where.reportType = filter.reportType as PrismaReportType;
     }
@@ -298,6 +314,39 @@ export class PrismaAnalyticsMetricRepository
 {
   constructor(private readonly prisma: PrismaService) {}
 
+  async providerAssignmentCount(
+    userId: string,
+    providerId: string,
+    since: Date,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const member = await tx.providerUser.findFirst({
+          where: {
+            userId,
+            providerId,
+            isActive: true,
+            deletedAt: null,
+            provider: {
+              isActive: true,
+              verificationStatus: 'approved',
+              deletedAt: null,
+            },
+          },
+          select: { id: true },
+        });
+        if (!member) return null;
+        return tx.analyticsMetric.count({
+          where: {
+            metricName: 'provider.assignments',
+            dimensions: { path: ['providerId'], equals: providerId },
+            timestamp: { gte: since, lte: new Date() },
+          },
+        });
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
   async create(metric: AnalyticsMetric): Promise<AnalyticsMetric> {
     const data = AnalyticsMetricMapper.toPrisma(metric);
     const created = await this.prisma.analyticsMetric.create({ data });

@@ -6,14 +6,10 @@ import {
   Injectable,
   Inject,
   NotFoundException,
-  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
-import {
-  PaymentMethodId,
-  UserId,
-} from '../../../../domain/payment-method/value-objects/payment-method.vo';
+import { PaymentMethodId } from '../../../../domain/payment-method/value-objects/payment-method.vo';
 
 export interface DeletePaymentMethodCommand {
   paymentMethodId: string;
@@ -30,6 +26,7 @@ export class DeletePaymentMethodUseCase {
   async execute(command: DeletePaymentMethodCommand): Promise<void> {
     const paymentMethod = await this.repository.findById(
       PaymentMethodId.create(command.paymentMethodId),
+      { ownerId: command.userId },
     );
 
     if (!paymentMethod) {
@@ -37,17 +34,11 @@ export class DeletePaymentMethodUseCase {
     }
 
     if (paymentMethod.userId.getValue() !== command.userId) {
-      throw new ForbiddenException(
-        'You can only delete your own payment methods',
-      );
+      throw new NotFoundException('Payment method not found');
     }
 
-    // Check if this is the only payment method
-    const count = await this.repository.countByUserId(
-      UserId.create(command.userId),
-    );
-    if (count === 1 && paymentMethod.isDefault) {
-      throw new BadRequestException('Cannot delete the only payment method');
+    if (paymentMethod.isDefault) {
+      throw new BadRequestException('Cannot delete the default payment method');
     }
 
     paymentMethod.softDelete();
