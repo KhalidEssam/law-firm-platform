@@ -88,12 +88,19 @@ export async function startApp(db: PrismaClient) {
     },
   };
   const storage = {
+    tamper: false,
+    inspectFailure: false,
+    observedAsset: undefined as string | undefined,
+    inspect: async () => {
+      if (storage.inspectFailure) throw new Error('Provider unavailable');
+      return { storageVersion: '1', assetId: storage.observedAsset };
+    },
     fail: false,
     async openPrivate() {
       effects.push({ name: 'open-private', payload: null });
       if (storage.fail) throw new Error('sensitive storage detail');
       return (await import('node:stream')).Readable.from([
-        Buffer.from('fixture'),
+        Buffer.from(storage.tamper ? 'changed' : 'fixture'),
       ]);
     },
     getStatus: () => ({ s3: { configured: false } }),
@@ -102,7 +109,7 @@ export async function startApp(db: PrismaClient) {
       return false;
     },
     hasAvailableProvider: () => true,
-    upload: async () => {
+    upload: async ({ objectKey }: { objectKey: string }) => {
       effects.push({ name: 'upload', payload: null });
       return {
         success: true,
@@ -111,7 +118,8 @@ export async function startApp(db: PrismaClient) {
         resourceType: 'raw',
         storageVersion: '1',
         fileUrl: 'https://files.invalid/' + randomUUID(),
-        publicId: randomUUID(),
+        publicId: objectKey,
+        assetId: randomUUID(),
       };
     },
   };

@@ -1,4 +1,5 @@
-import { requirePrivate } from '../../../core/application/document/private-file';
+import { saveDocument, changeAttachment } from '../document/document-history';
+import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { CaseStatusEnum } from '../../../core/domain/litigation-case/value-objects/litigation-case.vo';
 import { NotFoundException } from '@nestjs/common';
 import {
@@ -309,54 +310,26 @@ export class LitigationRepository implements LitigationTransaction {
     litigationAudience: LitigationAudience,
     file: CaseFile,
   ) {
-    const {
-      id,
-      uploadedBy,
-      fileName,
-      fileType,
-      fileSize,
-      fileUrl,
-      description,
-      uploadedAt,
-    } = file;
-    await this.db.document.create({
-      data: {
-        ...requirePrivate(file),
-        id,
-        litigationCaseId,
-        litigationAudience,
-        uploadedBy,
-        fileName,
-        fileType,
-        fileSize,
-        fileUrl,
-        description,
-        uploadedAt,
-      },
-    });
+    await saveDocument(this.db, file, { litigationCaseId, litigationAudience });
   }
   async changeFile(
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    ctx: ChangeContext,
   ) {
-    const { count } = await this.db.document.updateMany({
-      where: {
+    return changeAttachment(
+      this.db,
+      {
         ...this.fileScope(id),
         id: fileId,
         litigationCase: { deletedAt: null },
         deletedAt: action === 'restore' ? { not: null } : null,
         litigationAudience: { not: null },
       },
-      data:
-        action === 'verify'
-          ? { isVerified: true }
-          : { deletedAt: action === 'restore' ? null : new Date() },
-    });
-    if (count && action !== 'verify')
-      await this.db.documentDownloadGrant.deleteMany({
-        where: { documentId: fileId },
-      });
-    return count === 1;
+      fileId,
+      action,
+      ctx,
+    );
   }
 }

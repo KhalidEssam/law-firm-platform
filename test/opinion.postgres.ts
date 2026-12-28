@@ -106,7 +106,7 @@ async function verify(db: PrismaClient) {
     .overrideProvider(DocumentStorageService)
     .useValue({
       hasAvailableProvider: () => true,
-      upload: async () => {
+      upload: async ({ objectKey }: { objectKey: string }) => {
         uploads++;
         return {
           success: true,
@@ -115,7 +115,8 @@ async function verify(db: PrismaClient) {
           deliveryMode: 'authenticated',
           resourceType: 'raw',
           storageVersion: '1',
-          publicId: randomUUID(),
+          publicId: objectKey,
+          assetId: randomUUID(),
         };
       },
     })
@@ -344,6 +345,7 @@ async function verify(db: PrismaClient) {
       const res = await request(app.getHttpServer())
         .post('/documents/upload/legal_opinion/' + id)
         .set('x-test-user', as)
+        .field('category', 'evidence')
         .attach('file', Buffer.from('sample'), 'example.pdf');
       assert.equal(res.status, status, JSON.stringify(res.body));
       checks++;
@@ -383,6 +385,15 @@ async function verify(db: PrismaClient) {
         .isVerified,
       true,
     );
+    const reviewed = await db.document.findUniqueOrThrow({
+      where: { id: evidence },
+      include: { versions: { include: { reviews: true } } },
+    });
+    assert.equal(reviewed.category, 'evidence');
+    assert.equal(reviewed.reviewStatus, 'verified');
+    assert.equal(reviewed.versions[0].reviews[0].decision, 'verified');
+    assert.equal(reviewed.versions[0].category, 'evidence');
+    assert.ok(reviewed.versions[0].checksum);
     await http(
       'other',
       'delete',

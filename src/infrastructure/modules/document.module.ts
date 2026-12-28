@@ -1,3 +1,5 @@
+import { DocumentStorageOperations } from '../persistence/document/document-storage-operations';
+import { STORAGE_OPERATIONS } from '../../core/domain/document/ports/document.repository';
 import { ConsultationRequestModule } from './consultation.module';
 import { DOCUMENT_LIFECYCLE } from '../../core/application/document/document-access.policy';
 import { PrismaDocumentLifecycle } from '../persistence/document/prisma-document-lifecycle';
@@ -59,6 +61,8 @@ import { NotificationModule } from '../../interface/notification/notification.mo
   ],
   controllers: [DocumentController],
   providers: [
+    DocumentStorageOperations,
+    { provide: STORAGE_OPERATIONS, useExisting: DocumentStorageOperations },
     { provide: DOCUMENT_LIFECYCLE, useClass: PrismaDocumentLifecycle },
     // ============================================
     // REPOSITORIES

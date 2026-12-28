@@ -14,7 +14,17 @@ import type {
   Filters,
   AccessEvent,
 } from '../../../core/domain/document/ports/document.repository';
-import { requirePrivate } from '../../../core/application/document/private-file';
+import {
+  saveDocument,
+  reviewDocument,
+  recordLifecycle,
+} from './document-history';
+import type {
+  ChangeContext,
+  HistoryView,
+  HistoryParent,
+} from '../../../core/domain/document/ports/document.repository';
+import type { DocumentReviewStatus } from '@prisma/client';
 
 const standalone = {
   deletedAt: null,
@@ -25,6 +35,7 @@ const standalone = {
   supportTicketId: null,
 };
 const fields = {
+  checksum: true,
   id: true,
   fileName: true,
   fileSize: true,
@@ -109,41 +120,18 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       file.supportTicketId
     )
       throw new ForbiddenException();
-    const {
-      id,
-      uploadedBy,
-      fileName,
-      fileSize,
-      fileType,
-      uploadedAt,
-      category,
-      description,
-      serviceRequestId,
-    } = file;
+    const { serviceRequestId } = file;
     await this.db.$transaction(async (tx) => {
       const role = serviceRequestId
         ? await this.service(tx, actor, serviceRequestId, true)
         : null;
-      await tx.document.create({
-        data: {
-          id,
-          uploadedBy,
-          fileName,
-          fileSize,
-          fileType,
-          uploadedAt,
-          category,
-          description,
-          serviceRequestId,
-          fileUrl: file.fileUrl,
-          reviewRequested: !role && file.reviewRequested,
-          serviceAudience: role
-            ? role === 'subscriber'
-              ? 'evidence'
-              : 'internal'
-            : null,
-          ...requirePrivate(file),
-        },
+      await saveDocument(tx, file, {
+        serviceRequestId,
+        serviceAudience: role
+          ? role === 'subscriber'
+            ? 'evidence'
+            : 'internal'
+          : null,
       });
     });
   }
@@ -181,18 +169,11 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         : {
             uploadedBy: actor.userId,
             isVerified: f.isVerified,
-            reviewStatus:
-              f.verificationStatus === 'verified'
-                ? undefined
-                : f.verificationStatus,
+            reviewStatus: f.verificationStatus as
+              | DocumentReviewStatus
+              | undefined,
           }),
-      AND: {
-        uploadedBy: f.uploadedBy,
-        isVerified:
-          f.verificationStatus === undefined
-            ? undefined
-            : f.verificationStatus === 'verified',
-      },
+      AND: { uploadedBy: f.uploadedBy },
       category: f.category,
       fileName: f.searchTerm
         ? { contains: f.searchTerm, mode: 'insensitive' }
@@ -222,17 +203,18 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     });
     let total = 0,
       totalSize = 0;
-    const byVerificationStatus = { verified: 0, pending: 0, rejected: 0 };
+    const byVerificationStatus = {
+      verified: 0,
+      pending: 0,
+      rejected: 0,
+      expired: 0,
+      unknown: 0,
+      not_requested: 0,
+    };
     for (const row of groups) {
       total += row._count;
       totalSize += row._sum.fileSize ?? 0;
-      byVerificationStatus[
-        row.isVerified
-          ? 'verified'
-          : row.reviewStatus === 'rejected'
-            ? 'rejected'
-            : 'pending'
-      ] += row._count;
+      byVerificationStatus[row.reviewStatus] += row._count;
     }
     return {
       total,
@@ -244,7 +226,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
   async review(
     actor: Actor,
     id: string,
-    verified: boolean,
+    context: ChangeContext,
     serviceRequestId?: string,
   ) {
     reviewer(actor);
@@ -263,23 +245,138 @@ export class PrismaDocumentRepository implements IDocumentRepository {
               serviceAudience: { in: ['evidence', 'internal'] },
             }
           : { reviewRequested: true }),
-        ...(verified
-          ? { isVerified: false }
-          : { reviewStatus: { not: 'rejected' } }),
       };
-      const { count } = await tx.document.updateMany({
-        where,
-        data: {
-          isVerified: verified,
-          reviewStatus: verified ? 'verified' : 'rejected',
-        },
+      await reviewDocument(tx, where, { ...context, actorId: actor.userId });
+    });
+  }
+  async history(
+    actor: Actor,
+    id: string,
+    view: HistoryView,
+    parent: HistoryParent | undefined,
+    offset: number,
+    limit: number,
+  ) {
+    requireActiveActor(actor);
+    const canReview = hasPermission(
+      actor,
+      ['admin', 'verifier'],
+      'documents:verify',
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        const where: Prisma.DocumentWhereInput = parent
+          ? { ...standalone, id, [parent.key]: parent.id }
+          : {
+              ...standalone,
+              id,
+              OR: [
+                { uploadedBy: actor.userId },
+                ...(canReview ? [{ reviewRequested: true }] : []),
+              ],
+            };
+        const row = await tx.document.findFirst({
+          where,
+          select: {
+            currentVersion: true,
+            uploadedBy: true,
+            reviewStatus: true,
+            reviewRevision: true,
+          },
+        });
+        if (!row) throw new NotFoundException();
+        const filter = { documentId: id, version: row.currentVersion };
+        const page = { skip: offset, take: limit };
+        let data: object[], total: number;
+        switch (view) {
+          case 'versions': {
+            const rows = await tx.documentVersion.findMany({
+              ...page,
+              where: filter,
+              orderBy: { version: 'desc' },
+              select: {
+                version: true,
+                fileType: true,
+                fileSize: true,
+                uploadedAt: true,
+                checksum: true,
+              },
+            });
+            data = rows.map(({ checksum, ...v }) => ({
+              ...v,
+              checksumRecorded: !!checksum,
+            }));
+            total = await tx.documentVersion.count({ where: filter });
+            break;
+          }
+          case 'reviews': {
+            const rows = await tx.documentReview.findMany({
+              ...page,
+              where: filter,
+              orderBy: { revision: 'desc' },
+              select: {
+                version: true,
+                revision: true,
+                previous: true,
+                decision: true,
+                reviewedAt: true,
+                reason: true,
+                ...(canReview ? { reviewerId: true, notes: true } : {}),
+              },
+            });
+            data = rows.map(({ notes, reviewerId, reason, ...record }) => ({
+              ...record,
+              ...(row.uploadedBy === actor.userId || canReview
+                ? { reason }
+                : {}),
+              ...(canReview && reviewerId === actor.userId ? { notes } : {}),
+            }));
+            total = await tx.documentReview.count({ where: filter });
+            break;
+          }
+          case 'history': {
+            data = await tx.documentEvent.findMany({
+              ...page,
+              where: filter,
+              orderBy: { sequence: 'desc' },
+              select: { kind: true, version: true, at: true },
+            });
+            total = await tx.documentEvent.count({ where: filter });
+            break;
+          }
+        }
+        await tx.auditLog.create({
+          data: {
+            userId: actor.userId,
+            entityId: id,
+            action: 'document.' + view + '_viewed',
+          },
+        });
+        return {
+          data,
+          total,
+          offset,
+          limit,
+          status: row.reviewStatus,
+          revision: row.reviewRevision,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+  async integrityFailure(actor: Actor, id: string, checksum: string) {
+    await this.db.$transaction(async (tx) => {
+      const result = await tx.document.updateMany({
+        where: { id, checksum, deliveryState: 'private' },
+        data: { deliveryState: 'blocked' },
       });
-      if (!count) throw new NotFoundException();
+      if (!result.count) return;
+      await recordLifecycle(tx, [id], actor.userId, 'INTEGRITY_CHECK_FAILED');
       await tx.auditLog.create({
         data: {
           userId: actor.userId,
           entityId: id,
-          action: verified ? 'document.verified' : 'document.rejected',
+          action: 'document.integrity_failed',
         },
       });
     });

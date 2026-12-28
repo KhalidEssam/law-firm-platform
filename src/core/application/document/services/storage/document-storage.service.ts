@@ -31,6 +31,9 @@ export class DocumentStorageService {
     if (!this.hasAvailableProvider()) throw new ServiceUnavailableException();
     return this.cloud.upload(file);
   }
+  inspect(key: string, size: number) {
+    return this.cloud.inspect(key, size);
+  }
   async openPrivate(file: StoredFile, signal: AbortSignal) {
     if (!this.hasAvailableProvider()) throw new ServiceUnavailableException();
     return this.cloud.openPrivate(requirePrivate(file), file.fileSize, signal);

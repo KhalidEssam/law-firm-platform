@@ -2,6 +2,8 @@ import {
   Inject,
   Injectable,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -14,6 +16,7 @@ import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
 import {
   DOCUMENT_REPOSITORY,
   type IDocumentRepository,
+  type ChangeContext,
 } from '../../../domain/document/ports/document.repository';
 import { DocumentAccessPolicy as Policy } from '../document-access.policy';
 @Injectable()
@@ -31,6 +34,9 @@ export class VerifyDocumentUseCase {
     query: Record<string, unknown>,
     verified: boolean,
     reason?: string,
+    notes?: string,
+    action?: string,
+    correlation?: string,
   ) {
     requirePermission(actor, ['admin', 'verifier'], 'documents:verify');
     Policy.id(id);
@@ -40,26 +46,72 @@ export class VerifyDocumentUseCase {
       (typeof reason !== 'string' || !reason.trim() || reason.length > 2000)
     )
       throw new BadRequestException();
+    if (
+      notes !== undefined &&
+      (typeof notes !== 'string' || !notes.trim() || notes.length > 2000)
+    )
+      throw new BadRequestException();
+    if (
+      action !== undefined &&
+      (!verified || !['expire', 'reopen'].includes(action))
+    )
+      throw new BadRequestException();
+    const decision = !verified
+      ? 'rejected'
+      : action === 'expire'
+        ? 'expired'
+        : action === 'reopen'
+          ? 'pending'
+          : 'verified';
+    const context: ChangeContext = {
+      actorId: actor.userId,
+      correlationId: Policy.correlation(correlation),
+      decision,
+      reason: verified ? undefined : reason?.trim(),
+      notes: notes?.trim(),
+    };
     if (parent && parent.key !== 'serviceRequestId') {
+      if (action) throw new BadRequestException();
       if (!verified) throw new NotFoundException();
       switch (parent.key) {
         case 'legalOpinionId':
-          await this.opinions.change(actor, parent.id, id, 'verify');
+          await this.opinions.change(
+            actor,
+            parent.id,
+            id,
+            'verify',
+            undefined,
+            context,
+          );
           break;
         case 'litigationCaseId':
-          await this.litigation.change(actor, parent.id, id, 'verify');
+          await this.litigation.change(
+            actor,
+            parent.id,
+            id,
+            'verify',
+            undefined,
+            context,
+          );
           break;
         case 'supportTicketId':
-          await this.tickets.changeFile(actor, parent.id, id, 'verify');
+          await this.tickets.changeFile(
+            actor,
+            parent.id,
+            id,
+            'verify',
+            undefined,
+            context,
+          );
           break;
         default:
           throw new NotFoundException();
       }
-    } else await this.repository.review(actor, id, verified, parent?.id);
+    } else await this.repository.review(actor, id, context, parent?.id);
     return {
       id,
-      isVerified: verified,
-      verificationStatus: verified ? 'verified' : 'rejected',
+      isVerified: decision === 'verified',
+      verificationStatus: decision,
     };
   }
   async verifyMultiple(
@@ -80,9 +132,20 @@ export class VerifyDocumentUseCase {
     const failed: string[] = [];
     for (const id of ids) {
       try {
-        await this.repository.review(actor, id, true);
+        await this.repository.review(actor, id, {
+          actorId: actor.userId,
+          correlationId: Policy.correlation(),
+          decision: 'verified',
+        });
       } catch (error) {
-        if (!(error instanceof NotFoundException)) throw error;
+        if (
+          !(
+            error instanceof NotFoundException ||
+            error instanceof ForbiddenException ||
+            error instanceof ConflictException
+          )
+        )
+          throw error;
         failed.push(id);
       }
     }

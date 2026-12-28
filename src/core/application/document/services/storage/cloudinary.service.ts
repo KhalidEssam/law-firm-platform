@@ -1,3 +1,4 @@
+import { IntegrityError } from '../../private-file';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
@@ -38,9 +39,29 @@ export class CloudinaryStorageService implements IStorageProvider {
       api_secret
     );
   }
-  async upload({ buffer }: FileUploadInput) {
+  async inspect(key: string, size: number) {
     if (!this.isConfigured()) throw new ServiceUnavailableException();
-    const publicId = randomUUID();
+    const result: unknown = await cloudinary.api.resource(key, {
+      ...this.options,
+      timeout: 15000,
+    });
+    const row = result as Record<string, unknown>;
+    if (
+      row.public_id !== key ||
+      row.resource_type !== 'raw' ||
+      row.type !== 'authenticated' ||
+      row.bytes !== size ||
+      !Number.isSafeInteger(row.version)
+    )
+      throw new ServiceUnavailableException();
+    return {
+      assetId: typeof row.asset_id === 'string' ? row.asset_id : undefined,
+      storageVersion: String(row.version),
+    };
+  }
+  async upload({ buffer, objectKey }: FileUploadInput) {
+    if (!this.isConfigured()) throw new ServiceUnavailableException();
+    const publicId = objectKey ?? randomUUID();
     try {
       const result = await cloudinary.uploader.upload(
         'data:application/octet-stream;base64,' + buffer.toString('base64'),
@@ -64,6 +85,8 @@ export class CloudinaryStorageService implements IStorageProvider {
         provider: StorageProvider.CLOUDINARY,
         publicId,
         storageVersion: String(result.version),
+        assetId:
+          typeof result.asset_id === 'string' ? result.asset_id : undefined,
         resourceType: 'raw',
         deliveryMode: 'authenticated',
       };
@@ -104,12 +127,15 @@ export class CloudinaryStorageService implements IStorageProvider {
         (length !== null && Number(length) !== size)
       ) {
         await result.body?.cancel();
+        if (result.status === 200 && length !== null && Number(length) !== size)
+          throw new IntegrityError();
         throw new ServiceUnavailableException();
       }
       return Readable.fromWeb(
         result.body as import('node:stream/web').ReadableStream,
       );
-    } catch {
+    } catch (error) {
+      if (error instanceof IntegrityError) throw error;
       throw new ServiceUnavailableException('Private delivery unavailable');
     }
   }

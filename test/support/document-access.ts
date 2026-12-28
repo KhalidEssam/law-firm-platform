@@ -1,5 +1,7 @@
+import { DocumentStorageOperations } from '../../src/infrastructure/persistence/document/document-storage-operations';
+import { UploadDocumentUseCase } from '../../src/core/application/document/use-cases/upload-document.use-case';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
@@ -10,6 +12,7 @@ import type { Checks } from './ownership-assertions';
 const root = '/documents',
   admin = 'documentAdmin';
 const privateObject = {
+  checksum: createHash('sha256').update('fixture').digest('hex'),
   storageProvider: 'cloudinary',
   deliveryState: 'private',
   resourceType: 'raw',
@@ -42,7 +45,7 @@ function routes() {
       RequestMethod[method] + ' ' + root + (path === '/' ? '' : '/' + path),
     );
   }
-  assert.equal(new Set(output).size, 16);
+  assert.equal(new Set(output).size, 19);
   return output;
 }
 
@@ -108,6 +111,11 @@ async function parents(c: Checks) {
     const path = root + '/' + doc.id,
       query = '?' + key + '=' + id;
     safe(await c.get('owner', path + query));
+    for (const view of ['history', 'reviews', 'versions']) {
+      safe(await c.get('owner', path + '/' + view + query));
+      await c.get('other', path + '/' + view + query, 404);
+      await c.get('owner', path + '/' + view, 404);
+    }
     await c.get('other', path + '/download' + query, 404);
     const { signedUrl } = await c.get('owner', path + '/signed-url' + query);
     await c.get('owner', signedUrl);
@@ -124,6 +132,7 @@ async function parents(c: Checks) {
         .deletedAt,
     );
     await c.get('owner', beforeDelete.signedUrl, 404);
+    await c.get('owner', path + '/history' + query, 404);
     await put('admin', path + '/restore', {}, 404);
     await put('admin', path + '/restore' + query);
     await c.get('owner', beforeDelete.signedUrl, 404);
@@ -179,6 +188,7 @@ export async function documentAccess(c: Checks) {
       .post(root + '/upload' + suffix)
       .set('Authorization', tokens.owner)
       .field('reviewRequested', suffix ? 'false' : 'true')
+      .field('category', 'contract')
       .attach('file', Buffer.from('fixture'), 'private.pdf');
     assert.equal(response.status, 201, JSON.stringify(response.body));
     safe(response.body);
@@ -227,7 +237,46 @@ export async function documentAccess(c: Checks) {
     ).total,
     1,
   );
-  await put('verifier', path + '/reject', { reason: 'Resubmit' });
+  await put('verifier', path + '/reject', { reason: 'Resubmit' }, 409);
+  await put('verifier', path + '/verify', { action: 'expire' });
+  await put('verifier', path + '/verify', { action: 'reopen' });
+  await put('verifier', path + '/reject', {
+    reason: 'Resubmit',
+    notes: 'restricted review',
+  });
+  for (const view of ['history', 'versions', 'reviews']) {
+    const uri = path + '/' + view;
+    const response = await get('owner', uri);
+    safe(response);
+    assert.ok(response.total);
+    assert.doesNotMatch(
+      JSON.stringify(response),
+      /restricted review|reviewerId|correlationId|actorId/,
+    );
+    await get('other', uri, 404);
+    await get('admin', uri, 404);
+    await get(
+      'owner',
+      uri + '?serviceRequestId=' + a.id + '&supportTicketId=' + a.id,
+      400,
+    );
+    await get('owner', uri + '?limit=0', 400);
+    await get('owner', attached + '/' + view, 404);
+    safe(await get('owner', attached + '/' + view + scope));
+    await get('other', attached + '/' + view + scope, 404);
+  }
+  assert.equal(
+    (await get('owner', path + '/reviews')).data[0].reason,
+    'Resubmit',
+  );
+  assert.equal(
+    (await get('verifier', path + '/reviews')).data[0].notes,
+    'restricted review',
+  );
+  assert.equal(
+    await db.documentReview.count({ where: { documentId: standalone } }),
+    4,
+  );
   assert.equal((await fresh(standalone)).isVerified, false);
   assert.equal(
     (
@@ -242,6 +291,7 @@ export async function documentAccess(c: Checks) {
     (await get('verifier', root + '/pending-verification')).total,
     0,
   );
+  await put('verifier', path + '/verify', { action: 'reopen' });
   assert.equal(
     (
       await put('verifier', root + '/verify/bulk', {
@@ -361,11 +411,13 @@ export async function documentAccess(c: Checks) {
   });
   await put(admin, attached + '/restore' + scope);
   await parents(c);
+  await historyChecks(c, standalone, evidence);
   const constraints = await db.$queryRaw<
     { n: number }[]
   >`SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='"Document"'::regclass AND contype='f' AND confdeltype='r' AND conname IN ('Document_serviceRequestId_fkey','Document_consultationId_fkey','Document_legalOpinionId_fkey','Document_litigationCaseId_fkey','Document_supportTicketId_fkey')`;
   assert.equal(constraints[0].n, 5);
   if (!process.argv.includes('--local-rollback')) {
+    await historyRaces(c, standalone);
     const link = await get('owner', path + '/signed-url');
     const redeem = () =>
       request(h.app.getHttpServer())
@@ -434,7 +486,10 @@ export async function documentAccess(c: Checks) {
     paths.filter((path) => !passed.has(path)),
     [],
   );
-  console.log('DOC-01/02: 16/16 document routes, requests:', requests.length);
+  console.log(
+    'DOC-01/02/03: 19/19 document routes, requests:',
+    requests.length,
+  );
 }
 
 async function deliveryChecks(
@@ -475,7 +530,7 @@ async function deliveryChecks(
   ])
     await get('owner', issue + '?expiresIn=' + value, 400);
   const row = await db.document.findUniqueOrThrow({ where: { id } });
-  assert.equal(row.fileUrl, 'https://private.invalid/document');
+  assert.equal(row.fileUrl, null);
   assert.equal(row.deliveryMode, 'authenticated');
   assert.ok(row.objectKey);
   const legacy = await db.document.create({
@@ -638,4 +693,288 @@ async function deliveryChecks(
     );
   assert.ok(!JSON.stringify(audit).includes(row.objectKey));
   assert.ok(!JSON.stringify(audit).includes(grant));
+}
+
+async function historyChecks(c: Checks, id: string, serviceId: string) {
+  const { db, h, get, put, ids } = c;
+  for (const documentId of [id, serviceId]) {
+    const v = await db.documentVersion.findFirstOrThrow({
+      where: { documentId },
+    });
+    assert.equal(v.checksum, privateObject.checksum);
+    assert.equal(v.category, 'contract');
+    assert.ok(v.assetId);
+    const op = await db.documentStorageOperation.findUniqueOrThrow({
+      where: { documentId },
+    });
+    assert.equal(op.state, 'committed');
+    assert.equal(op.objectKey, v.objectKey);
+    const events = await db.documentEvent.findMany({ where: { documentId } });
+    for (const kind of [
+      'DOCUMENT_UPLOADED',
+      'DOCUMENT_SOFT_DELETED',
+      'DOCUMENT_RESTORED',
+    ])
+      assert.ok(events.some((e) => e.kind === kind));
+  }
+  const decisions = await db.documentReview.findMany({
+    where: { documentId: id },
+    orderBy: { revision: 'asc' },
+  });
+  assert.deepEqual(
+    decisions.map((d) => d.decision),
+    ['verified', 'expired', 'pending', 'rejected', 'pending', 'verified'],
+  );
+  assert.ok(
+    decisions.every(
+      (d) => d.reviewerId === ids[admin] && d.reviewedAt && d.correlationId,
+    ),
+  );
+  assert.equal(
+    (await get('owner', root + '/' + id + '/reviews?limit=1&offset=2')).data[0]
+      .reason,
+    'Resubmit',
+  );
+  const own = await db.document.create({
+    data: {
+      ...file,
+      uploadedBy: ids[admin],
+      reviewStatus: 'pending',
+      reviewRequested: true,
+    },
+  });
+  await put('verifier', root + '/' + own.id + '/verify', {}, 403);
+  const corrupt = await db.document.create({
+    data: {
+      ...file,
+      ...privateObject,
+      uploadedBy: ids.owner,
+      objectKey: randomUUID(),
+    },
+  });
+  const path = root + '/' + corrupt.id;
+  const link = await get('owner', path + '/signed-url');
+  h.storage.tamper = true;
+  try {
+    const body = await get('owner', path + '/download', 503);
+    assert.doesNotMatch(JSON.stringify(body), /changed/);
+  } finally {
+    h.storage.tamper = false;
+  }
+  assert.equal(
+    (await db.document.findUniqueOrThrow({ where: { id: corrupt.id } }))
+      .deliveryState,
+    'blocked',
+  );
+  assert.equal(
+    await db.documentDownloadGrant.count({ where: { documentId: corrupt.id } }),
+    0,
+  );
+  await get('owner', link.signedUrl, 503);
+  assert.equal(
+    await db.documentEvent.count({
+      where: { documentId: corrupt.id, kind: 'INTEGRITY_CHECK_FAILED' },
+    }),
+    1,
+  );
+  assert.equal(
+    await db.auditLog.count({
+      where: { entityId: corrupt.id, action: 'document.integrity_failed' },
+    }),
+    1,
+  );
+  const upload = h.app.get(UploadDocumentUseCase);
+  const input = {
+    actor: {
+      userId: ids.owner,
+      status: 'active' as const,
+      roles: ['user'],
+      permissions: [],
+    },
+    uploadedBy: ids.owner,
+    requestKey: randomUUID(),
+    file: {
+      buffer: Buffer.from('fixture'),
+      size: 7,
+      originalName: 'test.pdf',
+      mimeType: 'application/pdf',
+    },
+  };
+  const saved = await upload.execute(input);
+  await assert.rejects(upload.execute(input), { status: 409 });
+  assert.equal(
+    await db.documentStorageOperation.count({
+      where: { requestKey: input.requestKey },
+    }),
+    1,
+  );
+  assert.equal(
+    (await db.document.findUniqueOrThrow({ where: { id: saved.document!.id } }))
+      .reviewStatus,
+    'not_requested',
+  );
+  const job = h.app.get(DocumentStorageOperations);
+  const op = await db.documentStorageOperation.update({
+    where: { documentId: saved.document!.id },
+    data: { state: 'uploaded', nextAttemptAt: new Date(0) },
+  });
+  h.storage.observedAsset = op.assetId!;
+  try {
+    await job.reconcile();
+  } finally {
+    h.storage.observedAsset = undefined;
+  }
+  assert.equal(
+    (
+      await db.documentStorageOperation.findUniqueOrThrow({
+        where: { id: op.id },
+      })
+    ).state,
+    'committed',
+  );
+  assert.equal(
+    await db.documentEvent.count({
+      where: { documentId: op.documentId, kind: 'STORAGE_RECONCILED' },
+    }),
+    1,
+  );
+  const pending = await job.begin({
+    userId: ids.owner,
+    requestKey: randomUUID(),
+    checksum: privateObject.checksum,
+    fileSize: 7,
+  });
+  const where = { id: pending.id };
+  const due = () =>
+    db.documentStorageOperation.update({
+      where,
+      data: { nextAttemptAt: new Date(0) },
+    });
+  const state = () => db.documentStorageOperation.findUniqueOrThrow({ where });
+  h.storage.inspectFailure = true;
+  try {
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      await due();
+      await job.reconcile();
+      const row = await state();
+      assert.equal(row.attempts, attempt);
+      assert.equal(
+        row.state,
+        attempt === 4 ? 'reconciliation_required' : 'retry_pending',
+      );
+      assert.ok(row.nextAttemptAt.getTime() > Date.now());
+    }
+  } finally {
+    h.storage.inspectFailure = false;
+  }
+  assert.equal(
+    await db.document.count({ where: { id: pending.documentId } }),
+    0,
+  );
+}
+
+async function historyRaces(c: Checks, id: string) {
+  const { db, ids, h, tokens, put } = c;
+  const where = { documentId: id };
+  await assert.rejects(
+    db.documentReview.updateMany({ where, data: { notes: 'overwrite' } }),
+  );
+  await assert.rejects(
+    db.documentVersion.updateMany({ where, data: { fileSize: 900 } }),
+  );
+  await assert.rejects(db.documentEvent.deleteMany({ where }));
+  await assert.rejects(
+    db.document.update({ where: { id }, data: { reviewStatus: 'pending' } }),
+  );
+  const target = await db.document.create({
+    data: {
+      ...file,
+      ...privateObject,
+      objectKey: randomUUID(),
+      uploadedBy: ids.owner,
+      reviewRequested: true,
+      reviewStatus: 'pending',
+    },
+  });
+  const path = root + '/' + target.id;
+  await db.$executeRawUnsafe(
+    `ALTER TABLE "AuditLog" ADD CONSTRAINT "block_doc_review" CHECK (action<>'document.verified') NOT VALID`,
+  );
+  try {
+    await put('verifier', path + '/verify', {}, 500);
+  } finally {
+    await db.$executeRawUnsafe(
+      'ALTER TABLE "AuditLog" DROP CONSTRAINT "block_doc_review"',
+    );
+  }
+  assert.equal(
+    await db.documentReview.count({ where: { documentId: target.id } }),
+    0,
+  );
+  assert.equal(
+    (await db.document.findUniqueOrThrow({ where: { id: target.id } }))
+      .reviewStatus,
+    'pending',
+  );
+  const send = (suffix: string) =>
+    request(h.app.getHttpServer())
+      .put(path + suffix)
+      .set('Authorization', tokens.verifier)
+      .send(suffix === '/reject' ? { reason: 'Reject' } : {});
+  const outcomes = await Promise.all([send('/verify'), send('/reject')]);
+  assert.deepEqual(outcomes.map((o) => o.status).sort(), [200, 409]);
+  assert.equal(
+    await db.documentReview.count({ where: { documentId: target.id } }),
+    1,
+  );
+  const requestKey = randomUUID();
+  await db.$executeRawUnsafe(
+    `ALTER TABLE "Document" ADD CONSTRAINT "fail_doc_insert" CHECK ("fileName"<>'fail.pdf') NOT VALID`,
+  );
+  try {
+    await assert.rejects(
+      h.app.get(UploadDocumentUseCase).execute({
+        requestKey,
+        actor: {
+          userId: ids.owner,
+          status: 'active',
+          roles: ['user'],
+          permissions: [],
+        },
+        uploadedBy: ids.owner,
+        file: {
+          buffer: Buffer.from('fixture'),
+          size: 7,
+          originalName: 'fail.pdf',
+          mimeType: 'application/pdf',
+        },
+      }),
+    );
+  } finally {
+    await db.$executeRawUnsafe(
+      'ALTER TABLE "Document" DROP CONSTRAINT "fail_doc_insert"',
+    );
+  }
+  const failed = await db.documentStorageOperation.findFirstOrThrow({
+    where: { requestKey },
+  });
+  assert.equal(failed.state, 'failed');
+  assert.ok(failed.assetId);
+  await db.documentStorageOperation.update({
+    where: { id: failed.id },
+    data: { nextAttemptAt: new Date(0) },
+  });
+  await h.app.get(DocumentStorageOperations).reconcile();
+  assert.equal(
+    (
+      await db.documentStorageOperation.findUniqueOrThrow({
+        where: { id: failed.id },
+      })
+    ).state,
+    'reconciliation_required',
+  );
+  assert.equal(
+    await db.document.count({ where: { id: failed.documentId } }),
+    0,
+  );
 }

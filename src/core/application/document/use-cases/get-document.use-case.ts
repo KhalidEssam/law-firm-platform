@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { Readable, Writable } from 'node:stream';
+import { IntegrityError } from '../private-file';
 import {
   BadRequestException,
   Inject,
@@ -21,6 +24,7 @@ import {
   DOCUMENT_REPOSITORY,
   type IDocumentRepository,
   type StoredFile,
+  type HistoryView,
 } from '../../../domain/document/ports/document.repository';
 import { DocumentStorageService } from '../services/storage/document-storage.service';
 import { DocumentAccessPolicy as Policy } from '../document-access.policy';
@@ -42,11 +46,16 @@ export function exactSize(expected: number) {
   return new Transform({
     transform(chunk: Buffer, _enc, done) {
       bytes += chunk.length;
-      if (bytes > expected) return done(new Error('Invalid document size'));
+      if (bytes > expected)
+        return done(new IntegrityError('Invalid document size'));
       done(null, chunk);
     },
     flush(done) {
-      done(bytes === expected ? undefined : new Error('Incomplete document'));
+      done(
+        bytes === expected
+          ? undefined
+          : new IntegrityError('Incomplete document'),
+      );
     },
   });
 }
@@ -101,6 +110,35 @@ export class GetDocumentUseCase {
     await this.repository.audit(actor, id, 'metadata_viewed');
     return metadata(file);
   }
+  async history(
+    actor: Actor,
+    id: string,
+    view: HistoryView,
+    { offset = '0', limit = '50', ...query }: Query,
+  ) {
+    Policy.id(id);
+    requireActiveActor(actor);
+    if (
+      typeof offset !== 'string' ||
+      !/^(0|[1-9]\d{0,4})$/.test(offset) ||
+      typeof limit !== 'string' ||
+      !/^([1-9]\d?|100)$/.test(limit)
+    )
+      throw new BadRequestException();
+    const parent = Policy.parent(query);
+    if (parent) await this.one(actor, id, parent);
+    const result = await this.repository.history(
+      actor,
+      id,
+      view,
+      parent,
+      Number(offset),
+      Number(limit),
+    );
+    // Recheck visibility after reading so a concurrent reassignment cannot expose data.
+    if (parent) await this.one(actor, id, parent);
+    return result;
+  }
   async getSignedUrl(actor: Actor, id: string, { expiresIn, ...query }: Query) {
     const ttl = Policy.seconds(expiresIn);
     const parent = Policy.parent(query);
@@ -144,14 +182,37 @@ export class GetDocumentUseCase {
     };
     res.once('close', disconnect);
     const timer = setTimeout(abort, 30000);
-    let authorized = false;
+
     try {
       const file = await this.one(actor, id, parent);
       requirePrivate(file);
       if (inline && !metadata(file).canPreview) throw new ForbiddenException();
       await this.repository.authorize(actor, id, binding(parent), grant);
-      authorized = true;
-      const source = await this.storage.openPrivate(file, controller.signal);
+
+      const bytes = Buffer.alloc(file.fileSize);
+      try {
+        const source = await this.storage.openPrivate(file, controller.signal);
+        let position = 0;
+        await pipeline(
+          source,
+          exactSize(file.fileSize),
+          new Writable({
+            write(chunk: Buffer, _enc, done) {
+              position += chunk.copy(bytes, position);
+              done();
+            },
+          }),
+          { signal: controller.signal },
+        );
+        if (createHash('sha256').update(bytes).digest('hex') !== file.checksum)
+          throw new IntegrityError();
+      } catch (error) {
+        if (error instanceof IntegrityError && file.checksum)
+          await this.repository.integrityFailure(actor, id, file.checksum);
+        throw error;
+      }
+      requirePrivate(await this.one(actor, id, parent));
+      controller.signal.throwIfAborted();
       res.set({
         'Cache-Control': 'private, no-store, max-age=0',
         'X-Content-Type-Options': 'nosniff',
@@ -168,7 +229,7 @@ export class GetDocumentUseCase {
           '"',
         'Content-Length': String(file.fileSize),
       });
-      await pipeline(source, exactSize(file.fileSize), res, {
+      await pipeline(Readable.from([bytes]), res, {
         signal: controller.signal,
       });
     } catch (error) {
@@ -184,7 +245,7 @@ export class GetDocumentUseCase {
         if (!res.destroyed) res.destroy();
         return;
       }
-      if (!authorized && denied) throw error;
+      if (denied) throw error;
       throw new ServiceUnavailableException('Private delivery unavailable');
     } finally {
       clearTimeout(timer);

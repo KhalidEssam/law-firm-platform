@@ -8,6 +8,7 @@ import type {
   StoredFile,
   PrivateIdentity,
 } from '../../domain/document/ports/document.repository';
+export class IntegrityError extends Error {}
 export function identity(file: Partial<StoredFile>): PrivateIdentity | null {
   const {
     storageProvider,
@@ -18,6 +19,8 @@ export function identity(file: Partial<StoredFile>): PrivateIdentity | null {
     deliveryState,
   } = file;
   if (
+    !file.checksum ||
+    !/^[0-9a-f]{64}$/.test(file.checksum) ||
     storageProvider !== String(StorageProvider.CLOUDINARY) ||
     deliveryState !== 'private' ||
     deliveryMode !== 'authenticated' ||

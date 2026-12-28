@@ -1,3 +1,5 @@
+import { DocumentAccessPolicy as DocumentPolicy } from '../document/document-access.policy';
+import type { ChangeContext } from '../../domain/document/ports/document.repository';
 import { documentAudit } from '../document/document-access.policy';
 import {
   Injectable,
@@ -413,11 +415,20 @@ export class SupportTicketAccessPolicy {
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
     correlationId?: string,
+    review?: ChangeContext,
   ) {
     return this.withTicket(actor, { id }, 'manage-file', async (tx, s, r) => {
       requireAccess(r.can(['admin'], 'documents:' + action));
       checkId(fileId);
-      if (!(await tx.changeFile(id, fileId, action)))
+      if (
+        !(await tx.changeFile(id, fileId, action, {
+          ...review,
+          actorId: actor.userId,
+          correlationId: DocumentPolicy.correlation(
+            review?.correlationId ?? correlationId,
+          ),
+        }))
+      )
         throw new NotFoundException();
       const saved = await tx.save(s, s.ticket);
       await tx.record(

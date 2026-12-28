@@ -1479,7 +1479,100 @@ model DocumentDownloadGrant {
   @@index([documentId])
 }
 
+enum DocumentReviewStatus {
+  unknown
+  not_requested
+  pending
+  verified
+  rejected
+  expired
+}
+
+enum DocumentOperationState {
+  pending
+  uploading
+  uploaded
+  committed
+  failed
+  retry_pending
+  reconciliation_required
+}
+
+model DocumentStorageOperation {
+  id String @id
+  userId String
+  requestKey String
+  documentId String @unique
+  objectKey String @unique
+  checksum String
+  fileSize Int
+  requestType String?
+  requestId String?
+  state DocumentOperationState @default(pending)
+  attempts Int @default(0)
+  nextAttemptAt DateTime
+  assetId String?
+  storageVersion String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId,requestKey])
+  @@index([state,nextAttemptAt])
+}
+
+model DocumentVersion {
+  documentId String
+  version Int
+  document Document @relation(fields:[documentId],references:[id],onDelete:Restrict)
+  fileType String
+  fileSize Int
+  category String?
+  checksum String?
+  storageProvider String?
+  objectKey String?
+  assetId String?
+  resourceType String?
+  deliveryMode String?
+  storageVersion String?
+  uploadedAt DateTime
+  events DocumentEvent[]
+  reviews DocumentReview[]
+  @@id([documentId,version])
+}
+
+model DocumentEvent {
+  sequence BigInt @id @default(autoincrement())
+  documentId String
+  version Int
+  file DocumentVersion @relation(fields:[documentId,version],references:[documentId,version],onDelete:Restrict)
+  actorId String?
+  kind String
+  correlationId String?
+  at DateTime @default(now())
+  @@index([documentId,sequence])
+}
+
+model DocumentReview {
+  id String @id @default(uuid())
+  documentId String
+  version Int
+  file DocumentVersion @relation(fields:[documentId,version],references:[documentId,version],onDelete:Restrict)
+  revision Int
+  reviewerId String
+  previous DocumentReviewStatus
+  decision DocumentReviewStatus
+  reason String?
+  notes String?
+  correlationId String
+  reviewedAt DateTime @default(now())
+  @@unique([documentId,revision])
+}
+
 model Document {
+  versions DocumentVersion[]
+  currentVersion Int @default(1)
+  reviewRevision Int @default(0)
+  checksum String?
+  assetId String?
   storageProvider String?
   objectKey String?
   resourceType String?
@@ -1488,7 +1581,9 @@ model Document {
   deliveryState String @default("legacy")
   serviceAudience String?
   category String?
-  reviewStatus String @default("pending")
+  legacyIsVerified Boolean?
+  legacyReviewStatus String?
+  reviewStatus DocumentReviewStatus @default(not_requested)
   reviewRequested Boolean @default(false)
   ticketAudience TicketAudience?
   litigationAudience LitigationAudience?
@@ -1496,7 +1591,7 @@ model Document {
   id         String @id @default(uuid())
   uploadedBy String
   fileName   String
-  fileUrl    String
+  fileUrl    String?
   fileType   String
   fileSize   Int
 

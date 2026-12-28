@@ -1,3 +1,4 @@
+import type { ChangeContext } from '../../document/ports/document.repository';
 import type {
   LitigationCase,
   LitigationSettlement,
@@ -45,7 +46,10 @@ export interface CaseFile {
   uploadedBy: string;
   fileName: string;
   fileType: string;
-  fileUrl: string;
+  fileUrl?: string | null;
+  assetId?: string | null;
+  checksum?: string | null;
+  category?: string | null;
   storageProvider?: string | null;
   objectKey?: string | null;
   resourceType?: string | null;
@@ -100,6 +104,7 @@ export interface LitigationTransaction {
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    context: ChangeContext,
   ): Promise<boolean>;
 }
 export interface ILitigationUnitOfWork {

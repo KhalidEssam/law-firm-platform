@@ -1,3 +1,4 @@
+import { recordLifecycle } from '../document/document-history';
 import { ConflictException } from '@nestjs/common';
 // ============================================
 // CONSULTATION REQUEST PRISMA REPOSITORY
@@ -46,7 +47,6 @@ import {
   Document,
   DocumentId,
   FileName,
-  FileUrl,
   FileSize,
   RequestMessage,
   MessageId,
@@ -248,6 +248,8 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
     consultationId: string,
     id: string,
     action: 'delete' | 'restore',
+    actorId: string,
+    correlationId: string,
   ) {
     const { count } = await this.prisma.document.updateMany({
       where: {
@@ -263,9 +265,13 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
       data: { deletedAt: action === 'restore' ? null : new Date() },
     });
     if (count)
-      await this.prisma.documentDownloadGrant.deleteMany({
-        where: { documentId: id },
-      });
+      await recordLifecycle(
+        this.prisma,
+        [id],
+        actorId,
+        action === 'restore' ? 'DOCUMENT_RESTORED' : 'DOCUMENT_SOFT_DELETED',
+        correlationId,
+      );
     return count === 1;
   }
   files(consultationId: string, id?: string) {
@@ -299,6 +305,7 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
       data: { consultationId, reviewRequested: false },
     });
     if (!count) return null;
+    await recordLifecycle(this.prisma, [id], userId, 'DOCUMENT_ATTACHED');
     const row = await this.prisma.document.findUniqueOrThrow({ where: { id } });
     return this.toDocumentDomain(row);
   }
@@ -708,7 +715,7 @@ export class ConsultationRequestRepository implements ConsultationTransaction {
       consultationId: ConsultationId.create(data.consultationId),
       uploadedBy: UserId.create(data.uploadedBy),
       fileName: FileName.create(data.fileName),
-      fileUrl: FileUrl.create(data.fileUrl),
+
       fileType: data.fileType,
       fileSize: FileSize.create(data.fileSize),
       description: data.description ?? undefined,

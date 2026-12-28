@@ -19,7 +19,8 @@ export interface DocumentProps {
   reviewRequested?: boolean;
   uploadedBy: string;
   fileName: string;
-  fileUrl: string;
+  fileUrl?: string;
+  assetId?: string;
   fileType: string; // MIME type
   fileSize: number; // bytes
 
@@ -63,7 +64,10 @@ export class Document extends AggregateRoot<DocumentProps> {
     return this.props.fileName;
   }
 
-  get fileUrl(): string {
+  get assetId() {
+    return this.props.assetId;
+  }
+  get fileUrl() {
     return this.props.fileUrl;
   }
 
@@ -239,6 +243,7 @@ export class Document extends AggregateRoot<DocumentProps> {
    * Mark document as expired
    */
   public markExpired(): void {
+    this.props.isVerified = false;
     this.props.verificationStatus = DocumentVerificationStatus.EXPIRED;
   }
 

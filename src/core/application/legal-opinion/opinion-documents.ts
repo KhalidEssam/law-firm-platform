@@ -1,3 +1,5 @@
+import { DocumentAccessPolicy as DocumentPolicy } from '../document/document-access.policy';
+import type { ChangeContext } from '../../domain/document/ports/document.repository';
 import { documentAudit } from '../document/document-access.policy';
 import {
   Injectable,
@@ -60,11 +62,20 @@ export class OpinionDocuments {
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
     correlationId?: string,
+    review?: ChangeContext,
   ) {
     requirePermission(actor, ['admin'], 'documents:' + action);
     if (!fileId?.trim()) throw new NotFoundException();
     return this.access.withOpinion(actor, id, 'manage-file', async (tx) => {
-      if (!(await tx.changeFile(id, fileId, action)))
+      if (
+        !(await tx.changeFile(id, fileId, action, {
+          ...review,
+          actorId: actor.userId,
+          correlationId: DocumentPolicy.correlation(
+            review?.correlationId ?? correlationId,
+          ),
+        }))
+      )
         throw new NotFoundException();
       await tx.audit(id, actor.userId, 'document-' + action, {
         documentId: fileId,

@@ -30,7 +30,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 and DOC-01/02 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 and DOC-01/02/03 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {

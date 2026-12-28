@@ -1,3 +1,8 @@
+import {
+  STORAGE_OPERATIONS,
+  type StorageOperations,
+} from '../../../domain/document/ports/document.repository';
+import { createHash, randomUUID } from 'node:crypto';
 import { SupportTicketAccessPolicy } from '../../support-ticket/support-ticket-access.policy';
 import {
   requireActiveActor,
@@ -34,6 +39,7 @@ import { DocumentAccessPolicy as Policy } from '../document-access.policy';
 
 export interface UploadDocumentDTO {
   actor: AuthorizationActor;
+  requestKey?: string;
   uploadedBy: string;
   file: {
     buffer: Buffer;
@@ -59,6 +65,7 @@ export interface UploadDocumentResult {
 @Injectable()
 export class UploadDocumentUseCase {
   constructor(
+    @Inject(STORAGE_OPERATIONS) private readonly operations: StorageOperations,
     private readonly opinions: OpinionDocuments,
     private readonly litigation: LitigationDocuments,
     private readonly tickets: SupportTicketAccessPolicy,
@@ -154,41 +161,74 @@ export class UploadDocumentUseCase {
       );
     }
 
-    // Check if storage is available
-    const uploadResult = await this.storageService.upload({
-      buffer: dto.file.buffer,
-      fileName: dto.file.originalName,
-      mimeType: dto.file.mimeType,
-    });
-    if (!uploadResult.success) throw new ServiceUnavailableException();
-    const document = Document.create({
-      resourceType: uploadResult.resourceType,
-      deliveryMode: uploadResult.deliveryMode,
-      storageVersion: uploadResult.storageVersion,
-      reviewRequested: dto.reviewRequested,
-      uploadedBy: dto.uploadedBy,
-      fileName: dto.file.originalName,
-      // The legacy consultation entity still requires a valid URL. Never persist a delivery URL.
-      fileUrl: 'https://private.invalid/document',
-      fileType: dto.file.mimeType,
+    if (dto.requestKey !== undefined) Policy.id(dto.requestKey);
+    if (!this.storageService.hasAvailableProvider())
+      throw new ServiceUnavailableException();
+    const checksum = createHash('sha256').update(dto.file.buffer).digest('hex');
+    const operation = await this.operations.begin({
+      userId: dto.actor.userId,
+      requestKey: dto.requestKey ?? randomUUID(),
+      checksum,
       fileSize: dto.file.size,
-      storageProvider: uploadResult.provider,
-      publicId: uploadResult.publicId,
-      category: dto.category,
-      description: dto.description,
-      ...this.getRequestAssociation(dto.requestType, dto.requestId),
-      isVerified: false,
-      verificationStatus: DocumentVerificationStatus.PENDING,
-      uploadedAt: new Date(),
+      requestType: dto.requestType,
+      requestId: dto.requestId,
     });
-    requirePrivate(document);
-    if (ticket) await this.tickets.upload(dto.actor, dto.requestId, document);
-    else if (litigation)
-      await this.litigation.upload(dto.actor, dto.requestId, document);
-    else if (opinion)
-      await this.opinions.upload(dto.actor, dto.requestId, document);
-    else await this.repository.create(dto.actor, document);
-    return { success: true, document };
+    try {
+      const uploadResult = await this.storageService.upload({
+        objectKey: operation.objectKey,
+        buffer: dto.file.buffer,
+        fileName: dto.file.originalName,
+        mimeType: dto.file.mimeType,
+      });
+      if (
+        !uploadResult.success ||
+        uploadResult.publicId !== operation.objectKey ||
+        !uploadResult.storageVersion
+      )
+        throw new ServiceUnavailableException();
+      const document = Document.create(
+        {
+          checksum,
+          assetId: uploadResult.assetId,
+          resourceType: uploadResult.resourceType,
+          deliveryMode: uploadResult.deliveryMode,
+          storageVersion: uploadResult.storageVersion,
+          reviewRequested: dto.reviewRequested,
+          uploadedBy: dto.uploadedBy,
+          fileName: dto.file.originalName,
+          fileType: dto.file.mimeType,
+          fileSize: dto.file.size,
+          storageProvider: uploadResult.provider,
+          publicId: uploadResult.publicId,
+          category: dto.category,
+          description: dto.description,
+          ...this.getRequestAssociation(dto.requestType, dto.requestId),
+          isVerified: false,
+          verificationStatus:
+            dto.reviewRequested || dto.requestId
+              ? DocumentVerificationStatus.PENDING
+              : DocumentVerificationStatus.NOT_REQUESTED,
+          uploadedAt: new Date(),
+        },
+        operation.documentId,
+      );
+      requirePrivate(document);
+      await this.operations.uploaded(
+        operation.id,
+        uploadResult.storageVersion,
+        uploadResult.assetId,
+      );
+      if (ticket) await this.tickets.upload(dto.actor, dto.requestId, document);
+      else if (litigation)
+        await this.litigation.upload(dto.actor, dto.requestId, document);
+      else if (opinion)
+        await this.opinions.upload(dto.actor, dto.requestId, document);
+      else await this.repository.create(dto.actor, document);
+      return { success: true, document };
+    } catch (error) {
+      await this.operations.failed(operation.id);
+      throw error;
+    }
   }
   private getRequestAssociation(
     requestType?: DocumentRequestType,

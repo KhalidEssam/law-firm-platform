@@ -3,11 +3,16 @@ import type { UploadResult } from '../../../../domain/document/value-objects/doc
 import type { PrivateIdentity } from '../../../../domain/document/ports/document.repository';
 export interface FileUploadInput {
   buffer: Buffer;
+  objectKey?: string;
   fileName: string;
   mimeType: string;
 }
 export interface IStorageProvider {
   isConfigured(): boolean;
+  inspect(
+    key: string,
+    size: number,
+  ): Promise<{ assetId?: string; storageVersion: string }>;
   upload(input: FileUploadInput): Promise<UploadResult>;
   openPrivate(
     file: PrivateIdentity,

@@ -8,7 +8,17 @@ export type PrivateIdentity = {
   storageVersion: string;
   deliveryState: string;
 };
+export type ChangeContext = {
+  actorId: string;
+  correlationId: string;
+  decision?: 'verified' | 'rejected' | 'pending' | 'expired';
+  notes?: string;
+  reason?: string;
+};
 export type StoredFile = {
+  checksum?: string | null;
+  assetId?: string | null;
+
   id: string;
   fileName: string;
   fileType: string;
@@ -34,7 +44,26 @@ export type AccessEvent =
   | 'download_completed'
   | 'download_denied'
   | 'temporary_access_issued';
+export type HistoryView = 'history' | 'versions' | 'reviews';
+export type HistoryParent = {
+  key:
+    | 'consultationId'
+    | 'serviceRequestId'
+    | 'legalOpinionId'
+    | 'litigationCaseId'
+    | 'supportTicketId';
+  id: string;
+};
 export interface IDocumentRepository {
+  history(
+    actor: Actor,
+    id: string,
+    view: HistoryView,
+    parent: HistoryParent | undefined,
+    offset: number,
+    limit: number,
+  ): Promise<{ data: object[]; total: number }>;
+
   checkServiceUpload(actor: Actor, id: string): Promise<void>;
   create(actor: Actor, file: Document): Promise<void>;
   files(actor: Actor, serviceId?: string, id?: string): Promise<StoredFile[]>;
@@ -52,7 +81,7 @@ export interface IDocumentRepository {
   review(
     actor: Actor,
     id: string,
-    verified: boolean,
+    context: ChangeContext,
     serviceId?: string,
   ): Promise<void>;
   issue(
@@ -67,5 +96,23 @@ export interface IDocumentRepository {
     scope: string,
     grant?: string,
   ): Promise<void>;
+  integrityFailure(actor: Actor, id: string, checksum: string): Promise<void>;
   audit(actor: Actor, id: string, event: AccessEvent): Promise<void>;
+}
+
+export const STORAGE_OPERATIONS = Symbol('StorageOperations');
+export type UploadIntent = {
+  userId: string;
+  requestKey: string;
+  checksum: string;
+  fileSize: number;
+  requestType?: string;
+  requestId?: string;
+};
+export interface StorageOperations {
+  begin(
+    intent: UploadIntent,
+  ): Promise<{ id: string; objectKey: string; documentId: string }>;
+  uploaded(id: string, version: string, assetId?: string): Promise<void>;
+  failed(id: string): Promise<void>;
 }

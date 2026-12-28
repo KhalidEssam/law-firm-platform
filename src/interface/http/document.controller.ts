@@ -12,6 +12,7 @@ import type { AuthorizationActor } from '../../core/application/auth/authorizati
 
 import {
   Controller,
+  Headers,
   Res,
   Header,
   Req,
@@ -102,6 +103,7 @@ export class DocumentController {
     @Body('category') category?: string,
     @Body('description') description?: string,
     @Body('reviewRequested') review?: string,
+    @Headers('idempotency-key') requestKey?: string,
   ) {
     if (!file) {
       throw new BadRequestException('File is required');
@@ -110,6 +112,7 @@ export class DocumentController {
     if (review !== undefined && review !== 'true' && review !== 'false')
       throw new BadRequestException();
     const result = await this.uploadDocument.execute({
+      requestKey,
       reviewRequested: review === 'true',
       uploadedBy: actor.userId,
       actor,
@@ -153,6 +156,7 @@ export class DocumentController {
     @Body('category') category?: string,
     @Body('description') description?: string,
     @Body('reviewRequested') review?: string,
+    @Headers('idempotency-key') requestKey?: string,
   ) {
     if (!file) {
       throw new BadRequestException('File is required');
@@ -161,6 +165,7 @@ export class DocumentController {
     if (review !== undefined && review !== 'true' && review !== 'false')
       throw new BadRequestException();
     const result = await this.uploadDocument.execute({
+      requestKey,
       reviewRequested: review === 'true',
       uploadedBy: actor.userId,
       actor,
@@ -230,6 +235,27 @@ export class DocumentController {
   ) {
     return this.getDocument.getSignedUrl(actor, id, query);
   }
+  @Get(':id/history') @Header('Cache-Control', 'private, no-store') history(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.getDocument.history(actor, id, 'history', query);
+  }
+  @Get(':id/versions') @Header('Cache-Control', 'private, no-store') versions(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.getDocument.history(actor, id, 'versions', query);
+  }
+  @Get(':id/reviews') @Header('Cache-Control', 'private, no-store') reviews(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.getDocument.history(actor, id, 'reviews', query);
+  }
   @Get(':id/download')
   download(
     @CurrentUser() actor: AuthorizationActor,
@@ -253,8 +279,20 @@ export class DocumentController {
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
     @Query() query: Record<string, unknown>,
+    @Body('notes') notes: string,
+    @Body('action') action: string,
+    @Req() req: Request,
   ) {
-    return this.verifyDocument.change(actor, id, query, true);
+    return this.verifyDocument.change(
+      actor,
+      id,
+      query,
+      true,
+      undefined,
+      notes,
+      action,
+      req.correlationId,
+    );
   }
   @Put(':id/reject')
   @Roles('admin', 'verifier')
@@ -264,8 +302,19 @@ export class DocumentController {
     @Param('id') id: string,
     @Query() query: Record<string, unknown>,
     @Body('reason') reason: string,
+    @Body('notes') notes: string,
+    @Req() req: Request,
   ) {
-    return this.verifyDocument.change(actor, id, query, false, reason);
+    return this.verifyDocument.change(
+      actor,
+      id,
+      query,
+      false,
+      reason,
+      notes,
+      undefined,
+      req.correlationId,
+    );
   }
   @Put('verify/bulk')
   @Roles('admin', 'verifier')

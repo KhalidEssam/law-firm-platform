@@ -28,9 +28,20 @@ export async function fingerprint(
   db: Prisma.TransactionClient,
   beforeMigration = false,
   beforeDelivery = false,
+  beforeHistory = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter(
+      (t) =>
+        !beforeHistory ||
+        ![
+          'DocumentEvent',
+          'DocumentReview',
+          'DocumentVersion',
+          'DocumentStorageOperation',
+        ].includes(t),
+    )
     .filter((t) => !beforeDelivery || t !== 'DocumentDownloadGrant')
     .filter(
       (t) =>
@@ -58,10 +69,12 @@ export async function database(
         const root = join(__dirname, '../../prisma/migrations');
         for (const name of readdirSync(root)
           .filter((n) => /^\d/.test(n))
-          .sort())
-          await client.query(
-            readFileSync(join(root, name, 'migration.sql'), 'utf8'),
-          );
+          .sort()) {
+          const sql = readFileSync(join(root, name, 'migration.sql'), 'utf8');
+          if (name.endsWith('_document_history'))
+            await rehearseHistory(client, sql);
+          await client.query(sql);
+        }
       } finally {
         await client.end();
       }
@@ -108,7 +121,17 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"DocumentDownloadGrant"') IS NOT NULL AS ready`
     )[0].ready;
-    const before = await fingerprint(db, pending, deliveryPending);
+    const historyPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"DocumentVersion"') IS NOT NULL AS ready`
+    )[0].ready;
+    const before = await fingerprint(
+      db,
+      pending,
+      deliveryPending,
+      historyPending,
+    );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
       db.$transaction(
@@ -164,6 +187,20 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          if (historyPending) {
+            const migration = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261228100000_document_history/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of migration
+              .split(/;(?=(?:[^$]*\$doc\$[^$]*\$doc\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -199,7 +236,10 @@ export async function database(
         return true;
       },
     );
-    assert.deepEqual(await fingerprint(db, pending, deliveryPending), before);
+    assert.deepEqual(
+      await fingerprint(db, pending, deliveryPending, historyPending),
+      before,
+    );
     assert.deepEqual(await sequence(), original);
     console.log('Local rollback verified across', before.length, 'tables');
   } finally {
@@ -378,3 +418,41 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
   return { ids, tokens, subjects, roleId, catalog };
 }
 export type Actors = Awaited<ReturnType<typeof actors>>;
+
+async function rehearseHistory(client: Client, migration: string) {
+  await client.query('BEGIN');
+  try {
+    await client.query(`INSERT INTO "User"(id,email,username,"updatedAt") VALUES ('legacy','fixture@invalid.test','fixture',now());
+INSERT INTO "Document"(id,"uploadedBy","fileName","fileUrl","fileType","fileSize","isVerified","reviewStatus") VALUES
+('1','legacy','file','https://invalid.test','application/pdf',7,true,'pending'),
+('2','legacy','file','https://invalid.test','application/pdf',7,false,'rejected'),
+('3','legacy','file','https://invalid.test','application/pdf',7,false,'pending'),
+('4','legacy','file','https://invalid.test','application/pdf',7,true,'rejected')`);
+    await client.query(migration);
+    const rows = await client.query(
+      `SELECT d."reviewStatus",v.checksum FROM "Document" d JOIN "DocumentVersion" v ON d.id=v."documentId" ORDER BY d.id`,
+    );
+    assert.deepEqual(
+      rows.rows.map((r: { reviewStatus: string }) => r.reviewStatus),
+      ['verified', 'rejected', 'unknown', 'unknown'],
+    );
+    assert.ok(
+      rows.rows.every((r: { checksum: string | null }) => r.checksum === null),
+    );
+    assert.equal(
+      (await client.query('SELECT * FROM "DocumentReview"')).rowCount,
+      0,
+    );
+    assert.equal(
+      (
+        await client.query(
+          'SELECT * FROM "DocumentEvent" WHERE "actorId" IS NULL',
+        )
+      ).rowCount,
+      4,
+    );
+    console.log('DOC-03 historical rehearsal passed');
+  } finally {
+    await client.query('ROLLBACK');
+  }
+}

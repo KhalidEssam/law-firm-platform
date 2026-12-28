@@ -133,7 +133,7 @@ export interface DocumentProps {
   consultationId: ConsultationId;
   uploadedBy: UserId;
   fileName: FileName;
-  fileUrl: FileUrl;
+  fileUrl?: FileUrl;
   fileType: string;
   fileSize: FileSize;
   description?: string;
@@ -153,7 +153,7 @@ export class Document {
     consultationId: ConsultationId;
     uploadedBy: UserId;
     fileName: FileName;
-    fileUrl: FileUrl;
+    fileUrl?: FileUrl;
     fileType: string;
     fileSize: FileSize;
     description?: string;
@@ -194,7 +194,7 @@ export class Document {
     return this.props.fileName;
   }
 
-  get fileUrl(): FileUrl {
+  get fileUrl() {
     return this.props.fileUrl;
   }
 

@@ -1,4 +1,5 @@
-import { requirePrivate } from '../../../core/application/document/private-file';
+import { saveDocument, changeAttachment } from '../document/document-history';
+import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { eligibleProfessional } from '../shared/eligible-professional';
 import { LegalOpinionRequest } from '../../../core/domain/legal-opinion/entities/legal-opinion-request.entity';
 import { OpinionRequestId } from '../../../core/domain/legal-opinion/value-objects/opinion-requestid.vo';
@@ -339,55 +340,27 @@ export class OpinionRepository implements OpinionTransaction {
     opinionAudience: Audience,
     file: OpinionFile,
   ) {
-    const {
-      id,
-      uploadedBy,
-      fileName,
-      fileType,
-      fileSize,
-      fileUrl,
-      description,
-      uploadedAt,
-    } = file;
-    await this.db.document.create({
-      data: {
-        ...requirePrivate(file),
-        id,
-        legalOpinionId,
-        opinionAudience,
-        uploadedBy,
-        fileName,
-        fileType,
-        fileSize,
-        fileUrl,
-        description,
-        uploadedAt,
-      },
-    });
+    await saveDocument(this.db, file, { legalOpinionId, opinionAudience });
   }
   async changeFile(
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    ctx: ChangeContext,
   ) {
-    const { count } = await this.db.document.updateMany({
-      where: {
+    return changeAttachment(
+      this.db,
+      {
         ...this.fileScope(id),
         id: fileId,
         legalOpinion: { deletedAt: null },
         deletedAt: action === 'restore' ? { not: null } : null,
         opinionAudience: { not: null },
       },
-      data:
-        action === 'verify'
-          ? { isVerified: true }
-          : { deletedAt: action === 'restore' ? null : new Date() },
-    });
-    if (count && action !== 'verify')
-      await this.db.documentDownloadGrant.deleteMany({
-        where: { documentId: fileId },
-      });
-    return count === 1;
+      fileId,
+      action,
+      ctx,
+    );
   }
 
   private details(opinion: LegalOpinionRequest) {

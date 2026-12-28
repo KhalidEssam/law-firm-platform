@@ -1,3 +1,4 @@
+import type { ChangeContext } from '../../document/ports/document.repository';
 import type { SupportTicket } from '../entities/support-ticket.entity';
 import type { TicketCategoryEnum } from '../value-objects/ticket-category.vo';
 import type { TicketStatusEnum } from '../value-objects/ticket-status.vo';
@@ -44,7 +45,10 @@ export type TicketFile = {
   id: string;
   uploadedBy: string;
   fileName: string;
-  fileUrl: string;
+  fileUrl?: string | null;
+  assetId?: string | null;
+  checksum?: string | null;
+  category?: string | null;
   storageProvider?: string | null;
   objectKey?: string | null;
   resourceType?: string | null;
@@ -118,6 +122,7 @@ export interface ISupportTicketRepository {
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    context: ChangeContext,
   ): Promise<boolean>;
 }
 export const SUPPORT_TICKET_UOW = Symbol('SUPPORT_TICKET_UOW');

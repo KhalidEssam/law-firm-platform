@@ -41,7 +41,7 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 
 - [ ] **DOC-01 · Prevent unbounded deletion.** [All nine phases](#doc-01-document-lifecycle) implemented locally. Keep open for staging, historical association review and grant alignment. Permanent purge is disabled.
 - [ ] **DOC-02 · Protect downloads.** [All nine phases](#doc-02-document-downloads) implemented locally. Keep open for staging, actual provider privacy checks, token and grant alignment, and revocation of historical public links.
-- [ ] **DOC-03 · Preserve document history.** Remains open. DOC-02 preserves storage identity for new files and tracks standalone and service review status. Reconcile legacy rows, preserve complete review and release history including timestamps and notes, add checksums and retry failed storage cleanup. Permanent purge remains disabled.
+- [ ] **DOC-03 · Preserve document history.** [All nine phases](#doc-03-document-history) implemented locally. Keep open for historical reconciliation, staging verification of provider recovery, role alignment and operational review. Permanent purge remains disabled.
 
 ## P0 · Financial integrity
 
@@ -521,6 +521,22 @@ The default financial controls deny settlement and paid benefit changes pending 
 | 8. Audit | Record metadata reads and grant issuance, download authorization, completion, denial and failure. Exclude private file details, provider keys and grant query strings. |
 | 9. Regression | [Signed HTTP suite](../test/support/document-access.ts) covers all 16 routes and all five parent types. [Unit tests](../src/core/application/document/private-file.spec.ts) exercise signing, provider failures, byte limits and metadata. |
 
+## DOC-03 document history
+
+**Open pending staging and historical reconciliation.** DOC-01 and DOC-02 remain open. Permanent purge stays disabled. See the [verification report and client contract](DOC_03_VERIFICATION_REPORT.md).
+
+| Phase | Implementation and evidence |
+|---|---|
+| 1. Inventory | [Read-only counts](../scripts/document-history-inventory.sql) found zero local documents. Four synthetic historical cases exercised the migration on disposable PostgreSQL. |
+| 2. Schema | [Migration](../prisma/migrations/20261228100000_document_history/migration.sql) preserves old review values, creates version, review, event and storage operation tables and checks agreement between review state and verification. Missing evidence remains unknown. |
+| 3. Persistence | [Shared transactional writer](../src/infrastructure/persistence/document/document-history.ts) stores category, digest and private identity on upload. Consultation attachment retains the existing version. New uploads omit placeholder URLs. |
+| 4. Reviews | Record a reviewer, timestamp, previous and new status, revision, correlation ID, reason and private notes. Prevent self-review and concurrent overwrites. Require explicit expiry and reopening for standalone and service reversals. |
+| 5. Integrity | Compute SHA-256 on upload. Check size and digest and reauthorize before returning bytes. Block mismatches and revoke grants. |
+| 6. History | Database triggers protect append-only version, event and review records. Lifecycle writes record upload, attachment, review, release, soft removal, restoration, integrity failure and reconciliation. |
+| 7. Recovery | [Worker](../src/infrastructure/persistence/document/document-storage-operations.ts) claims stale upload intents, probes provider metadata with bounded retries and quarantines unresolved objects. No destructive cleanup. |
+| 8. Read APIs | Added paginated history, versions and reviews under the current document scope. Redact storage identity and restrict notes to the authoring reviewer with current permission. |
+| 9. Regression | [Signed HTTP tests](../test/support/document-access.ts) passed all 19 document routes on both PostgreSQL setups. Competing decisions, tampering, immutable records, rollback and interrupted uploads were exercised. |
+
 ## Review log
 
 Add a row when an item is assigned, contained, changed, verified or explicitly deferred. Keep the item open while verification is pending.
@@ -560,3 +576,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | ACCESS-04 · Phases 1–9 | Codex | [Enforced provider organization boundaries](#access-04-provider-organization-boundaries). ACCESS-04 stays open pending staging. PROV-01 remains open. | Local working tree | Passed all 46 routes within 2,360 project and 2,371 disposable PostgreSQL requests. Passed 383 Jest tests, 4 HTTP tests, TypeScript, scoped lint and the Nest build. [Deployment dependencies and verification limits](ACCESS_04_VERIFICATION_REPORT.md). | 2026-12-28 |
 | DOC-01 · Phases 1–9 | Codex | [Scoped document deletion and restoration](#doc-01-document-lifecycle). DOC-01, DOC-02 and DOC-03 stay open. Permanent purge disabled. | Local working tree | All 15 routes passed within 2,466 project and 2,484 disposable PostgreSQL requests. Passed all four parent suites, 395 Jest tests, TypeScript, scoped lint and Nest build. [Rollout and remaining verification](DOC_01_VERIFICATION_REPORT.md). | 2026-12-28 |
 | DOC-02 · Phases 1–9 | Codex | [Private document access and delivery](#doc-02-document-downloads). DOC-01, DOC-02 and DOC-03 remain open. Permanent purge disabled. | Local working tree | All 16 routes passed within 2,560 project and 2,581 disposable PostgreSQL requests. Four parent suites, 417 Jest tests, TypeScript, scoped lint and Nest build passed. [Verification and staging checklist](DOC_02_VERIFICATION_REPORT.md). | 2026-12-28 |
+| DOC-03 · Phases 1–9 | Codex | [Preserved version and decision history](#doc-03-document-history). DOC-01, DOC-02 and DOC-03 stay open. Permanent purge disabled. | Local working tree | Passed 19/19 routes within 2,638 project and 2,662 disposable PostgreSQL requests, four parent suites, 428 Jest tests, TypeScript, Nest build, Prisma validation and scoped lint. [Evidence and remaining checks](DOC_03_VERIFICATION_REPORT.md). | 2026-12-28 |

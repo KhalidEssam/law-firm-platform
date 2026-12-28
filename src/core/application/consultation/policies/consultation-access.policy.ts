@@ -176,7 +176,15 @@ export class ConsultationAccessPolicy {
   ) {
     requirePermission(actor, ['admin'], 'documents:' + action);
     return this.withRecord(actor, id, 'manage-documents', async (tx) => {
-      if (!(await tx.changeDocument(id, documentId, action)))
+      if (
+        !(await tx.changeDocument(
+          id,
+          documentId,
+          action,
+          actor.userId,
+          correlationId,
+        ))
+      )
         throw new NotFoundException();
       await tx.audit(actor.userId, 'document-' + action, id, {
         documentId,

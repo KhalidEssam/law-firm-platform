@@ -42,6 +42,8 @@ export enum DocumentCategory {
  * Document verification status
  */
 export enum DocumentVerificationStatus {
+  NOT_REQUESTED = 'not_requested',
+  UNKNOWN = 'unknown',
   PENDING = 'pending',
   VERIFIED = 'verified',
   REJECTED = 'rejected',
@@ -114,6 +116,7 @@ export enum DocumentRequestType {
  * Upload result from storage provider
  */
 export interface UploadResult {
+  assetId?: string;
   resourceType?: string;
   deliveryMode?: string;
   storageVersion?: string;

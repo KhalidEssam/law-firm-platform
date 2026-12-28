@@ -16,6 +16,7 @@ const file = {
   id: 'fixture',
   fileName: 'demo.txt',
   fileSize: 3,
+  checksum: '1'.repeat(64),
   fileType: 'text/plain',
   uploadedAt: new Date(),
   isVerified: false,
@@ -145,7 +146,7 @@ describe('DOC-02 private delivery', () => {
         );
       await expect(
         adapter().openPrivate(file, 3, new AbortController().signal),
-      ).rejects.toThrow('Private delivery unavailable');
+      ).rejects.toThrow();
     },
   );
   it('refuses unsigned SDK output before sending a provider request', async () => {

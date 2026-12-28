@@ -365,6 +365,8 @@ export interface ConsultationTransaction {
     id: string,
     documentId: string,
     action: 'delete' | 'restore',
+    actorId: string,
+    correlationId: string,
   ): Promise<boolean>;
   findScoped(
     id: string,

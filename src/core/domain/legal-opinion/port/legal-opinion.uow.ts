@@ -1,3 +1,4 @@
+import type { ChangeContext } from '../../document/ports/document.repository';
 import type { LegalOpinionRequest } from '../entities/legal-opinion-request.entity';
 import type {
   OpinionStatistics,
@@ -32,7 +33,10 @@ export interface OpinionFile {
   uploadedBy: string;
   fileName: string;
   fileType: string;
-  fileUrl: string;
+  fileUrl?: string | null;
+  assetId?: string | null;
+  checksum?: string | null;
+  category?: string | null;
   storageProvider?: string | null;
   objectKey?: string | null;
   resourceType?: string | null;
@@ -85,6 +89,7 @@ export interface OpinionTransaction {
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    context: ChangeContext,
   ): Promise<boolean>;
 }
 export interface ILegalOpinionUnitOfWork {

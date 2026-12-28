@@ -1,4 +1,5 @@
-import { requirePrivate } from '../../../core/application/document/private-file';
+import { saveDocument, changeAttachment } from '../document/document-history';
+import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { ConflictException } from '@nestjs/common';
 import { Prisma, type SupportTicket as Row } from '@prisma/client';
 import { SupportTicket } from '../../../core/domain/support-ticket/entities';
@@ -315,54 +316,26 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
     ticketAudience: TicketAudience,
     file: TicketFile,
   ) {
-    const {
-      id,
-      fileName,
-      fileUrl,
-      fileType,
-      fileSize,
-      uploadedAt,
-      uploadedBy,
-      description,
-    } = file;
-    await this.db.document.create({
-      data: {
-        ...requirePrivate(file),
-        id,
-        supportTicketId,
-        ticketAudience,
-        fileName,
-        fileUrl,
-        fileType,
-        fileSize,
-        uploadedAt,
-        uploadedBy,
-        description,
-      },
-    });
+    await saveDocument(this.db, file, { supportTicketId, ticketAudience });
   }
   async changeFile(
     id: string,
     fileId: string,
     action: 'verify' | 'delete' | 'restore',
+    ctx: ChangeContext,
   ) {
-    const { count } = await this.db.document.updateMany({
-      where: {
+    return changeAttachment(
+      this.db,
+      {
         ...this.fileScope(id),
         id: fileId,
         supportTicket: { deletedAt: null },
         deletedAt: action === 'restore' ? { not: null } : null,
         ticketAudience: { not: null },
       },
-      data:
-        action === 'verify'
-          ? { isVerified: true }
-          : { deletedAt: action === 'restore' ? null : new Date() },
-    });
-    if (count && action !== 'verify')
-      await this.db.documentDownloadGrant.deleteMany({
-        where: { documentId: fileId },
-      });
-    return count === 1;
+      fileId,
+      action,
+      ctx,
+    );
   }
 }

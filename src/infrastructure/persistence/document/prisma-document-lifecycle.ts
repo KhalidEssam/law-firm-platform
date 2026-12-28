@@ -1,3 +1,4 @@
+import { recordLifecycle } from './document-history';
 import {
   ConflictException,
   ForbiddenException,
@@ -86,9 +87,13 @@ export class PrismaDocumentLifecycle implements DocumentLifecycle {
           });
           if (count !== rows.length)
             throw new ConflictException('Document state changed');
-          await tx.documentDownloadGrant.deleteMany({
-            where: { documentId: { in: rows.map((r) => r.id) } },
-          });
+          await recordLifecycle(
+            tx,
+            rows.map((r) => r.id),
+            actor.userId,
+            restore ? 'DOCUMENT_RESTORED' : 'DOCUMENT_SOFT_DELETED',
+            command.correlationId,
+          );
           const details = {
             ...documentAudit(
               restore ? 'restore' : 'delete',
