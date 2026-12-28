@@ -1,88 +1,69 @@
-// ============================================
-// ASSIGN CONSULTATION TO PROVIDER USE CASE
-// ============================================
-
-import { Injectable, Inject } from '@nestjs/common';
-import {
-  ConsultationRequest,
-  ConsultationId,
-  UserId,
-} from '../../../../domain/consultation/value-objects/consultation-request-domain';
-
-import { RequestStatusHistory } from '../../../../domain/consultation/entities/consultation-request-entities';
-
-import type { IConsultationRequestUnitOfWork } from '../../../../domain/consultation/ports/consultation-request.repository';
-import { CONSULTATION_UNIT_OF_WORK } from '../../../../domain/consultation/ports/consultation-request.repository';
-
-import { ConsultationRequestResponseDTO } from '../../consultation request.dtos';
+import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { ConsultationAccessPolicy } from '../../policies/consultation-access.policy';
+import { consultationResponse } from '../../consultation-response';
+import { NotificationIntegrationService } from '../../../notification/notification-integration.service';
+import { UserId } from '../../../../domain/consultation/value-objects/consultation-request-domain';
+import { requireAssignment } from '../../policies/consultation-assignment.policy';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
 
 @Injectable()
 export class AssignConsultationToProviderUseCase {
   constructor(
-    @Inject(CONSULTATION_UNIT_OF_WORK)
-    private readonly unitOfWork: IConsultationRequestUnitOfWork,
+    private readonly access: ConsultationAccessPolicy,
+    private readonly notifications: NotificationIntegrationService,
   ) {}
-
   async execute(
-    consultationId: string,
+    actor: AuthorizationActor,
+    id: string,
     providerId: string,
-  ): Promise<ConsultationRequestResponseDTO> {
-    const id = ConsultationId.create(consultationId);
-    const providerUserId = UserId.create(providerId);
-
-    return await this.unitOfWork.transaction(async (uow) => {
-      // Get consultation
-      const consultation = await uow.consultationRequests.findById(id);
-      if (!consultation) {
-        throw new Error(
-          `Consultation request with ID ${consultationId} not found`,
-        );
-      }
-
-      // Capture old status
-      const oldStatus = consultation.status;
-
-      // Assign to provider (domain logic)
-      consultation.assignToProvider(providerUserId);
-
-      // Save
-      const updated = await uow.consultationRequests.update(consultation);
-
-      // Create status history
-      const statusHistory = RequestStatusHistory.create({
-        consultationId: updated.id,
-        fromStatus: oldStatus,
-        toStatus: updated.status,
-        reason: `Assigned to provider ${providerId}`,
-      });
-      await uow.statusHistories.create(statusHistory);
-
-      return this.toDTO(updated);
-    });
-  }
-
-  private toDTO(
-    consultation: ConsultationRequest,
-  ): ConsultationRequestResponseDTO {
-    return {
-      id: consultation.id.getValue(),
-      requestNumber: consultation.requestNumber.getValue(),
-      subscriberId: consultation.subscriberId?.getValue() || '',
-      assignedProviderId: consultation.assignedProviderId?.getValue(),
-      consultationType: consultation.consultationType.getValue(),
-      category: consultation.category?.getValue(),
-      subject: consultation.subject.getValue(),
-      description: consultation.description.getValue(),
-      urgency: consultation.urgency.getValue(),
-      status: consultation.status.getValue(),
-      submittedAt: consultation.submittedAt,
-      assignedAt: consultation.assignedAt,
-      respondedAt: consultation.respondedAt,
-      completedAt: consultation.completedAt,
-      slaDeadline: consultation.slaDeadline,
-      slaStatus: consultation.slaStatus?.getValue(),
-      createdAt: consultation.createdAt,
-      updatedAt: consultation.updatedAt,
+    reassign = false,
+    reason?: string,
+  ) {
+    requireAssignment(actor);
+    if (typeof providerId !== 'string' || !providerId.trim())
+      throw new BadRequestException('Invalid provider');
+    const target = UserId.create(providerId);
+    const result = consultationResponse(
+      await this.access.transition(
+        actor,
+        id,
+        'assign',
+        (record) => {
+          if (reassign) record.reassign(target);
+          else record.assignToProvider(target);
+        },
+        reason ?? (reassign ? 'Provider reassigned' : 'Provider assigned'),
+        providerId,
+      ),
+    );
+    const payload = {
+      consultationId: id,
+      consultationNumber: result.requestNumber,
+      subscriberId: result.subscriberId,
+      providerId,
+      subject: result.subject,
     };
+    try {
+      await Promise.all([
+        this.notifications.notifyConsultationAssignedToSubscriber(payload),
+        this.notifications.notifyConsultationAssignedToProvider(payload),
+      ]);
+    } catch {
+      Logger.warn(
+        'Consultation assignment notification failed after commit',
+        AssignConsultationToProviderUseCase.name,
+      );
+    }
+    return result;
+  }
+  async routingContext(actor: AuthorizationActor, id: string) {
+    requireAssignment(actor);
+    return this.access.withRecord(actor, id, 'assign', (_tx, record) =>
+      Promise.resolve({
+        subscriberId: record.subscriberId!.getValue(),
+        category: record.category?.getValue(),
+        urgency: record.urgency.getValue(),
+      }),
+    );
   }
 }

@@ -3,14 +3,12 @@
 // Dependency Injection Configuration
 // ============================================
 
+import { ConsultationAccessPolicy } from '../../core/application/consultation/policies/consultation-access.policy';
 import { Module, forwardRef } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { MembershipModule } from './membership.module';
 import { NotificationModule } from '../../interface/notification/notification.module';
 import { SLAModule } from './sla.module';
-
-// Repository
-import { ConsultationRequestRepository } from '../persistence/consultation/prisma.repository';
 
 // Unit of Work
 import {
@@ -65,9 +63,9 @@ import { ConsultationRequestController } from '../../interface/http/consultation
   ],
   providers: [
     // ============================================
-    // REPOSITORY
+    // ACCESS POLICY
     // ============================================
-    ConsultationRequestRepository,
+    ConsultationAccessPolicy,
 
     // ============================================
     // UNIT OF WORK
@@ -136,12 +134,6 @@ import { ConsultationRequestController } from '../../interface/http/consultation
     UpdateConsultationSLAStatusUseCase,
   ],
   exports: [
-    // Export repository if other modules need it
-    ConsultationRequestRepository,
-
-    // Export Unit of Work for other modules
-    CONSULTATION_UNIT_OF_WORK,
-
     // Export use cases if other modules need to use them
     CreateConsultationRequestUseCase,
     GetConsultationRequestUseCase,

@@ -64,7 +64,7 @@ export class DocumentController {
   @Get('storage/status')
   @Roles('admin')
   async getStorageStatus() {
-    return await this.storageService.getStatus();
+    return this.storageService.getStatus();
   }
 
   // ============================================
@@ -181,6 +181,7 @@ export class DocumentController {
 
   @Get()
   async findAll(
+    @CurrentUser('userId') viewerId: string,
     @Query('uploadedBy') uploadedBy?: string,
     @Query('category') category?: string,
     @Query('verificationStatus') verificationStatus?: string,
@@ -194,7 +195,7 @@ export class DocumentController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const result = await this.listDocuments.execute({
+    const result = await this.listDocuments.execute(viewerId, {
       uploadedBy,
       category: category as DocumentCategory,
       verificationStatus: verificationStatus as DocumentVerificationStatus,
@@ -276,8 +277,11 @@ export class DocumentController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const doc = await this.getDocument.execute(id);
+  async findOne(
+    @CurrentUser('userId') viewerId: string,
+    @Param('id') id: string,
+  ) {
+    const doc = await this.getDocument.execute(id, viewerId);
     return {
       id: doc.id,
       fileName: doc.fileName,
@@ -300,11 +304,13 @@ export class DocumentController {
 
   @Get(':id/signed-url')
   async getSignedUrl(
+    @CurrentUser('userId') viewerId: string,
     @Param('id') id: string,
     @Query('expiresIn') expiresIn?: string,
   ) {
     const signedUrl = await this.getDocument.getSignedUrl(
       id,
+      viewerId,
       expiresIn ? parseInt(expiresIn, 10) : undefined,
     );
 

@@ -1,10 +1,16 @@
+import { ConflictException } from '@nestjs/common';
 // ============================================
 // CONSULTATION REQUEST PRISMA REPOSITORY
-// Clean implementation for 13 core use cases
 // ============================================
 
-import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
+import type {
+  ConsultationScope,
+  ConsultationTransaction,
+  ConsultationRequestFilters as ConsultationFilters,
+  PaginatedResult,
+  PaginationParams as DomainPagination,
+} from '../../../core/domain/consultation/ports/consultation-request.repository';
+import type { RequestStatusHistory } from '../../../core/domain/consultation/entities/consultation-request-entities';
 
 // Prisma 7 imports from generated path
 import {
@@ -12,7 +18,10 @@ import {
   RequestStatus as PrismaRequestStatus,
   Priority as PrismaPriority,
   SLAStatus as PrismaSLAStatus,
-  RequestType as PrismaRequestType,
+  type ConsultationRequest as ConsultationRow,
+  type Document as DocumentRow,
+  type RequestRating as RatingRow,
+  type RequestMessage as MessageRow,
   MessageType as PrismaMessageType,
 } from '@prisma/client';
 // Domain imports
@@ -24,7 +33,8 @@ import {
   ConsultationTypeVO,
   // ConsultationType - unused
   ConsultationStatusVO,
-  ConsultationStatus,
+  mapPrismaStatusToConsultationStatus,
+  mapConsultationStatusToPrisma,
   Urgency,
   SLAStatus,
   ConsultationCategory,
@@ -52,50 +62,19 @@ import {
 // ENUM MAPPERS
 // ============================================
 
+// Compatibility export for legal opinion queries.
+export type PaginationParams = Partial<DomainPagination>;
+
 class ConsultationStatusMapper {
-  private static readonly toPrismaMap: Record<
-    ConsultationStatus,
-    PrismaRequestStatus
-  > = {
-    [ConsultationStatus.PENDING]: PrismaRequestStatus.pending,
-    [ConsultationStatus.ASSIGNED]: PrismaRequestStatus.assigned,
-    [ConsultationStatus.IN_PROGRESS]: PrismaRequestStatus.in_progress,
-    [ConsultationStatus.AWAITING_INFO]: PrismaRequestStatus.pending, // Map to closest
-    // [ConsultationStatus.QUOTE_SENT]: PrismaRequestStatus.quote_sent,
-    // [ConsultationStatus.QUOTE_ACCEPTED]: PrismaRequestStatus.quote_accepted,
-    [ConsultationStatus.COMPLETED]: PrismaRequestStatus.completed,
-    [ConsultationStatus.DISPUTED]: PrismaRequestStatus.disputed,
-    [ConsultationStatus.CANCELLED]: PrismaRequestStatus.cancelled,
-    [ConsultationStatus.RESPONDED]: PrismaRequestStatus.closed,
-  };
-
-  private static readonly toDomainMap: Record<
-    PrismaRequestStatus,
-    ConsultationStatus
-  > = {
-    [PrismaRequestStatus.pending]: ConsultationStatus.PENDING,
-    [PrismaRequestStatus.assigned]: ConsultationStatus.ASSIGNED,
-    [PrismaRequestStatus.scheduled]: ConsultationStatus.IN_PROGRESS,
-    [PrismaRequestStatus.in_progress]: ConsultationStatus.IN_PROGRESS,
-    [PrismaRequestStatus.quote_sent]: ConsultationStatus.IN_PROGRESS,
-    [PrismaRequestStatus.quote_accepted]: ConsultationStatus.ASSIGNED,
-    [PrismaRequestStatus.completed]: ConsultationStatus.COMPLETED,
-    [PrismaRequestStatus.disputed]: ConsultationStatus.DISPUTED,
-    [PrismaRequestStatus.cancelled]: ConsultationStatus.CANCELLED,
-    [PrismaRequestStatus.closed]: ConsultationStatus.CANCELLED,
-    [PrismaRequestStatus.no_show]: ConsultationStatus.CANCELLED,
-    [PrismaRequestStatus.rescheduled]: ConsultationStatus.PENDING,
-  };
-
-  static toPrisma(
-    status: ConsultationStatusVO | ConsultationStatus,
-  ): PrismaRequestStatus {
-    const value = typeof status === 'string' ? status : status.getValue();
-    return this.toPrismaMap[value] || PrismaRequestStatus.pending;
+  static toPrisma(status: ConsultationStatusVO): PrismaRequestStatus {
+    return mapConsultationStatusToPrisma(
+      status.getValue(),
+    ) as PrismaRequestStatus;
   }
-
-  static toDomain(prismaStatus: PrismaRequestStatus): ConsultationStatusVO {
-    return ConsultationStatusVO.create(this.toDomainMap[prismaStatus]);
+  static toDomain(status: PrismaRequestStatus): ConsultationStatusVO {
+    return ConsultationStatusVO.create(
+      mapPrismaStatusToConsultationStatus(status),
+    );
   }
 }
 
@@ -125,19 +104,19 @@ class UrgencyMapper {
 
 class SLAStatusMapper {
   private static readonly toPrismaMap: Record<string, PrismaSLAStatus> = {
-    on_track: PrismaSLAStatus.on_track,
+    on_time: PrismaSLAStatus.on_track,
     at_risk: PrismaSLAStatus.at_risk,
     breached: PrismaSLAStatus.breached,
   };
 
   private static readonly toDomainMap: Record<PrismaSLAStatus, string> = {
-    [PrismaSLAStatus.on_track]: 'on_track',
+    [PrismaSLAStatus.on_track]: 'on_time',
     [PrismaSLAStatus.at_risk]: 'at_risk',
     [PrismaSLAStatus.breached]: 'breached',
   };
 
   static toPrisma(slaStatus: SLAStatus): PrismaSLAStatus {
-    return this.toPrismaMap[slaStatus.getValue()] || PrismaSLAStatus.on_track;
+    return this.toPrismaMap[slaStatus.getValue()];
   }
 
   static toDomain(prismaSLAStatus: PrismaSLAStatus): SLAStatus {
@@ -178,44 +157,128 @@ class MessageTypeMapper {
 // INTERFACES
 // ============================================
 
-export interface ConsultationFilters {
-  subscriberId?: string;
-  assignedProviderId?: string;
-  status?: string | string[];
-  consultationType?: string | string[];
-  urgency?: string | string[];
-  slaStatus?: string | string[];
-  searchTerm?: string;
-  submittedFrom?: Date;
-  submittedTo?: Date;
-}
+export class ConsultationRequestRepository implements ConsultationTransaction {
+  constructor(private readonly prisma: Prisma.TransactionClient) {}
+  async findScoped(id: string, scope: ConsultationScope, lock = false) {
+    const where: Prisma.ConsultationRequestWhereInput = { id, deletedAt: null };
+    if (scope.kind === 'subscriber') where.subscriberId = scope.userId;
+    if (scope.kind === 'provider') where.assignedProviderId = scope.userId;
+    if (scope.kind === 'participant')
+      where.OR = [
+        { subscriberId: scope.userId },
+        { assignedProviderId: scope.userId },
+      ];
+    const found = await this.prisma.consultationRequest.findFirst({ where });
+    if (!found) return null;
+    // Serializable snapshot + row lock rejects concurrent reassignment or deletion.
+    if (lock)
+      await this.prisma
+        .$queryRaw`SELECT id FROM "ConsultationRequest" WHERE id=${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (
+      scope.kind === 'provider' ||
+      (scope.kind === 'participant' && found.subscriberId !== scope.userId)
+    ) {
+      if (!(await this.lockProvider(scope.userId, false))) return null;
+    }
+    return this.toDomain(found);
+  }
 
-export interface PaginationParams {
-  page?: number;
-  limit?: number;
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-}
+  async lockProvider(userId: string, accepting: boolean) {
+    // Assignment is to User.id, never ProviderProfile.id or ProviderUser.id.
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+ SELECT pu.id FROM "ProviderUser" pu JOIN "ProviderProfile" p ON p.id=pu."providerId"
+ JOIN "User" u ON u.id=pu."userId"
+ JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"
+ WHERE u.id=${userId} AND u."profileStatus"='active' AND u."deletedAt" IS NULL
+ AND r.name='provider' AND r."deletedAt" IS NULL AND ur."deletedAt" IS NULL
+ AND pu."isActive" AND pu."deletedAt" IS NULL AND (NOT ${accepting} OR pu."canAcceptRequests")
+ AND p."isActive" AND p."verificationStatus"='approved' AND p."deletedAt" IS NULL
+ ORDER BY pu.id LIMIT 1 FOR SHARE OF pu,p,u,ur,r`;
+    return rows.length === 1;
+  }
 
-export interface PaginatedResult<T> {
-  data: T[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    hasNext: boolean;
-    hasPrevious: boolean;
-  };
-}
+  async update(record: ConsultationRequest) {
+    const updated = await this.prisma.consultationRequest.update({
+      where: { id: record.id.getValue(), deletedAt: null },
+      data: {
+        status: ConsultationStatusMapper.toPrisma(record.status),
+        assignedProviderId: record.assignedProviderId?.getValue(),
+        assignedAt: record.assignedAt,
+        respondedAt: record.respondedAt,
+        completedAt: record.completedAt,
+        slaStatus: record.slaStatus
+          ? SLAStatusMapper.toPrisma(record.slaStatus)
+          : undefined,
+      },
+    });
+    return this.toDomain(updated);
+  }
 
-// ============================================
-// MAIN REPOSITORY
-// ============================================
+  async history(entry: RequestStatusHistory) {
+    await this.prisma.requestStatusHistory.create({
+      data: {
+        id: entry.id.getValue(),
+        consultationId: entry.consultationId.getValue(),
+        fromStatus: entry.fromStatus?.getValue(),
+        toStatus: entry.toStatus.getValue(),
+        reason: entry.reason,
+        changedBy: entry.changedBy?.getValue(),
+        changedAt: entry.changedAt,
+      },
+    });
+  }
+  async audit(
+    userId: string,
+    action: string,
+    id: string,
+    details?: Record<string, string | null>,
+  ) {
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'consultation.' + action,
+        entityId: id,
+        entityType: 'consultation',
+        details,
+      },
+    });
+  }
 
-@Injectable()
-export class ConsultationRequestRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  async attachDocument(id: string, consultationId: string, userId: string) {
+    if (!id?.trim() || !consultationId?.trim() || !userId?.trim()) return null;
+    const { count } = await this.prisma.document.updateMany({
+      where: {
+        id,
+        uploadedBy: userId,
+        deletedAt: null,
+        consultationId: null,
+        legalOpinionId: null,
+        serviceRequestId: null,
+        litigationCaseId: null,
+        supportTicketId: null,
+      },
+      data: { consultationId },
+    });
+    if (!count) return null;
+    const row = await this.prisma.document.findUniqueOrThrow({ where: { id } });
+    return this.toDocumentDomain(row);
+  }
+
+  async activeIds() {
+    const records = await this.prisma.consultationRequest.findMany({
+      where: {
+        deletedAt: null,
+        status: {
+          in: ['pending', 'assigned', 'in_progress', 'scheduled', 'closed'],
+        },
+        completedAt: null,
+        slaDeadline: { not: null },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return records.map((row) => row.id);
+  }
 
   // ============================================
   // USE CASE 1: CREATE
@@ -262,18 +325,6 @@ export class ConsultationRequestRepository {
   // USE CASE 2: GET BY ID
   // ============================================
 
-  async findById(id: ConsultationId): Promise<ConsultationRequest | null> {
-    const result = await this.prisma.consultationRequest.findUnique({
-      where: { id: id.getValue() },
-    });
-
-    return result ? this.toDomain(result) : null;
-  }
-
-  // ============================================
-  // USE CASE 3: LIST WITH FILTERS & PAGINATION
-  // ============================================
-
   async findAll(
     filters?: ConsultationFilters,
     pagination?: PaginationParams,
@@ -314,78 +365,6 @@ export class ConsultationRequestRepository {
   // USE CASE 4: ASSIGN TO PROVIDER
   // ============================================
 
-  async assign(
-    id: ConsultationId,
-    providerId: UserId,
-  ): Promise<ConsultationRequest> {
-    const updated = await this.prisma.consultationRequest.update({
-      where: { id: id.getValue() },
-      data: {
-        assignedProviderId: providerId.getValue(),
-        status: PrismaRequestStatus.assigned,
-        assignedAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
-
-    return this.toDomain(updated);
-  }
-
-  // ============================================
-  // USE CASE 5: MARK IN PROGRESS
-  // USE CASE 6: COMPLETE
-  // USE CASE 7: CANCEL
-  // USE CASE 8: DISPUTE
-  // ============================================
-
-  async updateStatus(
-    id: ConsultationId,
-    status: ConsultationStatusVO,
-    additionalData?: {
-      respondedAt?: Date;
-      completedAt?: Date;
-    },
-  ): Promise<ConsultationRequest> {
-    const updated = await this.prisma.consultationRequest.update({
-      where: { id: id.getValue() },
-      data: {
-        status: ConsultationStatusMapper.toPrisma(status),
-        respondedAt: additionalData?.respondedAt,
-        completedAt: additionalData?.completedAt,
-        updatedAt: new Date(),
-      },
-    });
-
-    return this.toDomain(updated);
-  }
-
-  // ============================================
-  // USE CASE 9: UPLOAD DOCUMENT
-  // ============================================
-
-  async createDocument(document: Document): Promise<Document> {
-    const created = await this.prisma.document.create({
-      data: {
-        id: document.id.getValue(),
-        consultationId: document.consultationId.getValue(),
-        uploadedBy: document.uploadedBy.getValue(), // Direct string assignment
-        fileName: document.fileName.getValue(),
-        fileUrl: document.fileUrl.getValue(),
-        fileType: document.fileType,
-        fileSize: document.fileSize.getBytes(),
-        description: document.description,
-        isVerified: document.isVerified,
-        uploadedAt: document.uploadedAt,
-        deletedAt: document.deletedAt,
-      },
-    });
-
-    return this.toDocumentDomain(created);
-  }
-  // ============================================
-  // USE CASE 10: SEND MESSAGE
-  // ============================================
-
   async createMessage(message: RequestMessage): Promise<RequestMessage> {
     const created = await this.prisma.requestMessage.create({
       data: {
@@ -408,11 +387,19 @@ export class ConsultationRequestRepository {
   // ============================================
 
   async createRating(rating: RequestRating): Promise<RequestRating> {
+    const consultationId = rating.consultationId.getValue();
+    if (
+      await this.prisma.requestRating.findUnique({
+        where: { consultationId },
+        select: { id: true },
+      })
+    )
+      throw new ConflictException('Already rated');
     const created = await this.prisma.requestRating.create({
       data: {
         id: rating.id.getValue(),
-        consultation: { connect: { id: rating.consultationId.getValue() } },
-        subscriber: { connect: { id: rating.subscriberId.getValue() } },
+        consultationId,
+        subscriberId: rating.subscriberId.getValue(),
         rating: rating.rating.getValue(),
         comment: rating.comment?.getValue(),
         createdAt: rating.createdAt,
@@ -421,20 +408,6 @@ export class ConsultationRequestRepository {
 
     return this.toRatingDomain(created);
   }
-
-  async findRatingByConsultationId(
-    consultationId: ConsultationId,
-  ): Promise<RequestRating | null> {
-    const result = await this.prisma.requestRating.findUnique({
-      where: { consultationId: consultationId.getValue() },
-    });
-
-    return result ? this.toRatingDomain(result) : null;
-  }
-
-  // ============================================
-  // USE CASE 12: GET STATISTICS
-  // ============================================
 
   async getStatistics(filters?: ConsultationFilters): Promise<{
     total: number;
@@ -457,7 +430,10 @@ export class ConsultationRequestRepository {
 
     const byStatus = statusGroups.reduce(
       (acc, group) => {
-        acc[group.status] = group._count;
+        const status = ConsultationStatusMapper.toDomain(
+          group.status,
+        ).getValue();
+        acc[status] = (acc[status] ?? 0) + group._count;
         return acc;
       },
       {} as Record<string, number>,
@@ -486,7 +462,8 @@ export class ConsultationRequestRepository {
     const bySLAStatus = slaGroups.reduce(
       (acc, group) => {
         if (group.slaStatus) {
-          acc[group.slaStatus] = group._count;
+          acc[SLAStatusMapper.toDomain(group.slaStatus).getValue()] =
+            group._count;
         }
         return acc;
       },
@@ -551,30 +528,12 @@ export class ConsultationRequestRepository {
   // USE CASE 13: UPDATE SLA STATUSES (BATCH)
   // ============================================
 
-  async findConsultationsNeedingSLAUpdate(): Promise<ConsultationRequest[]> {
-    const records = await this.prisma.consultationRequest.findMany({
-      where: {
-        slaDeadline: { not: null },
-        status: {
-          in: [
-            PrismaRequestStatus.pending,
-            PrismaRequestStatus.assigned,
-            PrismaRequestStatus.in_progress,
-          ],
-        },
-        deletedAt: null,
-      },
-    });
-
-    return records.map((cr) => this.toDomain(cr));
-  }
-
   async updateSLAStatus(
     id: ConsultationId,
     slaStatus: SLAStatus,
   ): Promise<ConsultationRequest> {
     const updated = await this.prisma.consultationRequest.update({
-      where: { id: id.getValue() },
+      where: { id: id.getValue(), deletedAt: null },
       data: {
         slaStatus: SLAStatusMapper.toPrisma(slaStatus),
         updatedAt: new Date(),
@@ -586,27 +545,6 @@ export class ConsultationRequestRepository {
 
   // ============================================
   // HELPER METHODS FOR LIST/FILTERS
-  // ============================================
-
-  async findBySubscriberId(
-    subscriberId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<ConsultationRequest>> {
-    return this.findAll({ subscriberId: subscriberId.getValue() }, pagination);
-  }
-
-  async findByProviderId(
-    providerId: UserId,
-    pagination?: PaginationParams,
-  ): Promise<PaginatedResult<ConsultationRequest>> {
-    return this.findAll(
-      { assignedProviderId: providerId.getValue() },
-      pagination,
-    );
-  }
-
-  // ============================================
-  // PRIVATE MAPPING METHODS
   // ============================================
 
   private buildWhereClause(
@@ -627,15 +565,20 @@ export class ConsultationRequestRepository {
     }
 
     if (filters.status) {
-      where.status = Array.isArray(filters.status)
-        ? { in: filters.status as PrismaRequestStatus[] }
-        : (filters.status as PrismaRequestStatus);
+      const states = Array.isArray(filters.status)
+        ? filters.status
+        : [filters.status];
+      where.status = {
+        in: states.map((v) =>
+          ConsultationStatusMapper.toPrisma(ConsultationStatusVO.create(v)),
+        ),
+      };
     }
 
     if (filters.consultationType) {
       where.consultationType = Array.isArray(filters.consultationType)
-        ? { in: filters.consultationType as PrismaRequestType[] }
-        : (filters.consultationType as PrismaRequestType);
+        ? { in: filters.consultationType }
+        : filters.consultationType;
     }
 
     if (filters.urgency) {
@@ -645,9 +588,14 @@ export class ConsultationRequestRepository {
     }
 
     if (filters.slaStatus) {
-      where.slaStatus = Array.isArray(filters.slaStatus)
-        ? { in: filters.slaStatus as PrismaSLAStatus[] }
-        : (filters.slaStatus as PrismaSLAStatus);
+      const states = Array.isArray(filters.slaStatus)
+        ? filters.slaStatus
+        : [filters.slaStatus];
+      where.slaStatus = {
+        in: states.map((v) =>
+          v === 'on_time' ? 'on_track' : (v as PrismaSLAStatus),
+        ),
+      };
     }
 
     if (filters.submittedFrom || filters.submittedTo) {
@@ -684,7 +632,7 @@ export class ConsultationRequestRepository {
     return { [pagination.sortBy]: sortOrder };
   }
 
-  private toDomain(data: any): ConsultationRequest {
+  private toDomain(data: ConsultationRow): ConsultationRequest {
     return ConsultationRequest.reconstitute({
       id: ConsultationId.create(data.id),
       requestNumber: RequestNumber.create(data.requestNumber),
@@ -701,20 +649,21 @@ export class ConsultationRequestRepository {
       urgency: UrgencyMapper.toDomain(data.urgency),
       status: ConsultationStatusMapper.toDomain(data.status),
       submittedAt: data.submittedAt,
-      assignedAt: data.assignedAt,
-      respondedAt: data.respondedAt,
-      completedAt: data.completedAt,
-      slaDeadline: data.slaDeadline,
+      assignedAt: data.assignedAt ?? undefined,
+      respondedAt: data.respondedAt ?? undefined,
+      completedAt: data.completedAt ?? undefined,
+      slaDeadline: data.slaDeadline ?? undefined,
       slaStatus: data.slaStatus
         ? SLAStatusMapper.toDomain(data.slaStatus)
         : undefined,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
-      deletedAt: data.deletedAt,
+      deletedAt: data.deletedAt ?? undefined,
     });
   }
 
-  private toDocumentDomain(data: any): Document {
+  private toDocumentDomain(data: DocumentRow): Document {
+    if (!data.consultationId) throw new Error('Missing consultation parent');
     return Document.reconstitute({
       id: DocumentId.create(data.id),
       consultationId: ConsultationId.create(data.consultationId),
@@ -723,14 +672,15 @@ export class ConsultationRequestRepository {
       fileUrl: FileUrl.create(data.fileUrl),
       fileType: data.fileType,
       fileSize: FileSize.create(data.fileSize),
-      description: data.description,
+      description: data.description ?? undefined,
       isVerified: data.isVerified,
       uploadedAt: data.uploadedAt,
-      deletedAt: data.deletedAt,
+      deletedAt: data.deletedAt ?? undefined,
     });
   }
 
-  private toMessageDomain(data: any): RequestMessage {
+  private toMessageDomain(data: MessageRow): RequestMessage {
+    if (!data.consultationId) throw new Error('Missing consultation parent');
     return RequestMessage.reconstitute({
       id: MessageId.create(data.id),
       consultationId: ConsultationId.create(data.consultationId),
@@ -739,11 +689,12 @@ export class ConsultationRequestRepository {
       messageType: MessageTypeMapper.toDomain(data.messageType),
       isRead: data.isRead,
       sentAt: data.sentAt,
-      deletedAt: data.deletedAt,
+      deletedAt: data.deletedAt ?? undefined,
     });
   }
 
-  private toRatingDomain(data: any): RequestRating {
+  private toRatingDomain(data: RatingRow): RequestRating {
+    if (!data.consultationId) throw new Error('Missing consultation parent');
     return RequestRating.reconstitute({
       id: RatingId.create(data.id),
       consultationId: ConsultationId.create(data.consultationId),

@@ -1,21 +1,12 @@
-// ============================================
-// GET CONSULTATION STATISTICS USE CASE
-// ============================================
+import { Injectable } from '@nestjs/common';
+import { ConsultationAccessPolicy } from '../../policies/consultation-access.policy';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
 
-import {
-  IConsultationRequestRepository,
-  ConsultationRequestFilters,
-} from '../../ports/repository';
-
-import { ConsultationStatisticsDTO } from '../../consultation request.dtos';
-
+import type { StatisticsQueryDTO } from '../../consultation request.dtos';
+@Injectable()
 export class GetConsultationStatisticsUseCase {
-  constructor(private readonly repository: IConsultationRequestRepository) {}
-
-  async execute(
-    filters?: ConsultationRequestFilters,
-  ): Promise<ConsultationStatisticsDTO> {
-    const stats = await this.repository.getStatistics(filters);
-    return stats;
+  constructor(private readonly access: ConsultationAccessPolicy) {}
+  execute(actor: AuthorizationActor, filters?: StatisticsQueryDTO) {
+    return this.access.statistics(actor, filters);
   }
 }

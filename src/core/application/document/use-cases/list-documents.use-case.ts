@@ -44,8 +44,12 @@ export class ListDocumentsUseCase {
     private readonly repository: IDocumentRepository,
   ) {}
 
-  async execute(dto?: ListDocumentsDTO): Promise<ListDocumentsResult> {
+  async execute(
+    viewerId: string,
+    dto?: ListDocumentsDTO,
+  ): Promise<ListDocumentsResult> {
     const options: ListDocumentsOptions = {
+      viewerId,
       uploadedBy: dto?.uploadedBy,
       category: dto?.category,
       verificationStatus: dto?.verificationStatus,
@@ -64,6 +68,7 @@ export class ListDocumentsUseCase {
     const [documents, total] = await Promise.all([
       this.repository.list(options),
       this.repository.count({
+        viewerId,
         uploadedBy: options.uploadedBy,
         category: options.category,
         verificationStatus: options.verificationStatus,

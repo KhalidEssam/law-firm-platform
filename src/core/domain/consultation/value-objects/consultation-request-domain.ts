@@ -49,6 +49,10 @@ export class RequestNumber {
  * ConsultationType - Type of consultation being requested
  */
 export enum ConsultationType {
+  DOCUMENT_REVIEW = 'document_review',
+  CONTRACT_DRAFTING = 'contract_drafting',
+  LEGAL_OPINION = 'legal_opinion',
+  GENERAL_INQUIRY = 'general_inquiry',
   GENERAL = 'general',
   CONTRACT_REVIEW = 'contract_review',
   LEGAL_ADVICE = 'legal_advice',
@@ -143,6 +147,7 @@ export class ConsultationStatusVO {
     return ![
       ConsultationStatus.COMPLETED,
       ConsultationStatus.CANCELLED,
+      ConsultationStatus.DISPUTED,
     ].includes(this.value);
   }
 
@@ -168,14 +173,14 @@ export function mapPrismaStatusToConsultationStatus(
   const statusMap: Record<string, ConsultationStatus> = {
     pending: ConsultationStatus.PENDING,
     assigned: ConsultationStatus.ASSIGNED,
-    scheduled: ConsultationStatus.ASSIGNED, // Map to assigned
+    scheduled: ConsultationStatus.IN_PROGRESS,
     in_progress: ConsultationStatus.IN_PROGRESS,
     quote_sent: ConsultationStatus.IN_PROGRESS, // Consultation doesn't have quote workflow
-    quote_accepted: ConsultationStatus.IN_PROGRESS,
+    quote_accepted: ConsultationStatus.ASSIGNED,
     completed: ConsultationStatus.COMPLETED,
     disputed: ConsultationStatus.DISPUTED,
     cancelled: ConsultationStatus.CANCELLED,
-    closed: ConsultationStatus.COMPLETED, // Map closed to completed
+    closed: ConsultationStatus.RESPONDED,
     no_show: ConsultationStatus.CANCELLED, // Map to cancelled
     rescheduled: ConsultationStatus.PENDING, // Map to pending
   };
@@ -192,8 +197,8 @@ export function mapConsultationStatusToPrisma(
     [ConsultationStatus.PENDING]: 'pending',
     [ConsultationStatus.ASSIGNED]: 'assigned',
     [ConsultationStatus.IN_PROGRESS]: 'in_progress',
-    [ConsultationStatus.AWAITING_INFO]: 'in_progress', // Map to in_progress (awaiting_info not in Prisma)
-    [ConsultationStatus.RESPONDED]: 'in_progress', // Map to in_progress (responded not in Prisma)
+    [ConsultationStatus.AWAITING_INFO]: 'pending',
+    [ConsultationStatus.RESPONDED]: 'closed',
     [ConsultationStatus.COMPLETED]: 'completed',
     [ConsultationStatus.CANCELLED]: 'cancelled',
     [ConsultationStatus.DISPUTED]: 'disputed',
@@ -611,7 +616,7 @@ export class ConsultationRequest {
    * Assign the request to a provider
    */
   assignToProvider(providerId: UserId): void {
-    if (!this.status.canBeAssigned()) {
+    if (this.props.assignedProviderId || !this.status.canBeAssigned()) {
       throw new Error(
         `Cannot assign request with status: ${this.status.getValue()}`,
       );
@@ -623,16 +628,27 @@ export class ConsultationRequest {
     );
     this.props.assignedAt = new Date();
     this.props.updatedAt = new Date();
-
-    // Update SLA status
-    if (this.props.slaDeadline) {
-      this.props.slaStatus = SLAStatus.calculate(this.props.slaDeadline);
-    }
   }
 
   /**
-   * Mark as responded by provider
+   * Transfer an active assignment without resetting its progress or deadline.
    */
+  reassign(provider: UserId): void {
+    if (
+      !this.props.assignedProviderId ||
+      ![
+        ConsultationStatus.ASSIGNED,
+        ConsultationStatus.IN_PROGRESS,
+        ConsultationStatus.AWAITING_INFO,
+      ].includes(this.status.getValue()) ||
+      this.props.assignedProviderId.equals(provider)
+    )
+      throw new Error('Consultation cannot be reassigned');
+    this.props.assignedProviderId = provider;
+    this.props.assignedAt = new Date();
+    this.props.updatedAt = this.props.assignedAt;
+  }
+
   markAsResponded(): void {
     if (!this.props.assignedProviderId) {
       throw new Error('Cannot mark as responded: No provider assigned');
@@ -732,7 +748,7 @@ export class ConsultationRequest {
    * Mark as disputed
    */
   dispute(reason: string): void {
-    if (!this.status.isCompleted()) {
+    if (!this.status.isCompleted() || !this.props.completedAt) {
       throw new Error('Can only dispute completed requests');
     }
 

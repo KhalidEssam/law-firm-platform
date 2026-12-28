@@ -1,3 +1,5 @@
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 // src/interface/http/routing.controller.ts
 
 import {
@@ -192,8 +194,11 @@ export class RoutingController {
    * Auto-assign a request to a provider
    */
   @Post('auto-assign')
-  async autoAssign(@Body() dto: AutoAssignRequestDto) {
-    const result = await this.autoAssignRequest.execute(dto);
+  async autoAssign(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() dto: AutoAssignRequestDto,
+  ) {
+    const result = await this.autoAssignRequest.execute(actor, dto);
     return result;
   }
 
@@ -201,8 +206,11 @@ export class RoutingController {
    * Reassign a request to a different provider
    */
   @Post('reassign')
-  async reassign(@Body() dto: ReassignRequestDto) {
-    const result = await this.reassignRequest.execute(dto);
+  async reassign(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() dto: ReassignRequestDto,
+  ) {
+    const result = await this.reassignRequest.execute(actor, dto);
     return result;
   }
 

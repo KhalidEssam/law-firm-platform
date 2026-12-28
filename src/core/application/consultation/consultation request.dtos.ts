@@ -13,7 +13,7 @@ import {
   Min,
   Max,
   Length,
-  IsNumber,
+  IsIn,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -49,8 +49,6 @@ export enum ConsultationStatusEnum {
 
 export enum MessageTypeEnum {
   TEXT = 'text',
-  SYSTEM = 'system',
-  NOTIFICATION = 'notification',
 }
 
 // ============================================
@@ -58,14 +56,6 @@ export enum MessageTypeEnum {
 // ============================================
 
 export class CreateConsultationRequestDTO {
-  @ApiPropertyOptional({
-    deprecated: true,
-    description: 'Ignored. Derived from the authenticated user.',
-  })
-  @IsOptional()
-  @IsUUID()
-  subscriberId: string;
-
   @ApiProperty({
     enum: ConsultationType,
     example: ConsultationType.LEGAL_ADVICE,
@@ -198,7 +188,18 @@ export class ListConsultationRequestsQueryDTO {
 
   @ApiPropertyOptional({ example: 'createdAt', description: 'Sort by field' })
   @IsOptional()
-  @IsString()
+  @IsIn([
+    'createdAt',
+    'updatedAt',
+    'urgency',
+    'submittedAt',
+    'status',
+    'slaDeadline',
+    'assignedAt',
+    'completedAt',
+    'subject',
+    'requestNumber',
+  ])
   sortBy?: string;
 
   @ApiPropertyOptional({
@@ -252,7 +253,7 @@ export class ListConsultationRequestsQueryDTO {
     description: 'Filter by SLA status',
   })
   @IsOptional()
-  @IsString()
+  @IsIn(['on_time', 'on_track', 'at_risk', 'breached'])
   slaStatus?: string;
 
   @ApiPropertyOptional({ example: 'contract', description: 'Search term' })
@@ -332,54 +333,11 @@ export class DisputeConsultationDTO {
 
 export class UploadDocumentDTO {
   @ApiProperty({
-    example: 'consultation-456',
-    description: 'Consultation request ID',
-  })
-  @IsUUID()
-  @IsNotEmpty()
-  consultationId: string;
-
-  @ApiPropertyOptional({
-    deprecated: true,
-    description: 'Ignored. Derived from the authenticated user.',
-  })
-  @IsOptional()
-  @IsUUID()
-  uploadedBy: string;
-
-  @ApiProperty({ example: 'contract.pdf', description: 'File name' })
-  @IsString()
-  @IsNotEmpty()
-  @Length(1, 255)
-  fileName: string;
-
-  @ApiProperty({
-    example: 'https://s3.amazonaws.com/bucket/contract.pdf',
-    description: 'File URL',
+    description: 'ID of an unattached document uploaded by this actor',
   })
   @IsString()
   @IsNotEmpty()
-  fileUrl: string;
-
-  @ApiProperty({ example: 'application/pdf', description: 'MIME type' })
-  @IsString()
-  @IsNotEmpty()
-  fileType: string;
-
-  @ApiProperty({ example: 2048000, description: 'File size in bytes' })
-  @IsNumber()
-  @IsNotEmpty()
-  @Min(1)
-  fileSize: number;
-
-  @ApiPropertyOptional({
-    example: 'Employment contract for review',
-    description: 'Document description',
-  })
-  @IsString()
-  @IsOptional()
-  @Length(0, 500)
-  description?: string;
+  documentId: string;
 }
 
 export class DocumentResponseDTO {
@@ -422,22 +380,6 @@ export class DocumentResponseDTO {
 // ============================================
 
 export class SendMessageDTO {
-  @ApiProperty({
-    example: 'consultation-456',
-    description: 'Consultation request ID',
-  })
-  @IsUUID()
-  @IsNotEmpty()
-  consultationId: string;
-
-  @ApiPropertyOptional({
-    deprecated: true,
-    description: 'Ignored. Derived from the authenticated user.',
-  })
-  @IsOptional()
-  @IsUUID()
-  senderId: string;
-
   @ApiProperty({
     example: 'Thank you for your request. I will review the contract...',
     description: 'Message content',
@@ -486,22 +428,6 @@ export class MessageResponseDTO {
 // ============================================
 
 export class AddRatingDTO {
-  @ApiProperty({
-    example: 'consultation-456',
-    description: 'Consultation request ID',
-  })
-  @IsUUID()
-  @IsNotEmpty()
-  consultationId: string;
-
-  @ApiPropertyOptional({
-    deprecated: true,
-    description: 'Ignored. Derived from the authenticated user.',
-  })
-  @IsOptional()
-  @IsUUID()
-  subscriberId: string;
-
   @ApiProperty({
     example: 5,
     minimum: 1,

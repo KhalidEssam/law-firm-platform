@@ -1,10 +1,7 @@
-// ============================================
-// UPDATE SLA STATUSES USE CASE (BACKGROUND JOB)
-// ============================================
-
-import { ConsultationStatus } from '../../../../domain/consultation/value-objects/consultation-request-domain';
-
-import { IConsultationRequestRepository } from '../../ports/repository';
+import { Injectable } from '@nestjs/common';
+import { ConsultationAccessPolicy } from '../../policies/consultation-access.policy';
+import { UpdateConsultationSLAStatusUseCase } from '../sla-aware-consultation.use-cases';
+import type { AuthorizationActor } from '../../../auth/authorization-actor';
 
 export interface UpdateSLAStatusesResult {
   updatedCount: number;
@@ -12,28 +9,21 @@ export interface UpdateSLAStatusesResult {
   executedAt: Date;
 }
 
+@Injectable()
 export class UpdateSLAStatusesUseCase {
-  constructor(private readonly repository: IConsultationRequestRepository) {}
-
-  async execute(): Promise<UpdateSLAStatusesResult> {
-    // Find all active consultations (not completed or cancelled)
-    const activeConsultations = await this.repository.getAll({
-      status: [
-        ConsultationStatus.PENDING,
-        ConsultationStatus.ASSIGNED,
-        ConsultationStatus.IN_PROGRESS,
-        ConsultationStatus.AWAITING_INFO,
-        ConsultationStatus.RESPONDED,
-      ],
-    });
-
-    // Update SLA statuses
-    const ids = activeConsultations.map((c) => c.id);
-    const updated = await this.repository.updateSLAStatuses(ids);
-
+  constructor(
+    private readonly access: ConsultationAccessPolicy,
+    private readonly update: UpdateConsultationSLAStatusUseCase,
+  ) {}
+  async execute(actor: AuthorizationActor): Promise<UpdateSLAStatusesResult> {
+    const ids = await this.access.activeIds(actor);
+    const updatedIds: string[] = [];
+    for (const id of ids) {
+      if ((await this.update.execute(actor, id)).updated) updatedIds.push(id);
+    }
     return {
-      updatedCount: updated,
-      updatedIds: ids.map((id) => id.getValue()),
+      updatedCount: updatedIds.length,
+      updatedIds,
       executedAt: new Date(),
     };
   }

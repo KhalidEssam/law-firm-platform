@@ -202,6 +202,7 @@ export class SLASchedulerService implements OnModuleInit {
       },
       select: {
         id: true,
+        updatedAt: true,
         requestNumber: true,
         urgency: true,
         createdAt: true,
@@ -214,6 +215,7 @@ export class SLASchedulerService implements OnModuleInit {
       },
     });
 
+    const versions = new Map(requests.map((r) => [r.id, r.updatedAt]));
     return this.processRequests(
       requests.map((r) => ({
         ...r,
@@ -222,7 +224,7 @@ export class SLASchedulerService implements OnModuleInit {
       'consultation',
       async (id, status) => {
         await this.prisma.consultationRequest.update({
-          where: { id },
+          where: { id, deletedAt: null, updatedAt: versions.get(id) },
           data: { slaStatus: status as any },
         });
       },

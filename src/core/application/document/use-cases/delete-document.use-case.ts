@@ -34,7 +34,10 @@ export class DeleteDocumentUseCase {
   async execute(dto: DeleteDocumentDTO): Promise<void> {
     const document = await this.repository.findById(dto.documentId);
 
-    if (!document) {
+    if (
+      !document ||
+      (!document.requestType && document.uploadedBy !== dto.deletedBy)
+    ) {
       throw new NotFoundException(
         `Document with ID "${dto.documentId}" not found`,
       );

@@ -356,25 +356,55 @@ export interface IRequestCollaboratorRepository {
 // UNIT OF WORK PATTERN
 // ============================================
 
-export interface IConsultationRequestUnitOfWork {
-  consultationRequests: IConsultationRequestRepository;
-  documents: IDocumentRepository;
-  messages: IRequestMessageRepository;
-  statusHistories: IRequestStatusHistoryRepository;
-  ratings: IRequestRatingRepository;
-  collaborators: IRequestCollaboratorRepository;
+export type ConsultationScope =
+  | { kind: 'staff' }
+  | { kind: 'subscriber' | 'provider' | 'participant'; userId: string };
 
-  begin(): Promise<void>;
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
-  transaction<T>(
-    work: (uow: IConsultationRequestUnitOfWork) => Promise<T>,
-  ): Promise<T>;
+export interface ConsultationTransaction {
+  findScoped(
+    id: string,
+    scope: ConsultationScope,
+    lock?: boolean,
+  ): Promise<ConsultationRequest | null>;
+  findAll(
+    filters?: ConsultationRequestFilters,
+    pagination?: PaginationParams,
+  ): ReturnType<IConsultationRequestRepository['findAll']>;
+  getStatistics(
+    filters?: ConsultationRequestFilters,
+  ): Promise<
+    Omit<
+      Awaited<ReturnType<IConsultationRequestRepository['getStatistics']>>,
+      'byStatus'
+    > & { byStatus: Record<string, number> }
+  >;
+  create(record: ConsultationRequest): Promise<ConsultationRequest>;
+  update(record: ConsultationRequest): Promise<ConsultationRequest>;
+  lockProvider(userId: string, accepting: boolean): Promise<boolean>;
+  history(entry: RequestStatusHistory): Promise<void>;
+  audit(
+    userId: string,
+    action: string,
+    id: string,
+    details?: Record<string, string | null>,
+  ): Promise<void>;
+  attachDocument(
+    id: string,
+    consultationId: string,
+    userId: string,
+  ): Promise<Document | null>;
+  createMessage(message: RequestMessage): Promise<RequestMessage>;
+  createRating(rating: RequestRating): Promise<RequestRating>;
+  activeIds(): Promise<string[]>;
+  updateSLAStatus(
+    id: ConsultationId,
+    status: import('../value-objects/consultation-request-domain').SLAStatus,
+  ): Promise<ConsultationRequest>;
 }
 
-// ============================================
-// REPOSITORY TOKENS FOR DI
-// ============================================
+export interface IConsultationRequestUnitOfWork {
+  transaction<T>(work: (tx: ConsultationTransaction) => Promise<T>): Promise<T>;
+}
 
 export const CONSULTATION_REQUEST_REPOSITORY = Symbol(
   'CONSULTATION_REQUEST_REPOSITORY',

@@ -20,10 +20,14 @@ export class GetDocumentUseCase {
     private readonly storageService: DocumentStorageService,
   ) {}
 
-  async execute(id: string): Promise<Document> {
+  async execute(id: string, viewerId: string): Promise<Document> {
     const document = await this.repository.findById(id);
 
-    if (!document) {
+    if (
+      !document ||
+      document.deletedAt ||
+      (!document.requestType && document.uploadedBy !== viewerId)
+    ) {
       throw new NotFoundException(`Document with ID "${id}" not found`);
     }
 
@@ -72,10 +76,18 @@ export class GetDocumentUseCase {
     });
   }
 
-  async getSignedUrl(id: string, expiresIn?: number): Promise<string | null> {
+  async getSignedUrl(
+    id: string,
+    viewerId: string,
+    expiresIn?: number,
+  ): Promise<string | null> {
     const document = await this.repository.findById(id);
 
-    if (!document) {
+    if (
+      !document ||
+      document.deletedAt ||
+      (!document.requestType && document.uploadedBy !== viewerId)
+    ) {
       throw new NotFoundException(`Document with ID "${id}" not found`);
     }
 

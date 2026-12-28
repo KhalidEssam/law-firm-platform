@@ -21,6 +21,7 @@ export const DOCUMENT_REPOSITORY = Symbol('DOCUMENT_REPOSITORY');
 // ============================================
 
 export interface ListDocumentsOptions {
+  viewerId?: string;
   uploadedBy?: string;
   category?: DocumentCategory;
   verificationStatus?: DocumentVerificationStatus;

@@ -1,6 +1,13 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
+import { AssignConsultationToProviderUseCase } from '../../consultation/use-cases/status/assign-to-provider.use-case';
 // src/core/application/routing/use-cases/auto-assign.use-cases.ts
 
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Inject,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   type IRoutingRuleRepository,
   ROUTING_RULE_REPOSITORY,
@@ -26,6 +33,7 @@ import {
 @Injectable()
 export class AutoAssignRequestUseCase {
   constructor(
+    private readonly assign: AssignConsultationToProviderUseCase,
     @Inject(ROUTING_RULE_REPOSITORY)
     private readonly ruleRepo: IRoutingRuleRepository,
     @Inject(ROUTING_DATA_PROVIDER)
@@ -35,7 +43,19 @@ export class AutoAssignRequestUseCase {
   /**
    * Automatically assign a request to a provider based on routing rules
    */
-  async execute(dto: AutoAssignRequestDto): Promise<AssignmentResult> {
+  async execute(
+    actor: AuthorizationActor | undefined,
+    dto: AutoAssignRequestDto,
+  ): Promise<AssignmentResult> {
+    if (dto.requestType === 'consultation') {
+      if (!actor) throw new ForbiddenException();
+      const current = await this.assign.routingContext(actor, dto.requestId);
+      dto = {
+        requestType: 'consultation',
+        requestId: dto.requestId,
+        ...current,
+      };
+    }
     // Build request context
     const context: RequestContext = {
       requestType: dto.requestType,
@@ -128,7 +148,18 @@ export class AutoAssignRequestUseCase {
       };
     }
 
-    // Update round-robin state
+    // Commit the assignment before advancing the round-robin cursor.
+    if (dto.requestType === 'consultation') {
+      if (!actor) throw new ForbiddenException();
+      await this.assign.execute(actor, dto.requestId, selectedProvider.id);
+    } else {
+      await this.dataProvider.assignRequestToProvider({
+        requestId: dto.requestId,
+        requestType: dto.requestType,
+        providerId: selectedProvider.id,
+        assignedAt: new Date(),
+      });
+    }
     if (matchingRule.routingStrategy === RoutingStrategy.ROUND_ROBIN) {
       const providerIndex = eligibleProviders.findIndex(
         (p) => p.id === selectedProvider.id,
@@ -139,14 +170,6 @@ export class AutoAssignRequestUseCase {
         providerIndex,
       );
     }
-
-    // Perform the assignment in the database
-    await this.dataProvider.assignRequestToProvider({
-      requestId: dto.requestId,
-      requestType: dto.requestType,
-      providerId: selectedProvider.id,
-      assignedAt: new Date(),
-    });
 
     // Get provider name for response
     const providerUser = await this.dataProvider.getProviderUserDetails(
@@ -173,6 +196,7 @@ export class AutoAssignRequestUseCase {
 @Injectable()
 export class ReassignRequestUseCase {
   constructor(
+    private readonly assign: AssignConsultationToProviderUseCase,
     @Inject(ROUTING_DATA_PROVIDER)
     private readonly dataProvider: IRoutingDataProvider,
   ) {}
@@ -180,7 +204,29 @@ export class ReassignRequestUseCase {
   /**
    * Reassign a request to a different provider
    */
-  async execute(dto: ReassignRequestDto): Promise<AssignmentResult> {
+  async execute(
+    actor: AuthorizationActor,
+    dto: ReassignRequestDto,
+  ): Promise<AssignmentResult> {
+    if (dto.requestType === 'consultation') {
+      await this.assign.execute(
+        actor,
+        dto.requestId,
+        dto.newProviderId,
+        true,
+        dto.reason,
+      );
+      const user = await this.dataProvider.getProviderUserDetails(
+        dto.newProviderId,
+      );
+      return {
+        success: true,
+        requestId: dto.requestId,
+        providerId: dto.newProviderId,
+        providerName: user?.fullName || user?.username || 'Unknown',
+        reason: dto.reason || 'Manual reassignment',
+      };
+    }
     // Verify the new provider exists and is active
     const providerCheck = await this.dataProvider.verifyProviderAvailable(
       dto.newProviderId,

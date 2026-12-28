@@ -1055,7 +1055,8 @@ describe('AUTH-01 authenticated requests', () => {
       .set('Authorization', auth)
       .expect(200);
     expect(list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subscriberId: userId }),
+      expect.objectContaining({ userId }),
+      expect.objectContaining({ subscriberId: otherId }),
       expect.anything(),
     );
     await http()
@@ -1063,8 +1064,10 @@ describe('AUTH-01 authenticated requests', () => {
       .set('Authorization', auth)
       .expect(200);
     expect(list).toHaveBeenLastCalledWith(
-      { assignedProviderId: userId },
+      expect.objectContaining({ userId }),
       expect.anything(),
+      expect.anything(),
+      'assigned',
     );
     await http()
       .post('/consultation-requests')
@@ -1076,7 +1079,8 @@ describe('AUTH-01 authenticated requests', () => {
       })
       .expect(201);
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ subscriberId: userId }),
+      expect.objectContaining({ userId }),
+      expect.objectContaining({ consultationType: 'legal_advice' }),
     );
   });
 

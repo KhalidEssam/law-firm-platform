@@ -1,3 +1,4 @@
+import type { AuthorizationActor } from '../../auth/authorization-actor';
 // src/core/application/routing/services/routing-integration.service.ts
 
 import { Injectable, Inject, Logger } from '@nestjs/common';
@@ -56,6 +57,7 @@ export class RoutingIntegrationService {
    */
   async tryAutoAssign(
     request: AutoAssignableRequest,
+    actor?: AuthorizationActor,
   ): Promise<AssignmentResult> {
     try {
       this.logger.log(
@@ -74,7 +76,7 @@ export class RoutingIntegrationService {
         specializations: request.specializations,
       };
 
-      const result = await this.autoAssignUseCase.execute(dto);
+      const result = await this.autoAssignUseCase.execute(actor, dto);
 
       if (result.success) {
         this.logger.log(
@@ -123,6 +125,7 @@ export class RoutingIntegrationService {
    * Auto-assign a consultation request
    */
   async autoAssignConsultation(
+    actor: AuthorizationActor,
     requestId: string,
     subscriberId: string,
     options?: {
@@ -131,12 +134,15 @@ export class RoutingIntegrationService {
       subscriberTier?: string;
     },
   ): Promise<AssignmentResult> {
-    return this.tryAutoAssign({
-      id: requestId,
-      requestType: RequestType.CONSULTATION,
-      subscriberId,
-      ...options,
-    });
+    return this.tryAutoAssign(
+      {
+        id: requestId,
+        requestType: RequestType.CONSULTATION,
+        subscriberId,
+        ...options,
+      },
+      actor,
+    );
   }
 
   /**

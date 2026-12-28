@@ -83,6 +83,10 @@ export class UploadDocumentUseCase {
 
   async execute(dto: UploadDocumentDTO): Promise<UploadDocumentResult> {
     // Validate file extension (prevents double extension attacks like .php.jpg)
+    if (dto.requestType === DocumentRequestType.CONSULTATION)
+      throw new BadRequestException(
+        'Upload a standalone file and attach its ID through the consultation endpoint',
+      );
     const fileExtension = path.extname(dto.file.originalName).toLowerCase();
     if (!this.allowedExtensions.includes(fileExtension)) {
       throw new BadRequestException(
@@ -217,8 +221,6 @@ export class UploadDocumentUseCase {
     }
 
     switch (requestType) {
-      case DocumentRequestType.CONSULTATION:
-        return { consultationId: requestId };
       case DocumentRequestType.LEGAL_OPINION:
         return { legalOpinionId: requestId };
       case DocumentRequestType.SERVICE_REQUEST:

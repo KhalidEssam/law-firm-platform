@@ -1,3 +1,8 @@
+import { requireCreator } from '../policies/consultation-access.policy';
+import {
+  type AuthorizationActor,
+  requirePermission,
+} from '../../auth/authorization-actor';
 // ============================================
 // MEMBERSHIP-AWARE CONSULTATION USE CASES
 // Wraps consultation use cases with membership validation
@@ -32,7 +37,10 @@ export class CreateConsultationWithMembershipUseCase {
     private readonly createConsultationUseCase: CreateConsultationRequestUseCase,
   ) {}
 
-  async execute(dto: CreateConsultationRequestDTO): Promise<
+  async execute(
+    actor: AuthorizationActor,
+    dto: CreateConsultationRequestDTO,
+  ): Promise<
     ConsultationRequestResponseDTO & {
       membershipInfo?: {
         membershipId: string;
@@ -43,9 +51,10 @@ export class CreateConsultationWithMembershipUseCase {
     }
   > {
     // 1. Validate membership and quota
+    requireCreator(actor);
     const validation =
       await this.membershipService.validateMembershipForService(
-        dto.subscriberId,
+        actor.userId,
         ServiceType.CONSULTATION,
       );
 
@@ -57,12 +66,15 @@ export class CreateConsultationWithMembershipUseCase {
     }
 
     // 2. Create the consultation using injected use case
-    const consultation = await this.createConsultationUseCase.execute(dto);
+    const consultation = await this.createConsultationUseCase.execute(
+      actor,
+      dto,
+    );
 
     // 3. Record the service usage
     try {
       await this.membershipService.recordServiceUsage({
-        userId: dto.subscriberId,
+        userId: actor.userId,
         serviceType: ServiceType.CONSULTATION,
         requestId: consultation.id,
       });
@@ -106,12 +118,21 @@ export class CompleteConsultationWithUsageTrackingUseCase {
   ) {}
 
   async execute(
+    actor: AuthorizationActor,
     consultationId: string,
     chargedAmount?: number,
   ): Promise<ConsultationRequestResponseDTO> {
     // 1. Complete the consultation using injected use case
-    const consultation =
-      await this.completeConsultationUseCase.execute(consultationId);
+    if (chargedAmount && chargedAmount > 0)
+      requirePermission(
+        actor,
+        ['admin', 'platform', 'system admin'],
+        'update:service-usage',
+      );
+    const consultation = await this.completeConsultationUseCase.execute(
+      actor,
+      consultationId,
+    );
 
     // 2. If there's an overage charge, update the service usage
     if (chargedAmount && chargedAmount > 0) {
@@ -157,7 +178,7 @@ export class CheckConsultationQuotaUseCase {
     private readonly membershipService: MembershipIntegrationService,
   ) {}
 
-  async execute(userId: string): Promise<{
+  async execute(actor: AuthorizationActor): Promise<{
     canCreate: boolean;
     quotaUsed: number;
     quotaLimit: number | null;
@@ -166,9 +187,10 @@ export class CheckConsultationQuotaUseCase {
     membershipTier: string | null;
     errorMessage?: string;
   }> {
+    requireCreator(actor);
     const validation =
       await this.membershipService.validateMembershipForService(
-        userId,
+        actor.userId,
         ServiceType.CONSULTATION,
       );
 

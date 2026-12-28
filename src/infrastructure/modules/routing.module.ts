@@ -1,3 +1,4 @@
+import { ConsultationRequestModule } from './consultation.module';
 // src/infrastructure/modules/routing.module.ts
 
 import { Module } from '@nestjs/common';
@@ -24,7 +25,7 @@ import { RoutingIntegrationService } from '../../core/application/routing/servic
 import { RoutingController } from '../../interface/http/routing.controller';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, ConsultationRequestModule],
   controllers: [RoutingController],
   providers: [
     // Repository

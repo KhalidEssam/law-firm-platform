@@ -67,7 +67,6 @@ import {
 } from '../../core/application/consultation/consultation request.dtos';
 
 // Notification Integration
-import { NotificationIntegrationService } from '../../core/application/notification/notification-integration.service';
 
 @ApiTags('Consultation Requests')
 @Controller('consultation-requests')
@@ -87,7 +86,6 @@ export class ConsultationRequestController {
     private readonly addRatingUseCase: AddRatingUseCase,
     private readonly statisticsUseCase: GetConsultationStatisticsUseCase,
     private readonly updateSLAUseCase: UpdateSLAStatusesUseCase,
-    private readonly notificationService: NotificationIntegrationService,
   ) {}
 
   // ============================================
@@ -97,7 +95,7 @@ export class ConsultationRequestController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('subscriber', 'admin')
+  @Roles('subscriber')
   @Permissions('consultation:create')
   @ApiOperation({
     summary: 'Create a new consultation request',
@@ -125,7 +123,7 @@ export class ConsultationRequestController {
     @Body() dto: CreateConsultationRequestDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ConsultationRequestResponseDTO> {
-    return this.createUseCase.execute({ ...dto, subscriberId: user.userId });
+    return this.createUseCase.execute(user, dto);
   }
 
   @Get()
@@ -145,34 +143,12 @@ export class ConsultationRequestController {
     @Query() query: ListConsultationRequestsQueryDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
-    // Dual-role users can also switch to the explicit assigned/me view.
-    const roleBasedFilters: Record<string, string | undefined> = {};
-    if (!user.roles.includes('admin')) {
-      if (user.roles.includes('subscriber')) {
-        roleBasedFilters.subscriberId = user.userId;
-      } else {
-        roleBasedFilters.assignedProviderId = user.userId;
-      }
-    }
-    const filters = {
-      subscriberId: roleBasedFilters.subscriberId ?? query.subscriberId,
-      assignedProviderId:
-        roleBasedFilters.assignedProviderId ?? query.assignedProviderId,
-      status: query.status,
-      consultationType: query.consultationType,
-      urgency: query.urgency,
-      slaStatus: query.slaStatus,
-      searchTerm: query.searchTerm,
-    };
-
-    const pagination = {
+    return this.listUseCase.execute(user, query, {
       page: query.page ?? 1,
       limit: query.limit ?? 10,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
-    };
-
-    return this.listUseCase.execute(filters, pagination);
+    });
   }
 
   // ============================================
@@ -199,18 +175,17 @@ export class ConsultationRequestController {
     @Query() query: ListConsultationRequestsQueryDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
-    const filters = {
-      subscriberId: user.userId,
-    };
-
-    const pagination = {
-      page: query.page ?? 1,
-      limit: query.limit ?? 10,
-      sortBy: query.sortBy,
-      sortOrder: query.sortOrder,
-    };
-
-    return this.listUseCase.execute(filters, pagination);
+    return this.listUseCase.execute(
+      user,
+      query,
+      {
+        page: query.page ?? 1,
+        limit: query.limit ?? 10,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      'mine',
+    );
   }
 
   @Get('assigned/me')
@@ -232,22 +207,21 @@ export class ConsultationRequestController {
     @Query() query: ListConsultationRequestsQueryDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedConsultationResponseDTO> {
-    const filters = {
-      assignedProviderId: user.userId,
-    };
-
-    const pagination = {
-      page: query.page ?? 1,
-      limit: query.limit ?? 10,
-      sortBy: query.sortBy,
-      sortOrder: query.sortOrder,
-    };
-
-    return this.listUseCase.execute(filters, pagination);
+    return this.listUseCase.execute(
+      user,
+      query,
+      {
+        page: query.page ?? 1,
+        limit: query.limit ?? 10,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      'assigned',
+    );
   }
 
   @Get('statistics/overview')
-  @Roles('admin', 'provider_manager', 'analytics')
+  @Roles('admin', 'analytics')
   @Permissions('consultation:view-statistics')
   @ApiOperation({
     summary: 'Get consultation statistics',
@@ -262,9 +236,10 @@ export class ConsultationRequestController {
     type: ConsultationStatisticsDTO,
   })
   async getStatistics(
+    @CurrentUser() user: AuthenticatedUser,
     @Query() query: StatisticsQueryDTO,
   ): Promise<ConsultationStatisticsDTO> {
-    return this.statisticsUseCase.execute(query);
+    return this.statisticsUseCase.execute(user, query);
   }
 
   @Post('sla/update')
@@ -276,12 +251,14 @@ export class ConsultationRequestController {
       'Batch update SLA statuses for all consultations. Typically called by cron job.',
   })
   @ApiResponse({
-    status: 200,
+    status: 201,
     description: 'SLA statuses updated successfully',
     type: UpdateSLAStatusesResponseDTO,
   })
-  async updateSLAStatuses(): Promise<UpdateSLAStatusesResponseDTO> {
-    return this.updateSLAUseCase.execute();
+  async updateSLAStatuses(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<UpdateSLAStatusesResponseDTO> {
+    return this.updateSLAUseCase.execute(user);
   }
 
   // ============================================
@@ -312,13 +289,14 @@ export class ConsultationRequestController {
     description: 'Consultation request not found',
   })
   async getById(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ConsultationRequestResponseDTO> {
-    return this.getUseCase.execute(id);
+    return this.getUseCase.execute(user, id);
   }
 
   @Put(':id/assign')
-  @Roles('admin', 'provider_manager')
+  @Roles('admin')
   @Permissions('consultation:assign')
   @ApiOperation({
     summary: 'Assign consultation to a provider',
@@ -331,7 +309,7 @@ export class ConsultationRequestController {
     type: ConsultationRequestResponseDTO,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot assign - invalid status',
   })
   @ApiResponse({
@@ -339,30 +317,11 @@ export class ConsultationRequestController {
     description: 'Consultation not found',
   })
   async assign(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AssignConsultationDTO,
   ): Promise<ConsultationRequestResponseDTO> {
-    const result = await this.assignUseCase.execute(id, dto.providerId);
-
-    // Send notifications to both subscriber and provider
-    await Promise.all([
-      this.notificationService.notifyConsultationAssignedToSubscriber({
-        consultationId: result.id,
-        consultationNumber: result.requestNumber,
-        subscriberId: result.subscriberId,
-        providerId: dto.providerId,
-        subject: result.subject,
-      }),
-      this.notificationService.notifyConsultationAssignedToProvider({
-        consultationId: result.id,
-        consultationNumber: result.requestNumber,
-        subscriberId: result.subscriberId,
-        providerId: dto.providerId,
-        subject: result.subject,
-      }),
-    ]);
-
-    return result;
+    return this.assignUseCase.execute(user, id, dto.providerId);
   }
 
   @Put(':id/in-progress')
@@ -379,9 +338,10 @@ export class ConsultationRequestController {
     type: ConsultationRequestResponseDTO,
   })
   async markInProgress(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ConsultationRequestResponseDTO> {
-    return this.markInProgressUseCase.execute(id);
+    return this.markInProgressUseCase.execute(user, id);
   }
 
   @Put(':id/complete')
@@ -398,23 +358,14 @@ export class ConsultationRequestController {
     type: ConsultationRequestResponseDTO,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot complete - invalid status',
   })
   async complete(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<ConsultationRequestResponseDTO> {
-    const result = await this.completeUseCase.execute(id);
-
-    // Notify subscriber that consultation is completed
-    await this.notificationService.notifyConsultationCompleted({
-      consultationId: result.id,
-      consultationNumber: result.requestNumber,
-      subscriberId: result.subscriberId,
-      subject: result.subject,
-    });
-
-    return result;
+    return this.completeUseCase.execute(user, id);
   }
 
   @Put(':id/cancel')
@@ -431,14 +382,15 @@ export class ConsultationRequestController {
     type: ConsultationRequestResponseDTO,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot cancel - already completed',
   })
   async cancel(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelConsultationDTO,
   ): Promise<ConsultationRequestResponseDTO> {
-    return this.cancelUseCase.execute(id, dto.reason);
+    return this.cancelUseCase.execute(user, id, dto.reason);
   }
 
   @Post(':id/dispute')
@@ -451,27 +403,29 @@ export class ConsultationRequestController {
   })
   @ApiParam({ name: 'id', description: 'Consultation request ID' })
   @ApiResponse({
-    status: 200,
+    status: 201,
     description: 'Consultation disputed successfully',
     type: ConsultationRequestResponseDTO,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot dispute - period expired or invalid status',
   })
   async dispute(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DisputeConsultationDTO,
   ): Promise<ConsultationRequestResponseDTO> {
-    return this.disputeUseCase.execute(id, dto.reason);
+    return this.disputeUseCase.execute(user, id, dto.reason);
   }
 
   @Post(':id/documents')
   @Roles('subscriber', 'provider', 'admin')
   @Permissions('consultation:upload-document')
   @ApiOperation({
-    summary: 'Upload document to consultation',
-    description: 'Upload a document related to the consultation',
+    summary: 'Attach an existing upload to a consultation',
+    description:
+      'Supply the documentId returned by a standalone upload belonging to the authenticated user',
   })
   @ApiParam({ name: 'id', description: 'Consultation request ID' })
   @ApiResponse({
@@ -484,14 +438,7 @@ export class ConsultationRequestController {
     @Body() dto: UploadDocumentDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<DocumentResponseDTO> {
-    // Create new DTO with context (avoid mutation)
-    const uploadDto: UploadDocumentDTO = {
-      ...dto,
-      consultationId,
-      uploadedBy: user.userId,
-    };
-
-    return this.uploadDocumentUseCase.execute(uploadDto);
+    return this.uploadDocumentUseCase.execute(user, consultationId, dto);
   }
 
   @Post(':id/messages')
@@ -512,18 +459,11 @@ export class ConsultationRequestController {
     @Body() dto: SendMessageDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MessageResponseDTO> {
-    // Create new DTO with context (avoid mutation)
-    const messageDto: SendMessageDTO = {
-      ...dto,
-      consultationId,
-      senderId: user.userId,
-    };
-
-    return this.sendMessageUseCase.execute(messageDto);
+    return this.sendMessageUseCase.execute(user, consultationId, dto);
   }
 
   @Post(':id/rating')
-  @Roles('subscriber', 'admin')
+  @Roles('subscriber')
   @Permissions('consultation:rate')
   @ApiOperation({
     summary: 'Add rating to completed consultation',
@@ -536,7 +476,7 @@ export class ConsultationRequestController {
     type: RatingResponseDTO,
   })
   @ApiResponse({
-    status: 400,
+    status: 409,
     description: 'Cannot rate - not completed or already rated',
   })
   async addRating(
@@ -544,13 +484,6 @@ export class ConsultationRequestController {
     @Body() dto: AddRatingDTO,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<RatingResponseDTO> {
-    // Create new DTO with context (avoid mutation)
-    const ratingDto: AddRatingDTO = {
-      ...dto,
-      consultationId,
-      subscriberId: user.userId,
-    };
-
-    return this.addRatingUseCase.execute(ratingDto);
+    return this.addRatingUseCase.execute(user, consultationId, dto);
   }
 }

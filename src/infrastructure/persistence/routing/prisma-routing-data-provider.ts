@@ -264,19 +264,11 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
   }
 
   async assignRequestToProvider(data: RequestAssignmentData): Promise<void> {
-    const now = data.assignedAt || new Date();
-
     switch (data.requestType) {
       case 'consultation':
-        await this.prisma.consultationRequest.update({
-          where: { id: data.requestId },
-          data: {
-            assignedProviderId: data.providerId,
-            assignedAt: now,
-            status: RequestStatus.assigned,
-          },
-        });
-        break;
+        throw new BadRequestException(
+          'Consultations must use the assignment command',
+        );
 
       case 'legal_opinion':
         await this.prisma.legalOpinionRequest.update({
@@ -328,11 +320,9 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
   async updateRequestProvider(data: RequestAssignmentData): Promise<void> {
     switch (data.requestType) {
       case 'consultation':
-        await this.prisma.consultationRequest.update({
-          where: { id: data.requestId },
-          data: { assignedProviderId: data.providerId },
-        });
-        break;
+        throw new BadRequestException(
+          'Consultations must use the assignment command',
+        );
 
       case 'legal_opinion':
         await this.prisma.legalOpinionRequest.update({
