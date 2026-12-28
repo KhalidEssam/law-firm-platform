@@ -203,7 +203,7 @@ export class LegalOpinionAccessPolicy {
           !Number.isFinite(cost.amount) ||
           cost.amount <= 0 ||
           Number(cost.amount.toFixed(2)) !== cost.amount ||
-          !['SAR', 'USD', 'EUR'].includes(cost.currency)
+          !['SAR', 'USD', 'EUR', 'EGP'].includes(cost.currency)
         )
           throw new BadRequestException('Invalid estimate');
       }

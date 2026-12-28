@@ -105,6 +105,7 @@ enum Currency {
   SAR
   USD
   EUR
+  EGP
 }
 
 // SLA & Routing
@@ -2256,4 +2257,138 @@ model SystemMessage {
 
   @@index([isActive, startDate, endDate])
   @@index([type, isActive])
+}
+
+enum SettlementState {
+  created
+  pending
+  authorized
+  captured
+  verified
+  settled
+  failed
+  cancelled
+  expired
+  reversed
+  partially_refunded
+  refunded
+  reconciliation_required
+}
+
+enum PaymentSource {
+  membership
+  opinion
+  litigation
+  service
+}
+
+model PaymentIntent {
+  id             String             @id @default(uuid())
+  userId         String
+  sourceType     PaymentSource
+  sourceId       String
+  obligationId   String
+  sourceRevision String
+  amountMinor    BigInt
+  currency       Currency
+  state          SettlementState    @default(created)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  attempts       PaymentAttempt[]
+  settlement     PaymentSettlement?
+
+  @@index([userId, sourceType, obligationId])
+}
+
+model PaymentAttempt {
+  id             String                  @id @default(uuid())
+  intentId       String
+  intent         PaymentIntent           @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  userId         String
+  requestKey     String
+  provider       String
+  environment    String
+  merchant       String
+  integrationId  String
+  orderId        String?
+  state          SettlementState         @default(created)
+  nextCheck      DateTime?
+  checks         Int                     @default(0)
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  events         PaymentProviderEvent[]
+  settlement     PaymentSettlement?
+  investigations PaymentReconciliation[]
+
+  @@unique([userId, requestKey])
+  @@unique([provider, environment, merchant, orderId])
+  @@index([nextCheck])
+}
+
+model PaymentProviderEvent {
+  id            String          @id @default(uuid())
+  provider      String
+  environment   String
+  merchant      String
+  eventId       String
+  orderId       String
+  transactionId String
+  attemptId     String?
+  attempt       PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  receivedAt    DateTime        @default(now())
+  processedAt   DateTime?
+  nextCheck     DateTime        @default(now())
+  checks        Int             @default(0)
+  outcome       String?
+
+  @@unique([provider, environment, merchant, eventId])
+  @@index([processedAt, nextCheck])
+}
+
+model PaymentSettlement {
+  id            String          @id @default(uuid())
+  intentId      String          @unique
+  intent        PaymentIntent   @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  attemptId     String          @unique
+  attempt       PaymentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  sourceType    PaymentSource
+  obligationId  String
+  provider      String
+  environment   String
+  merchant      String
+  transactionId String
+  amountMinor   BigInt
+  currency      Currency
+  userId        String
+  ledgerId      String          @unique
+  verifiedAt    DateTime
+  createdAt     DateTime        @default(now())
+  outbox        PaymentOutbox[]
+
+  @@unique([provider, environment, merchant, transactionId])
+  @@unique([sourceType, obligationId])
+}
+
+model PaymentReconciliation {
+  id        String         @id @default(uuid())
+  attemptId String
+  attempt   PaymentAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  reason    String
+  createdAt DateTime       @default(now())
+
+  @@index([attemptId, createdAt])
+}
+
+model PaymentOutbox {
+  id           String            @id @default(uuid())
+  settlementId String
+  settlement   PaymentSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  kind         String
+  createdAt    DateTime          @default(now())
+  deliveredAt  DateTime?
+  nextCheck    DateTime          @default(now())
+  checks       Int               @default(0)
+
+  @@unique([settlementId, kind])
+  @@index([deliveredAt, nextCheck])
 }

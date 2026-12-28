@@ -1,3 +1,4 @@
+import { payments } from './support/payments';
 import { documentAccess } from './support/document-access';
 import { providerAccess } from './support/provider-access';
 import { notificationAccess } from './support/notification-access';
@@ -30,7 +31,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 and DOC-01/02/03 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -42,10 +43,15 @@ test(
 
         if (
           !process.argv.includes('--provider-only') &&
+          !process.argv.includes('--payments-only') &&
           !process.argv.includes('--document-only')
         )
           await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--payments-only')) {
+          await payments(c);
+          return;
+        }
         if (process.argv.includes('--document-only')) {
           await documentAccess(c);
           return;
@@ -70,6 +76,7 @@ test(
         if (!process.argv.includes('--local-rollback')) await conflict(c);
         await providerAccess(c);
         await documentAccess(c);
+        await payments(c);
         c.summary();
       } finally {
         await h.close();

@@ -7,6 +7,7 @@ export enum CurrencyEnum {
   SAR = 'SAR',
   USD = 'USD',
   EUR = 'EUR',
+  EGP = 'EGP',
 }
 
 export class Money {

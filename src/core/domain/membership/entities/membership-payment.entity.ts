@@ -4,7 +4,12 @@ import crypto from 'crypto';
 import { Money } from '../value-objects/money.vo';
 
 export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'refunded';
-export type PaymentProvider = 'moyasar' | 'hyperpay' | 'stripe' | 'paypal';
+export type PaymentProvider =
+  | 'paymob'
+  | 'moyasar'
+  | 'hyperpay'
+  | 'stripe'
+  | 'paypal';
 
 export class MembershipPayment {
   private constructor(

@@ -28,7 +28,7 @@ const OptionalField = () =>
   ValidateIf((_, value: unknown) => value !== undefined);
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
-const currencies = ['SAR', 'USD', 'EUR'];
+const currencies = ['SAR', 'USD', 'EUR', 'EGP'];
 class Contact {
   @OptionalField() @IsString() @Length(1, 254) email?: string;
   @OptionalField() @IsString() @Length(1, 40) phone?: string;

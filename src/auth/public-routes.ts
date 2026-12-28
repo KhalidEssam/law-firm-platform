@@ -7,6 +7,13 @@ import { PERMISSIONS_KEY } from './permissions.decorator';
 // entries preserve existing behavior pending the separate ACCESS-04 review.
 export const publicGroups = [
   {
+    purpose: 'Paymob transaction notification',
+    response: 'Receipt only',
+    control: 'Test-only signed callback and independent inquiry',
+    method: 'POST',
+    paths: ['payments/webhooks/paymob'],
+  },
+  {
     purpose: 'Health probes',
     response: 'Service health',
     control: 'No configuration or secret values',

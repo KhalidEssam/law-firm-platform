@@ -6,9 +6,9 @@
 
 [Detailed findings and source references](NESTJS_FEATURE_AUDIT.md) · [All 381 application handlers](NESTJS_HTTP_INVENTORY.md) · [Verification baseline](NESTJS_FEATURE_AUDIT.md#verification-record)
 
-## Review order after DOC-03
+## Review order after the FIN-01 test implementation
 
-**Checkpoint · 2026-12-28 · [bca8f6d](https://github.com/KhalidEssam/law-firm-platform/commit/bca8f6d8597d11aa72b18c1a06d60be6cc1e559e)**
+**DOC-03 baseline · 2026-12-28 · [bca8f6d](https://github.com/KhalidEssam/law-firm-platform/commit/bca8f6d8597d11aa72b18c1a06d60be6cc1e559e)**
 
 | Baseline priority | Closed locally | Open | Next work |
 |---|---:|---:|---|
@@ -17,7 +17,7 @@
 | P2 | 0 | 4 | Persistence, module boundaries, types and query limits. |
 | Total | 6 | 47 | Production rollout remains on hold. |
 
-1. **Review FIN-01 next.** The [financial evidence policy](../src/core/application/auth/financial-evidence.policy.ts) currently refuses settlement. Both [billing](../src/core/application/billing/policies/billing-access.policy.ts) and [membership completion](../src/core/application/membership/use-cases/membership.use-cases.ts) use this protection. Keep it in place until an independently authenticated provider event or server-side confirmation matches the merchant, payer, invoice, amount, currency and final status. A staff grant or submitted transaction ID alone cannot confirm payment.
+1. **Keep FIN-01 open.** The [Paymob and EGP test implementation](FIN_01_VERIFICATION_REPORT.md) covers all nine local phases. The [financial evidence policy](../src/core/application/auth/financial-evidence.policy.ts) still blocks privileged completion and direct settlement. Review FIN-02 entitlement rules next. Paymob staging, populated history and production readiness remain separate gates.
 2. **Resolve the money model with FIN-05 before enabling settlement.** Choose exact currency units and rounding. Persist unique provider events and payment references, condition each write on the expected state and commit evidence, ledger updates and audit entries atomically. Test forged or stale messages, event replay, amount and currency mismatches, concurrent confirmations and rollback at every write. Keep FIN-02 entitlements, FIN-03 refunds and FIN-04 payment-method verification separately gated.
 3. **Run the remaining P0 release checks.** Recheck NEST-02 request contracts and TEST-03 production HTTP coverage. Verify DEPLOY-01 through DEPLOY-03 against the current build, migrations and probes. Keep AUTH-02, AUTH-04, ACCESS-01 through ACCESS-04 and DOC-01 through DOC-03 open while collecting staging, historical and provider evidence.
 4. **Keep storage work separately tracked.** [STORAGE-01 · AWS transition](AWS_STORAGE_TRANSITION.md) is a proposed architecture change outside the original 53 findings. Coordinate quarantine, content validation and malware scanning with [DOC-04](#legal-and-provider-workflows) before enabling confidential production uploads. Cloudinary remains the configured implementation. S3 and permanent purge are disabled. The transition does not close any audit finding.
@@ -64,11 +64,11 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 
 [Financial evidence](NESTJS_FEATURE_AUDIT.md#4-separate-settlement-entitlements-and-accounting)
 
-- [ ] **FIN-01 · Verify settlement.** Membership payment creation now checks membership, invoice, amount and currency. ACCESS-01 blocks membership completion and billing settlement until independent evidence is available. Match payer and payment against independent provider confirmation. Store unique provider events and condition transitions on prior state. **Verify** that replay, mismatched amounts, wrong currency and duplicate callbacks cannot post twice.
+- [ ] **FIN-01 · Verify settlement.** [Nine local phases implemented and tested](FIN_01_VERIFICATION_REPORT.md). Paymob is the primary provider for EGP checkout. A test-only transport exercises signed callbacks, independent inquiry, atomic posting, deduplication and reconciliation. Production settlement remains disabled. **Verify** real Paymob sandbox contracts, payer binding, reversal history, operational recovery, deployment permissions and a populated historical inventory before closure.
 - [ ] **FIN-02 · Gate entitlements.** Creation and initial quota now commit together. ACCESS-01 blocks nonzero-price activation, extension and tier changes without proof. Define free, trial, paid and manual-grant rules. Apply activation, duration and quota changes atomically with the approved grant. **Verify** that failed payments grant no paid benefits and retries never extend twice.
 - [ ] **FIN-03 · Reconcile refunds.** Phase 4B verifies payer and local source status. ACCESS-01 separates approval and processing permissions and blocks unverified posting. Verify independent settlement and remaining refundable balance, distinguish partial and full refunds, and reconcile case and transaction paths with billing. **Verify** concurrent partial refunds, missing originals, repeated requests and failure after each write.
 - [ ] **FIN-04 · Verify payment methods.** ACCESS-01 removed automatic verification, restricted recovery and serialized default changes. Implement gateway verification, reconcile historical flags and enforce a database uniqueness constraint. **Verify** that failed verification preserves the previous default and concurrent changes leave one default.
-- [ ] **FIN-05 · Use exact money amounts.** Replace floating-point financial fields with constrained decimals or currency-aware minor units. Document rounding and reconcile existing totals before migration. **Verify** fractional amounts, discounts, partial refunds and totals by currency against approved fixtures.
+- [ ] **FIN-05 · Use exact money amounts.** FIN-01 stores new EGP intents and settlements in integer piasters. Existing amounts and the billing ledger still use floats. Replace floating-point financial fields with constrained decimals or currency-aware minor units. Document rounding and reconcile existing totals before migration. **Verify** fractional amounts, discounts, partial refunds and totals by currency against approved fixtures.
 
 ## P0 · Runtime and release checks
 
@@ -595,3 +595,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | DOC-02 · Phases 1–9 | Codex | [Private document access and delivery](#doc-02-document-downloads). DOC-01, DOC-02 and DOC-03 remain open. Permanent purge disabled. | Local working tree | All 16 routes passed within 2,560 project and 2,581 disposable PostgreSQL requests. Four parent suites, 417 Jest tests, TypeScript, scoped lint and Nest build passed. [Verification and staging checklist](DOC_02_VERIFICATION_REPORT.md). | 2026-12-28 |
 | DOC-03 · Phases 1–9 | Codex | [Preserved version and decision history](#doc-03-document-history). DOC-01, DOC-02 and DOC-03 stay open. Permanent purge disabled. | [bca8f6d](https://github.com/KhalidEssam/law-firm-platform/commit/bca8f6d8597d11aa72b18c1a06d60be6cc1e559e) | Passed 19/19 routes within 2,638 project and 2,662 disposable PostgreSQL requests, four parent suites, 428 Jest tests, TypeScript, Nest build, Prisma validation and scoped lint. [Evidence and remaining checks](DOC_03_VERIFICATION_REPORT.md). | 2026-12-28 |
 | STORAGE-01 · Proposal | Codex | [AWS storage transition](AWS_STORAGE_TRANSITION.md) documented separately. Resume the baseline P0 review at FIN-01. | Documentation only | No migration, provisioning or provider changes. No findings closed. | 2026-12-28 |
+| FIN-01 · Phases 1–9 | Codex | Paymob test adapter, EGP checkout, settlement and reconciliation. FIN-01 through FIN-05 remain open. Production settlement disabled. | Local working tree | [Verification report](FIN_01_VERIFICATION_REPORT.md). 443 Jest tests, 2,693 project and 2,722 disposable PostgreSQL requests. No live payments. | 2026-12-28 |

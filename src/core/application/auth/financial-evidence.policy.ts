@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 
-// No independent gateway receipt or entitlement ledger exists yet. Keep this
+// Sandbox settlement is isolated from these legacy operations. Keep this
 // boundary closed until FIN-01/02/03 can validate and consume evidence atomically.
 // Neither an operator grant nor a submitted provider reference is evidence.
 @Injectable()

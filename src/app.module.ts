@@ -1,3 +1,4 @@
+import { PaymentsModule } from './infrastructure/modules/payments.module';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
@@ -56,6 +57,7 @@ import { DocumentModule } from './infrastructure/modules/document.module';
       },
     ]),
     PrismaModule,
+    PaymentsModule,
     HealthModule,
     LoggingModule,
     MetricsModule,

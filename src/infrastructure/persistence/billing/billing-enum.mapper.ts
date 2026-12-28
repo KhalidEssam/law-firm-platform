@@ -188,6 +188,7 @@ export class CurrencyMapper {
       [CurrencyEnum.SAR]: PrismaCurrency.SAR,
       [CurrencyEnum.USD]: PrismaCurrency.USD,
       [CurrencyEnum.EUR]: PrismaCurrency.EUR,
+      [CurrencyEnum.EGP]: PrismaCurrency.EGP,
     };
     return mapping[currency];
   }
@@ -197,6 +198,7 @@ export class CurrencyMapper {
       [PrismaCurrency.SAR]: CurrencyEnum.SAR,
       [PrismaCurrency.USD]: CurrencyEnum.USD,
       [PrismaCurrency.EUR]: CurrencyEnum.EUR,
+      [PrismaCurrency.EGP]: CurrencyEnum.EGP,
     };
     return mapping[currency];
   }

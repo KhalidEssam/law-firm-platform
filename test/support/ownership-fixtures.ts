@@ -29,9 +29,22 @@ export async function fingerprint(
   beforeMigration = false,
   beforeDelivery = false,
   beforeHistory = false,
+  beforeFinance = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter(
+      (t) =>
+        !beforeFinance ||
+        ![
+          'PaymentIntent',
+          'PaymentAttempt',
+          'PaymentSettlement',
+          'PaymentReconciliation',
+          'PaymentProviderEvent',
+          'PaymentOutbox',
+        ].includes(t),
+    )
     .filter(
       (t) =>
         !beforeHistory ||
@@ -126,11 +139,17 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"DocumentVersion"') IS NOT NULL AS ready`
     )[0].ready;
+    const financePending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"PaymentIntent"') IS NOT NULL AS ready`
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
       deliveryPending,
       historyPending,
+      financePending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -201,6 +220,7 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          if (financePending) await rehearsePayments(tx);
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -237,7 +257,13 @@ export async function database(
       },
     );
     assert.deepEqual(
-      await fingerprint(db, pending, deliveryPending, historyPending),
+      await fingerprint(
+        db,
+        pending,
+        deliveryPending,
+        historyPending,
+        financePending,
+      ),
       before,
     );
     assert.deepEqual(await sequence(), original);
@@ -454,5 +480,53 @@ INSERT INTO "Document"(id,"uploadedBy","fileName","fileUrl","fileType","fileSize
     console.log('DOC-03 historical rehearsal passed');
   } finally {
     await client.query('ROLLBACK');
+  }
+}
+
+async function rehearsePayments(tx: Prisma.TransactionClient) {
+  // PostgreSQL disallows using ADD VALUE before commit. Rebuild only in this
+  // rollback transaction. Disposable clusters apply the original SQL verbatim.
+  const columns = await tx.$queryRaw<
+    { table_name: string; column_name: string; column_default: string | null }[]
+  >`SELECT table_name,column_name,column_default FROM information_schema.columns WHERE table_schema='public' AND udt_name='Currency'`;
+  await tx.$executeRawUnsafe(
+    'ALTER TYPE "Currency" RENAME TO "BeforePaymentsCurrency"',
+  );
+  await tx.$executeRawUnsafe(
+    `CREATE TYPE "Currency" AS ENUM ('SAR','USD','EUR','EGP')`,
+  );
+  for (const { table_name, column_name, column_default } of columns) {
+    assert.match(table_name, /^\w+$/);
+    assert.match(column_name, /^\w+$/);
+    assert.ok(!column_default || column_default === `'SAR'::"Currency"`);
+    const column = 'ALTER COLUMN "' + column_name + '" ';
+    await tx.$executeRawUnsafe(
+      'ALTER TABLE "' +
+        table_name +
+        '" ' +
+        column +
+        'DROP DEFAULT, ' +
+        column +
+        'TYPE "Currency" USING "' +
+        column_name +
+        '"::text::"Currency"' +
+        (column_default
+          ? ', ' + column + ' SET DEFAULT ' + column_default
+          : ''),
+    );
+  }
+  const sql = readFileSync(
+    join(
+      __dirname,
+      '../../prisma/migrations/20261228110000_fin01_payments/migration.sql',
+    ),
+    'utf8',
+  );
+  for (const statement of sql
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    if (!statement.includes('ALTER TYPE "Currency" ADD VALUE'))
+      await tx.$executeRawUnsafe(statement);
   }
 }

@@ -66,7 +66,7 @@ export class TeamEdit extends Skills {
 }
 export class Price {
   @IsIn(['fixed', 'hourly', 'range']) type!: 'fixed' | 'hourly' | 'range';
-  @IsIn(['SAR', 'USD', 'EUR']) currency!: string;
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP']) currency!: string;
   @optional() @money() amount?: number;
   @optional() @money() minAmount?: number;
   @optional() @money() maxAmount?: number;

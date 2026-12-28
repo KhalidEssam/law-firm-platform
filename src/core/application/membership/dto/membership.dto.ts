@@ -228,7 +228,7 @@ export class BillMembershipUsageDto {
   amount: number;
 
   @IsOptional()
-  @IsEnum(['SAR', 'USD', 'EUR'])
+  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string;
 }
 
@@ -298,7 +298,7 @@ export class CreateMembershipTierDto {
 
   @IsOptional()
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'GBP'])
+  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string; // 👈 Make optional with default 'SAR'
 
   @IsString()
@@ -350,7 +350,7 @@ export class UpdateMembershipTierDto {
 
   @IsOptional()
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'GBP'])
+  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string;
 
   @IsOptional()
@@ -464,15 +464,16 @@ export class CreatePaymentDto {
   @IsString()
   invoiceId: string;
 
-  @IsEnum(['moyasar', 'hyperpay', 'stripe', 'paypal'])
-  provider: 'moyasar' | 'hyperpay' | 'stripe' | 'paypal';
+  @IsOptional()
+  @IsEnum(['paymob', 'moyasar', 'hyperpay', 'stripe', 'paypal'])
+  provider: 'paymob' | 'moyasar' | 'hyperpay' | 'stripe' | 'paypal' = 'paymob';
 
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'GBP'])
+  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
   currency: string;
 
   @IsOptional()

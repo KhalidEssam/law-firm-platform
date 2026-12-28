@@ -1,3 +1,5 @@
+import { TestPaymob } from './test-paymob';
+import { GATEWAY, DISPATCH } from '../../src/core/domain/payments/gateway';
 import { FinancialEvidencePolicy } from '../../src/core/application/auth/financial-evidence.policy';
 import { createServer } from 'node:http';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -134,7 +136,12 @@ export async function startApp(db: PrismaClient) {
     },
   };
   try {
+    const paymob = new TestPaymob();
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(GATEWAY)
+      .useValue(paymob.gateway)
+      .overrideProvider(DISPATCH)
+      .useValue(paymob)
       .overrideProvider(FinancialEvidencePolicy)
       .useValue(evidence)
       .overrideProvider(PrismaService)
@@ -152,7 +159,7 @@ export async function startApp(db: PrismaClient) {
       .overrideProvider('IWhatsAppService')
       .useValue({})
       .compile();
-    const app = module.createNestApplication({ logger: false });
+    const app = module.createNestApplication({ rawBody: true, logger: false });
     configureHttp(app);
     // Record the matched Express template. A literal shadowed by :id must not count.
     app.use((req: Request, res: Response, next: NextFunction) => {
@@ -174,6 +181,7 @@ export async function startApp(db: PrismaClient) {
       app,
       sign,
       evidence,
+      paymob,
       effects,
       sender,
       storage,

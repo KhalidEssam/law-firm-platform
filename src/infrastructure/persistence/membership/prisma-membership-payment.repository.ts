@@ -21,16 +21,20 @@ class CurrencyMapper {
     SAR: PrismaCurrency.SAR,
     USD: PrismaCurrency.USD,
     EUR: PrismaCurrency.EUR,
+    EGP: PrismaCurrency.EGP,
   };
 
   private static readonly toDomainMap: Record<PrismaCurrency, string> = {
     [PrismaCurrency.SAR]: 'SAR',
     [PrismaCurrency.USD]: 'USD',
     [PrismaCurrency.EUR]: 'EUR',
+    [PrismaCurrency.EGP]: 'EGP',
   };
 
   static toPrisma(currency: string): PrismaCurrency {
-    return this.toPrismaMap[currency.toUpperCase()] || PrismaCurrency.SAR;
+    const value = this.toPrismaMap[currency.toUpperCase()];
+    if (!value) throw new Error('Unsupported currency');
+    return value;
   }
 
   static toDomain(prismaCurrency: PrismaCurrency): string {

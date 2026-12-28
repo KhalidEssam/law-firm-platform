@@ -525,7 +525,7 @@ export class ListMembershipTiersUseCase {
 
 export interface CreatePaymentCommand {
   invoiceId: string;
-  provider: 'moyasar' | 'hyperpay' | 'stripe' | 'paypal';
+  provider: 'paymob' | 'moyasar' | 'hyperpay' | 'stripe' | 'paypal';
   amount: number;
   currency: string;
   metadata?: Record<string, any>;
@@ -557,7 +557,7 @@ export class CreatePaymentUseCase {
           );
         const payment = MembershipPayment.create({
           invoiceId: command.invoiceId,
-          provider: command.provider,
+          provider: command.provider ?? 'paymob',
           amount: Money.create({
             amount: command.amount,
             currency: command.currency,
