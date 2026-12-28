@@ -321,7 +321,9 @@ model User {
   serviceRequests      ServiceRequest[]
   litigationCases      LitigationCase[]
   callRequests         CallRequest[]
-  supportTickets       SupportTicket[]
+  supportTickets       SupportTicket[] @relation("TicketOwner")
+  assignedTickets      SupportTicket[] @relation("TicketAgent")
+  ticketActions        SupportTicketHistory[]
   requestRatings       RequestRating[]
   documentUploads      Document[]
 
@@ -1421,7 +1423,14 @@ model CallRequest {
 // ============================================
 // SHARED REQUEST MODELS
 // ============================================
+enum TicketAudience {
+  evidence
+  internal
+  released
+}
+
 model Document {
+  ticketAudience TicketAudience?
   litigationAudience LitigationAudience?
   opinionAudience OpinionAudience?
   id         String @id @default(uuid())
@@ -1450,6 +1459,7 @@ model Document {
   litigationCase LitigationCase?      @relation(fields: [litigationCaseId], references: [id], onDelete: Cascade)
   supportTicket  SupportTicket?       @relation(fields: [supportTicketId], references: [id], onDelete: Cascade)
 
+  @@index([supportTicketId, ticketAudience])
   @@index([uploadedBy])
   @@index([consultationId])
   @@index([legalOpinionId])
@@ -1656,7 +1666,10 @@ model SupportTicket {
   updatedAt  DateTime  @updatedAt
   deletedAt  DateTime?
 
-  subscriber User @relation(fields: [subscriberId], references: [id])
+  version    Int @default(0)
+  history    SupportTicketHistory[]
+  agent      User? @relation("TicketAgent", fields: [assignedTo], references: [id], onDelete: Restrict)
+  subscriber User @relation("TicketOwner", fields: [subscriberId], references: [id])
 
   documents Document[]
   messages  RequestMessage[]
@@ -1665,6 +1678,29 @@ model SupportTicket {
   @@index([status, priority])
   @@index([createdAt])
   @@index([assignedTo, status])
+}
+
+model SupportTicketHistory {
+  id                  String @id @default(uuid())
+  ticketId            String
+  actorId             String
+  action              String
+  version             Int
+  previousStatus      TicketStatus?
+  status              TicketStatus
+  previousAgentId     String?
+  assignedTo          String?
+  previousPriority    Priority?
+  priority            Priority
+  previousSubject     String?
+  previousDescription String?
+  documentId          String?
+  createdAt           DateTime @default(now())
+  ticket              SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  actor               User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([ticketId, version])
+  @@index([actorId, createdAt])
 }
 
 // ============================================

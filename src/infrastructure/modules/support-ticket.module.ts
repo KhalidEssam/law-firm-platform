@@ -9,8 +9,11 @@ import { PrismaModule } from '../../prisma/prisma.module';
 // Controller
 import { SupportTicketController } from '../../interface/http/support-ticket.controller';
 
-// Repository
-import { PrismaSupportTicketRepository } from '../persistence/support-ticket/prisma-support-ticket.repository';
+import { SupportTicketAccessPolicy } from '../../core/application/support-ticket/support-ticket-access.policy';
+import {
+  SUPPORT_TICKET_UOW,
+  PrismaSupportTicketUnitOfWork,
+} from '../persistence/support-ticket/prisma-support-ticket.uow';
 
 // Use Cases
 import {
@@ -43,17 +46,8 @@ import {
   imports: [PrismaModule],
   controllers: [SupportTicketController],
   providers: [
-    // ============================================
-    // REPOSITORY
-    // ============================================
-    {
-      provide: 'ISupportTicketRepository',
-      useClass: PrismaSupportTicketRepository,
-    },
-
-    // ============================================
-    // USE CASES
-    // ============================================
+    SupportTicketAccessPolicy,
+    { provide: SUPPORT_TICKET_UOW, useClass: PrismaSupportTicketUnitOfWork },
     CreateSupportTicketUseCase,
     GetSupportTicketByIdUseCase,
     GetSupportTicketByNumberUseCase,
@@ -79,10 +73,7 @@ import {
     DeleteSupportTicketUseCase,
   ],
   exports: [
-    // Repository
-    'ISupportTicketRepository',
-
-    // Use Cases commonly used by other modules
+    SupportTicketAccessPolicy,
     CreateSupportTicketUseCase,
     GetSupportTicketByIdUseCase,
     GetSupportTicketByNumberUseCase,

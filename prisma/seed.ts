@@ -1,6 +1,7 @@
 // prisma/seed.ts
 import 'dotenv/config';
 import { callPermissions, callRolePermissions } from './call-permissions';
+import { supportRole, supportPermissions, supportRolePermissions } from './support-permissions';
 
 // ============================================
 // ROLES DATA
@@ -21,6 +22,7 @@ const roles = [
     { name: 'admin', description: 'General administrator with broad access' },
     { name: 'system_admin', description: 'Full system administrator with unrestricted access' },
     { name: 'system', description: 'System/background jobs internal role' },
+    supportRole,
 ];
 
 // ============================================
@@ -118,6 +120,7 @@ const permissions = [
     // Billing Module - Disputes
     { name: 'read:disputes', description: 'View disputes', category: 'billing' },
     { name: 'update:disputes', description: 'Manage disputes', category: 'billing' },
+    ...supportPermissions,
 ];
 
 // ============================================
@@ -362,10 +365,13 @@ const rolePermissions: Record<string, string[]> = {
     ],
 };
 
-// Call conduct and recordings require participation even for system administrators.
+// Calls and support tickets use explicit grants even for system administrators.
 rolePermissions.system_admin = permissions
-  .filter((p) => p.category !== 'calls')
+  .filter((p) => p.category !== 'calls' && p.category !== 'support')
   .map((p) => p.name);
+for (const [role, names] of Object.entries(supportRolePermissions)) {
+  (rolePermissions[role] ??= []).push(...names);
+}
 for (const [role, names] of Object.entries(callRolePermissions)) {
   rolePermissions[role].push(...names);
 }

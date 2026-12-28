@@ -102,7 +102,9 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     if (
       document.consultationId ||
       document.legalOpinionId ||
-      document.litigationCaseId
+      document.litigationCaseId ||
+      (document.supportTicketId !== undefined &&
+        document.supportTicketId !== null)
     )
       throw new ForbiddenException();
     const data = DocumentMapper.toPersistence(document);
@@ -126,6 +128,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id,
       },
@@ -137,7 +140,9 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     if (
       document.consultationId ||
       document.legalOpinionId ||
-      document.litigationCaseId
+      document.litigationCaseId ||
+      (document.supportTicketId !== undefined &&
+        document.supportTicketId !== null)
     )
       throw new ForbiddenException();
     const data = DocumentMapper.toPersistence(document);
@@ -156,6 +161,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id: document.id,
       },
@@ -169,6 +175,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id,
       },
@@ -180,6 +187,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id,
       },
@@ -191,13 +199,15 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     if (
       options?.consultationId ||
       options?.legalOpinionId ||
-      options?.litigationCaseId
+      options?.litigationCaseId ||
+      options?.supportTicketId !== undefined
     )
       throw new ForbiddenException();
     const records = await this.prisma.document.findMany({
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         AND: this.standaloneAccess(options?.viewerId),
         ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
@@ -208,9 +218,6 @@ export class PrismaDocumentRepository implements IDocumentRepository {
           serviceRequestId: options.serviceRequestId,
         }),
 
-        ...(options?.supportTicketId && {
-          supportTicketId: options.supportTicketId,
-        }),
         ...(options?.searchTerm && {
           OR: [
             { fileName: { contains: options.searchTerm, mode: 'insensitive' } },
@@ -237,13 +244,15 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     if (
       options?.consultationId ||
       options?.legalOpinionId ||
-      options?.litigationCaseId
+      options?.litigationCaseId ||
+      options?.supportTicketId !== undefined
     )
       throw new ForbiddenException();
     return await this.prisma.document.count({
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         AND: this.standaloneAccess(options?.viewerId),
         ...(options?.uploadedBy && { uploadedBy: options.uploadedBy }),
@@ -254,9 +263,6 @@ export class PrismaDocumentRepository implements IDocumentRepository {
           serviceRequestId: options.serviceRequestId,
         }),
 
-        ...(options?.supportTicketId && {
-          supportTicketId: options.supportTicketId,
-        }),
         ...(options?.includeDeleted ? {} : { deletedAt: null }),
       },
     });
@@ -272,6 +278,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         ...whereClause,
         ...(options.includeDeleted ? {} : { deletedAt: null }),
@@ -324,6 +331,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         uploadedBy,
         ...(options?.includeDeleted ? {} : { deletedAt: null }),
@@ -340,6 +348,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         isVerified: false,
         deletedAt: null,
@@ -359,6 +368,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         isVerified: true,
         deletedAt: null,
@@ -379,6 +389,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id: { in: ids },
         isVerified: false,
@@ -402,6 +413,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         ...whereClause,
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
       },
       data: { deletedAt: new Date() },
@@ -417,6 +429,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     const whereClause: any = {
       consultationId: null,
       litigationCaseId: null,
+      supportTicketId: null,
       legalOpinionId: null,
       deletedAt: null,
     };
@@ -442,6 +455,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         where: {
           consultationId: null,
           litigationCaseId: null,
+          supportTicketId: null,
           legalOpinionId: null,
           ...whereClause,
           isVerified: true,
@@ -466,6 +480,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         id,
         deletedAt: null,
@@ -479,6 +494,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       where: {
         consultationId: null,
         litigationCaseId: null,
+        supportTicketId: null,
         legalOpinionId: null,
         fileUrl,
         deletedAt: null,
@@ -494,8 +510,6 @@ export class PrismaDocumentRepository implements IDocumentRepository {
         ...(viewerId ? [{ uploadedBy: viewerId }] : []),
 
         { serviceRequestId: { not: null } },
-
-        { supportTicketId: { not: null } },
       ],
     };
   }
@@ -514,7 +528,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       case DocumentRequestType.LITIGATION_CASE:
         throw new ForbiddenException();
       case DocumentRequestType.SUPPORT_TICKET:
-        return { supportTicketId: requestId };
+        throw new ForbiddenException();
       default:
         throw new BadRequestException('Unknown document parent');
     }

@@ -1,8 +1,3 @@
-// ============================================
-// SUPPORT TICKET CONTROLLER
-// src/interface/http/support-ticket.controller.ts
-// ============================================
-
 import {
   Controller,
   Get,
@@ -12,353 +7,328 @@ import {
   Body,
   Param,
   Query,
-  // Req,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
-
-// ============================================
-// USE CASES
-// ============================================
-import {
-  CreateSupportTicketUseCase,
-  GetSupportTicketByIdUseCase,
-  GetSupportTicketByNumberUseCase,
-  ListSupportTicketsUseCase,
-  GetUserSupportTicketsUseCase,
-  GetAssignedTicketsUseCase,
-  AssignTicketUseCase,
-  StartTicketProgressUseCase,
-  ResolveTicketUseCase,
-  CloseTicketUseCase,
-  ReopenTicketUseCase,
-  UpdateTicketPriorityUseCase,
-  UpdateTicketDetailsUseCase,
-  GetOpenTicketsUseCase,
-  GetActiveTicketsUseCase,
-  GetUnassignedTicketsUseCase,
-  GetHighPriorityTicketsUseCase,
-  GetOverdueTicketsUseCase,
-  GetTicketsRequiringAttentionUseCase,
-  GetTicketsByCategoryUseCase,
-  GetSupportTicketStatisticsUseCase,
-  GetAgentWorkloadUseCase,
-  DeleteSupportTicketUseCase,
-} from '../../core/application/support-ticket/use-cases/support-ticket.use-cases';
-
-// ============================================
-// DTOs
-// ============================================
-import {
-  CreateSupportTicketDto,
-  UpdateSupportTicketDto,
-  AssignTicketDto,
-  UpdateTicketPriorityDto,
-  ListSupportTicketsQueryDto,
-  SupportTicketResponseDto,
-  SupportTicketListResponseDto,
-  SupportTicketStatisticsResponseDto,
-  AgentWorkloadResponseDto,
-} from '../../core/application/support-ticket/dto/support-ticket.dto';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
+import * as dto from '../../core/application/support-ticket/dto';
+import * as tickets from '../../core/application/support-ticket/use-cases';
 
 @Controller('support-tickets')
 export class SupportTicketController {
   constructor(
-    private readonly createTicketUseCase: CreateSupportTicketUseCase,
-    private readonly getTicketByIdUseCase: GetSupportTicketByIdUseCase,
-    private readonly getTicketByNumberUseCase: GetSupportTicketByNumberUseCase,
-    private readonly listTicketsUseCase: ListSupportTicketsUseCase,
-    private readonly getUserTicketsUseCase: GetUserSupportTicketsUseCase,
-    private readonly getAssignedTicketsUseCase: GetAssignedTicketsUseCase,
-    private readonly assignTicketUseCase: AssignTicketUseCase,
-    private readonly startProgressUseCase: StartTicketProgressUseCase,
-    private readonly resolveTicketUseCase: ResolveTicketUseCase,
-    private readonly closeTicketUseCase: CloseTicketUseCase,
-    private readonly reopenTicketUseCase: ReopenTicketUseCase,
-    private readonly updatePriorityUseCase: UpdateTicketPriorityUseCase,
-    private readonly updateDetailsUseCase: UpdateTicketDetailsUseCase,
-    private readonly getOpenTicketsUseCase: GetOpenTicketsUseCase,
-    private readonly getActiveTicketsUseCase: GetActiveTicketsUseCase,
-    private readonly getUnassignedTicketsUseCase: GetUnassignedTicketsUseCase,
-    private readonly getHighPriorityTicketsUseCase: GetHighPriorityTicketsUseCase,
-    private readonly getOverdueTicketsUseCase: GetOverdueTicketsUseCase,
-    private readonly getTicketsRequiringAttentionUseCase: GetTicketsRequiringAttentionUseCase,
-    private readonly getTicketsByCategoryUseCase: GetTicketsByCategoryUseCase,
-    private readonly getStatisticsUseCase: GetSupportTicketStatisticsUseCase,
-    private readonly getAgentWorkloadUseCase: GetAgentWorkloadUseCase,
-    private readonly deleteTicketUseCase: DeleteSupportTicketUseCase,
+    private readonly createSupportTicketUseCase: tickets.CreateSupportTicketUseCase,
+    private readonly listSupportTicketsUseCase: tickets.ListSupportTicketsUseCase,
+    private readonly getOpenTicketsUseCase: tickets.GetOpenTicketsUseCase,
+    private readonly getActiveTicketsUseCase: tickets.GetActiveTicketsUseCase,
+    private readonly getUnassignedTicketsUseCase: tickets.GetUnassignedTicketsUseCase,
+    private readonly getHighPriorityTicketsUseCase: tickets.GetHighPriorityTicketsUseCase,
+    private readonly getOverdueTicketsUseCase: tickets.GetOverdueTicketsUseCase,
+    private readonly getTicketsRequiringAttentionUseCase: tickets.GetTicketsRequiringAttentionUseCase,
+    private readonly getSupportTicketStatisticsUseCase: tickets.GetSupportTicketStatisticsUseCase,
+    private readonly getTicketsByCategoryUseCase: tickets.GetTicketsByCategoryUseCase,
+    private readonly getSupportTicketByNumberUseCase: tickets.GetSupportTicketByNumberUseCase,
+    private readonly getUserSupportTicketsUseCase: tickets.GetUserSupportTicketsUseCase,
+    private readonly getAssignedTicketsUseCase: tickets.GetAssignedTicketsUseCase,
+    private readonly getAgentWorkloadUseCase: tickets.GetAgentWorkloadUseCase,
+    private readonly getSupportTicketByIdUseCase: tickets.GetSupportTicketByIdUseCase,
+    private readonly assignTicketUseCase: tickets.AssignTicketUseCase,
+    private readonly startTicketProgressUseCase: tickets.StartTicketProgressUseCase,
+    private readonly resolveTicketUseCase: tickets.ResolveTicketUseCase,
+    private readonly closeTicketUseCase: tickets.CloseTicketUseCase,
+    private readonly reopenTicketUseCase: tickets.ReopenTicketUseCase,
+    private readonly updateTicketPriorityUseCase: tickets.UpdateTicketPriorityUseCase,
+    private readonly updateTicketDetailsUseCase: tickets.UpdateTicketDetailsUseCase,
+    private readonly deleteSupportTicketUseCase: tickets.DeleteSupportTicketUseCase,
   ) {}
 
-  // ============================================
-  // CREATE TICKET
-  // ============================================
   @Post()
-  @Roles('user', 'partner', 'platform', 'system admin')
-  @HttpCode(HttpStatus.CREATED)
-  async createTicket(
-    @Body() dto: CreateSupportTicketDto,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.createTicketUseCase.execute(dto);
-    return { ticket: this.mapToResponse(ticket) };
-  }
-
-  // ============================================
-  // LIST & SEARCH ENDPOINTS
-  // ============================================
-  @Get()
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async listTickets(
-    @Query() query: ListSupportTicketsQueryDto,
-  ): Promise<SupportTicketListResponseDto> {
-    const result = await this.listTicketsUseCase.execute(query);
+  @Roles('user')
+  @Permissions('create:support-tickets')
+  async createSupportTicket(
+    @CurrentUser() actor: AuthorizationActor,
+    @Body() input: dto.CreateSupportTicketDto,
+  ) {
     return {
-      tickets: result.tickets.map((t) => this.mapToResponse(t)),
-      total: result.total,
-      limit: query.limit ?? 20,
-      offset: query.offset ?? 0,
+      ticket: await this.createSupportTicketUseCase.execute(actor, input),
     };
   }
 
+  @Get()
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async listSupportTickets(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.ListSupportTicketsQueryDto,
+  ) {
+    return this.listSupportTicketsUseCase.execute(actor, input);
+  }
+
   @Get('open')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getOpenTickets(): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getOpenTicketsUseCase.execute();
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getOpenTickets(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PageDto,
+  ) {
+    return { tickets: await this.getOpenTicketsUseCase.execute(actor, input) };
   }
 
   @Get('active')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getActiveTickets(): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getActiveTicketsUseCase.execute();
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getActiveTickets(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getActiveTicketsUseCase.execute(actor, input),
+    };
   }
 
   @Get('unassigned')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getUnassignedTickets(): Promise<{
-    tickets: SupportTicketResponseDto[];
-  }> {
-    const tickets = await this.getUnassignedTicketsUseCase.execute();
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getUnassignedTickets(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getUnassignedTicketsUseCase.execute(actor, input),
+    };
   }
 
   @Get('high-priority')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getHighPriorityTickets(): Promise<{
-    tickets: SupportTicketResponseDto[];
-  }> {
-    const tickets = await this.getHighPriorityTicketsUseCase.execute();
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getHighPriorityTickets(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getHighPriorityTicketsUseCase.execute(actor, input),
+    };
   }
 
   @Get('overdue')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
   async getOverdueTickets(
-    @Query('maxAgeDays') maxAgeDays?: number,
-  ): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getOverdueTicketsUseCase.execute(maxAgeDays);
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.OverdueDto,
+  ) {
+    return {
+      tickets: await this.getOverdueTicketsUseCase.execute(actor, input),
+    };
   }
 
   @Get('requiring-attention')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getTicketsRequiringAttention(): Promise<{
-    tickets: SupportTicketResponseDto[];
-  }> {
-    const tickets = await this.getTicketsRequiringAttentionUseCase.execute();
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getTicketsRequiringAttention(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getTicketsRequiringAttentionUseCase.execute(
+        actor,
+        input,
+      ),
+    };
   }
 
   @Get('statistics')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
-  async getStatistics(
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
-  ): Promise<{ statistics: SupportTicketStatisticsResponseDto }> {
-    const statistics = await this.getStatisticsUseCase.execute(
-      fromDate ? new Date(fromDate) : undefined,
-      toDate ? new Date(toDate) : undefined,
-    );
-    return { statistics };
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
+  async getSupportTicketStatistics(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() input: dto.PeriodDto,
+  ) {
+    return {
+      statistics: await this.getSupportTicketStatisticsUseCase.execute(
+        actor,
+        input,
+      ),
+    };
   }
 
   @Get('category/:category')
-  @Roles('system admin', 'platform')
-  @Permissions('read:support-tickets')
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('report:support-tickets', 'read:support-tickets')
   async getTicketsByCategory(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('category') category: string,
-  ): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getTicketsByCategoryUseCase.execute(category);
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getTicketsByCategoryUseCase.execute(
+        actor,
+        category,
+        input,
+      ),
+    };
   }
 
   @Get('number/:ticketNumber')
-  @Roles('user', 'partner', 'platform', 'system admin')
-  async getTicketByNumber(
+  @Roles('user', 'support agent', 'platform', 'admin', 'system admin')
+  @Permissions('read:support-tickets')
+  async getSupportTicketByNumber(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('ticketNumber') ticketNumber: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.getTicketByNumberUseCase.execute(ticketNumber);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return {
+      ticket: await this.getSupportTicketByNumberUseCase.execute(
+        actor,
+        ticketNumber,
+      ),
+    };
   }
 
   @Get('user/:userId')
-  @Roles('user', 'partner', 'platform', 'system admin')
-  async getUserTickets(
+  @Roles('user', 'platform', 'admin', 'system admin')
+  @Permissions('read:support-tickets')
+  async getUserSupportTickets(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
-  ): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getUserTicketsUseCase.execute(userId);
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getUserSupportTicketsUseCase.execute(
+        actor,
+        userId,
+        input,
+      ),
+    };
   }
 
   @Get('assigned/:agentId')
-  @Roles('partner', 'platform', 'system admin')
+  @Roles('support agent', 'platform', 'admin', 'system admin')
   @Permissions('read:support-tickets')
   async getAssignedTickets(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('agentId') agentId: string,
-  ): Promise<{ tickets: SupportTicketResponseDto[] }> {
-    const tickets = await this.getAssignedTicketsUseCase.execute(agentId);
-    return { tickets: tickets.map((t) => this.mapToResponse(t)) };
+    @Query() input: dto.PageDto,
+  ) {
+    return {
+      tickets: await this.getAssignedTicketsUseCase.execute(
+        actor,
+        agentId,
+        input,
+      ),
+    };
   }
 
   @Get('agent/:agentId/workload')
-  @Roles('partner', 'platform', 'system admin')
+  @Roles('support agent', 'platform', 'admin', 'system admin')
   @Permissions('read:support-tickets')
   async getAgentWorkload(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('agentId') agentId: string,
-  ): Promise<{ workload: AgentWorkloadResponseDto }> {
-    const workload = await this.getAgentWorkloadUseCase.execute(agentId);
+  ) {
     return {
-      workload: {
-        assignedTo: agentId,
-        ...workload,
-      },
+      workload: await this.getAgentWorkloadUseCase.execute(actor, agentId),
     };
   }
 
   @Get(':id')
-  @Roles('user', 'partner', 'platform', 'system admin')
-  async getTicketById(
+  @Roles('user', 'support agent', 'platform', 'admin', 'system admin')
+  @Permissions('read:support-tickets')
+  async getSupportTicketById(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.getTicketByIdUseCase.execute(id);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return {
+      ticket: await this.getSupportTicketByIdUseCase.execute(actor, id),
+    };
   }
 
-  // ============================================
-  // WORKFLOW ENDPOINTS
-  // ============================================
   @Patch(':id/assign')
-  @Roles('system admin', 'platform')
-  @Permissions('update:support-tickets')
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('assign:support-tickets')
   async assignTicket(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Body() dto: AssignTicketDto,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.assignTicketUseCase.execute(id, dto);
-    return { ticket: this.mapToResponse(ticket) };
+    @Body() input: dto.AssignTicketDto,
+  ) {
+    return { ticket: await this.assignTicketUseCase.execute(actor, id, input) };
   }
 
   @Patch(':id/start-progress')
-  @Roles('partner', 'platform', 'system admin')
+  @Roles('support agent')
   @Permissions('update:support-tickets')
-  async startProgress(
+  async startTicketProgress(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.startProgressUseCase.execute(id);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return { ticket: await this.startTicketProgressUseCase.execute(actor, id) };
   }
 
   @Patch(':id/resolve')
-  @Roles('partner', 'platform', 'system admin')
+  @Roles('support agent')
   @Permissions('update:support-tickets')
   async resolveTicket(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.resolveTicketUseCase.execute(id);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return { ticket: await this.resolveTicketUseCase.execute(actor, id) };
   }
 
   @Patch(':id/close')
-  @Roles('system admin', 'platform')
-  @Permissions('update:support-tickets')
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('manage:support-tickets')
   async closeTicket(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.closeTicketUseCase.execute(id);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return { ticket: await this.closeTicketUseCase.execute(actor, id) };
   }
 
   @Patch(':id/reopen')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles('user', 'platform', 'admin', 'system admin')
   async reopenTicket(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.reopenTicketUseCase.execute(id);
-    return { ticket: this.mapToResponse(ticket) };
+  ) {
+    return { ticket: await this.reopenTicketUseCase.execute(actor, id) };
   }
 
   @Patch(':id/priority')
-  @Roles('system admin', 'platform')
-  @Permissions('update:support-tickets')
-  async updatePriority(
+  @Roles('platform', 'admin', 'system admin')
+  @Permissions('manage:support-tickets')
+  async updateTicketPriority(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Body() dto: UpdateTicketPriorityDto,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.updatePriorityUseCase.execute(id, dto);
-    return { ticket: this.mapToResponse(ticket) };
+    @Body() input: dto.UpdateTicketPriorityDto,
+  ) {
+    return {
+      ticket: await this.updateTicketPriorityUseCase.execute(actor, id, input),
+    };
   }
 
   @Patch(':id')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles('user')
+  @Permissions('update:support-tickets')
   async updateTicketDetails(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Body() dto: UpdateSupportTicketDto,
-  ): Promise<{ ticket: SupportTicketResponseDto }> {
-    const ticket = await this.updateDetailsUseCase.execute(id, dto);
-    return { ticket: this.mapToResponse(ticket) };
+    @Body() input: dto.UpdateSupportTicketDto,
+  ) {
+    return {
+      ticket: await this.updateTicketDetailsUseCase.execute(actor, id, input),
+    };
   }
 
-  // ============================================
-  // DELETE ENDPOINT
-  // ============================================
   @Delete(':id')
   @Roles('system admin')
   @Permissions('delete:support-tickets')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async deleteTicket(@Param('id') id: string): Promise<void> {
-    await this.deleteTicketUseCase.execute(id);
-  }
-
-  // ============================================
-  // HELPER METHODS
-  // ============================================
-  private mapToResponse(ticket: any): SupportTicketResponseDto {
-    return {
-      id: ticket.id,
-      ticketNumber: ticket.ticketNumber,
-      subscriberId: ticket.subscriberId,
-      subject: ticket.subject,
-      description: ticket.description,
-      category: ticket.category.getValue(),
-      priority: ticket.priority.getValue(),
-      status: ticket.status.getValue(),
-      assignedTo: ticket.assignedTo,
-      resolvedAt: ticket.resolvedAt?.toISOString(),
-      isAssigned: ticket.isAssigned(),
-      isOverdue: ticket.isOverdue(),
-      ageInDays: ticket.getAgeInDays(),
-      createdAt: ticket.createdAt.toISOString(),
-      updatedAt: ticket.updatedAt.toISOString(),
-    };
+  async deleteSupportTicket(
+    @CurrentUser() actor: AuthorizationActor,
+    @Param('id') id: string,
+  ) {
+    await this.deleteSupportTicketUseCase.execute(actor, id);
   }
 }

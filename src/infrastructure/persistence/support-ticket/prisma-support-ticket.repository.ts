@@ -1,604 +1,336 @@
-// ============================================
-// PRISMA SUPPORT TICKET REPOSITORY
-// src/infrastructure/persistence/support-ticket/prisma-support-ticket.repository.ts
-// ============================================
-
-import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  SupportTicket,
-  AssignTicketData,
-} from '../../../core/domain/support-ticket/entities/support-ticket.entity';
-import { TicketStatusEnum } from '../../../core/domain/support-ticket/value-objects/ticket-status.vo';
-import { TicketCategoryEnum } from '../../../core/domain/support-ticket/value-objects/ticket-category.vo';
-import { PriorityEnum } from '../../../core/domain/billing/value-objects/priority.vo';
-import {
+import { ConflictException } from '@nestjs/common';
+import { Prisma, type SupportTicket as Row } from '@prisma/client';
+import { SupportTicket } from '../../../core/domain/support-ticket/entities';
+import type {
   ISupportTicketRepository,
-  SupportTicketListOptions,
-  SupportTicketCountOptions,
-  SupportTicketStatistics,
-} from '../../../core/domain/support-ticket/ports/support-ticket.repository';
-import {
-  TicketStatusMapper,
-  TicketCategoryMapper,
-  SupportTicketPriorityMapper,
-} from './support-ticket-enum.mapper';
+  TicketKey,
+  TicketScope,
+  TicketFilter,
+  TicketStats,
+  TicketPeriod,
+  TicketSnapshot,
+  TicketAction,
+  TicketAudience,
+  TicketFile,
+} from '../../../core/domain/support-ticket/ports';
 
-@Injectable()
+type Where = Prisma.SupportTicketWhereInput;
+const active: Where = { status: { in: ['open', 'in_progress'] } };
+const high: Where = { ...active, priority: { in: ['high', 'urgent'] } };
+const overdue = (days = 3): Where => ({
+  ...active,
+  createdAt: { lt: new Date(Date.now() - days * 86400000) },
+});
+function visible(scope: TicketScope): Where {
+  if (scope.kind === 'supervisor') return {};
+  const owner = { subscriberId: scope.userId };
+  const agent = {
+    assignedTo: scope.userId,
+    subscriberId: { not: scope.userId },
+  };
+  if (scope.kind === 'owner') return owner;
+  if (scope.kind === 'agent') return agent;
+  return { OR: [owner, agent] };
+}
+function queue(q: TicketFilter): Where {
+  switch (q.queue) {
+    case 'open':
+      return { status: 'open' };
+    case 'active':
+      return active;
+    case 'unassigned':
+      return { ...active, assignedTo: null };
+    case 'high-priority':
+      return high;
+    case 'overdue':
+      return overdue(q.maxAgeDays);
+    case 'requiring-attention':
+      return { OR: [high, overdue(), { assignedTo: null, status: 'open' }] };
+    default:
+      return {};
+  }
+}
+function domain(row: Row) {
+  return SupportTicket.rehydrate({
+    ...row,
+    assignedTo: row.assignedTo ?? undefined,
+    resolvedAt: row.resolvedAt ?? undefined,
+    deletedAt: row.deletedAt ?? undefined,
+  });
+}
+function fields(t: SupportTicket) {
+  return {
+    subject: t.subject,
+    description: t.description,
+    status: t.status.getValue(),
+    priority: t.priority.getValue(),
+    assignedTo: t.assignedTo ?? null,
+    resolvedAt: t.resolvedAt ?? null,
+    deletedAt: t.deletedAt ?? null,
+  };
+}
+
 export class PrismaSupportTicketRepository implements ISupportTicketRepository {
-  constructor(private readonly prisma: PrismaService) {}
-
-  // ============================================
-  // CREATE
-  // ============================================
-  async create(ticket: SupportTicket): Promise<SupportTicket> {
-    const created = await this.prisma.supportTicket.create({
-      data: {
-        id: ticket.id,
-        ticketNumber: ticket.ticketNumber,
-        subscriberId: ticket.subscriberId,
-        subject: ticket.subject,
-        description: ticket.description,
-        category: TicketCategoryMapper.toPrisma(ticket.category.getValue()),
-        priority: SupportTicketPriorityMapper.toPrisma(
-          ticket.priority.getValue(),
-        ),
-        status: TicketStatusMapper.toPrisma(ticket.status.getValue()),
-        createdAt: ticket.createdAt,
-        updatedAt: ticket.updatedAt,
-      },
-    });
-    return this.toDomain(created);
-  }
-
-  // ============================================
-  // READ
-  // ============================================
-  async findById(id: string): Promise<SupportTicket | null> {
-    const found = await this.prisma.supportTicket.findUnique({
-      where: { id, deletedAt: null },
-    });
-    return found ? this.toDomain(found) : null;
-  }
-
-  async findByTicketNumber(
-    ticketNumber: string,
-  ): Promise<SupportTicket | null> {
-    const found = await this.prisma.supportTicket.findUnique({
-      where: { ticketNumber, deletedAt: null },
-    });
-    return found ? this.toDomain(found) : null;
-  }
-
-  async findBySubscriberId(subscriberId: string): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: { subscriberId, deletedAt: null },
-      orderBy: { createdAt: 'desc' },
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findByAssignedTo(assignedTo: string): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: { assignedTo, deletedAt: null },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async list(options?: SupportTicketListOptions): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: this.buildWhereClause(options),
-      take: options?.limit ?? 20,
-      skip: options?.offset ?? 0,
-      orderBy: {
-        [options?.orderBy ?? 'createdAt']: options?.orderDir ?? 'desc',
-      },
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async count(options?: SupportTicketCountOptions): Promise<number> {
-    return await this.prisma.supportTicket.count({
-      where: this.buildWhereClause(options),
-    });
-  }
-
-  // ============================================
-  // UPDATE
-  // ============================================
-  async update(ticket: SupportTicket): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id: ticket.id },
-      data: {
-        subject: ticket.subject,
-        description: ticket.description,
-        status: TicketStatusMapper.toPrisma(ticket.status.getValue()),
-        priority: SupportTicketPriorityMapper.toPrisma(
-          ticket.priority.getValue(),
-        ),
-        assignedTo: ticket.assignedTo,
-        resolvedAt: ticket.resolvedAt,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async assign(
-    id: string,
-    assignData: AssignTicketData,
-  ): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        assignedTo: assignData.assignedTo,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async startProgress(id: string): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        status: TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async resolve(id: string): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        status: TicketStatusMapper.toPrisma(TicketStatusEnum.RESOLVED),
-        resolvedAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async close(id: string): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        status: TicketStatusMapper.toPrisma(TicketStatusEnum.CLOSED),
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async reopen(id: string): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        status: TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-        resolvedAt: null,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async updatePriority(
-    id: string,
-    priority: PriorityEnum,
-  ): Promise<SupportTicket> {
-    const updated = await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        priority: SupportTicketPriorityMapper.toPrisma(priority),
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  // ============================================
-  // DELETE
-  // ============================================
-  async softDelete(id: string): Promise<void> {
-    await this.prisma.supportTicket.update({
-      where: { id },
-      data: {
-        deletedAt: new Date(),
-        updatedAt: new Date(),
-      },
-    });
-  }
-
-  async hardDelete(id: string): Promise<void> {
-    await this.prisma.supportTicket.delete({
-      where: { id },
-    });
-  }
-
-  // ============================================
-  // BUSINESS QUERIES
-  // ============================================
-  async findOpenTickets(): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
+  constructor(private readonly db: Prisma.TransactionClient) {}
+  async grants(userId: string) {
+    const grants = await this.db.userRole.findMany({
       where: {
-        status: TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
+        userId,
         deletedAt: null,
-      },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findActiveTickets(): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: {
-        status: {
-          in: [
-            TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-            TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-          ],
+        user: { profileStatus: 'active', deletedAt: null },
+        role: {
+          deletedAt: null,
+          name: {
+            in: ['user', 'support_agent', 'admin', 'platform', 'system_admin'],
+          },
         },
-        deletedAt: null,
       },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findUnassignedTickets(): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: {
-        assignedTo: null,
-        status: {
-          in: [
-            TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-            TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-          ],
-        },
-        deletedAt: null,
-      },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findHighPriorityTickets(): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
-      where: {
-        priority: {
-          in: [
-            SupportTicketPriorityMapper.toPrisma(PriorityEnum.HIGH),
-            SupportTicketPriorityMapper.toPrisma(PriorityEnum.URGENT),
-          ],
-        },
-        status: {
-          notIn: [
-            TicketStatusMapper.toPrisma(TicketStatusEnum.RESOLVED),
-            TicketStatusMapper.toPrisma(TicketStatusEnum.CLOSED),
-          ],
-        },
-        deletedAt: null,
-      },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findOverdueTickets(maxAgeDays: number = 3): Promise<SupportTicket[]> {
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - maxAgeDays);
-
-    const found = await this.prisma.supportTicket.findMany({
-      where: {
-        createdAt: { lt: cutoffDate },
-        status: {
-          in: [
-            TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-            TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-          ],
-        },
-        deletedAt: null,
-      },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
-    });
-    return found.map((record) => this.toDomain(record));
-  }
-
-  async findTicketsRequiringAttention(): Promise<SupportTicket[]> {
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - 3);
-
-    const found = await this.prisma.supportTicket.findMany({
-      where: {
-        OR: [
-          // High priority and active
-          {
-            priority: {
-              in: [
-                SupportTicketPriorityMapper.toPrisma(PriorityEnum.HIGH),
-                SupportTicketPriorityMapper.toPrisma(PriorityEnum.URGENT),
-              ],
-            },
-            status: {
-              in: [
-                TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-                TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-              ],
+      select: {
+        role: {
+          select: {
+            name: true,
+            permissions: {
+              where: {
+                deletedAt: null,
+                permission: {
+                  deletedAt: null,
+                  OR: [
+                    { name: { endsWith: ':support-tickets' } },
+                    { name: { in: ['documents:verify', 'documents:delete'] } },
+                  ],
+                },
+              },
+              select: { permission: { select: { name: true } } },
             },
           },
-          // Overdue tickets
-          {
-            createdAt: { lt: cutoffDate },
-            status: {
-              in: [
-                TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-                TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-              ],
-            },
-          },
-          // Unassigned tickets
-          {
-            assignedTo: null,
-            status: TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-          },
-        ],
-        deletedAt: null,
+        },
       },
-      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
     });
-    return found.map((record) => this.toDomain(record));
+    return grants.map(({ role }) => ({
+      role: role.name.replaceAll('_', ' '),
+      permissions: role.permissions.map((p) => p.permission.name),
+    }));
   }
-
-  async findByCategory(category: TicketCategoryEnum): Promise<SupportTicket[]> {
-    const found = await this.prisma.supportTicket.findMany({
+  async find(key: TicketKey, scope: TicketScope, lock: boolean) {
+    const row = await this.db.supportTicket.findFirst({
       where: {
-        category: TicketCategoryMapper.toPrisma(category),
+        ...('id' in key ? { id: key.id } : { ticketNumber: key.ticketNumber }),
         deletedAt: null,
+        ...visible(scope),
       },
-      orderBy: { createdAt: 'desc' },
     });
-    return found.map((record) => this.toDomain(record));
+    if (!row) return null;
+    if (lock) {
+      const locked = await this.db.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM "SupportTicket" WHERE id=${row.id} AND version=${row.version} AND "deletedAt" IS NULL FOR UPDATE`;
+      if (!locked.length) throw new ConflictException();
+    }
+    return { ticket: domain(row), version: row.version };
   }
-
-  async getStatistics(
-    fromDate?: Date,
-    toDate?: Date,
-  ): Promise<SupportTicketStatistics> {
-    const dateFilter =
-      fromDate || toDate
-        ? {
-            createdAt: {
-              ...(fromDate && { gte: fromDate }),
-              ...(toDate && { lte: toDate }),
-            },
-          }
-        : {};
-
-    const baseFilter = { deletedAt: null, ...dateFilter };
-
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - 3);
-
-    const [
-      open,
-      inProgress,
-      resolved,
-      closed,
+  async list(scope: TicketScope, q: TicketFilter) {
+    const where: Where = {
+      deletedAt: null,
+      AND: [
+        visible(scope),
+        queue(q),
+        {
+          subscriberId: q.subscriberId,
+          status: q.status,
+          category: q.category,
+          priority: q.priority,
+          assignedTo:
+            q.assignedTo ??
+            (q.isUnassigned === undefined
+              ? undefined
+              : q.isUnassigned
+                ? null
+                : { not: null }),
+          createdAt: { gte: q.from, lte: q.to },
+        },
+      ],
+    };
+    const orderBy: Prisma.SupportTicketOrderByWithRelationInput[] =
+      q.queue || scope.kind === 'agent'
+        ? [{ priority: 'desc' }, { createdAt: 'asc' }]
+        : [{ [q.orderBy ?? 'createdAt']: q.orderDir ?? 'desc' }];
+    const rows = await this.db.supportTicket.findMany({
+      where,
+      take: q.limit ?? 20,
+      skip: q.offset ?? 0,
+      orderBy: [...orderBy, { id: 'asc' }],
+    });
+    return {
+      tickets: rows.map(domain),
+      total: await this.db.supportTicket.count({ where }),
+    };
+  }
+  async workload(assignedTo: string) {
+    const where = {
+      assignedTo,
+      deletedAt: null,
+      subscriberId: { not: assignedTo },
+    };
+    const open = await this.db.supportTicket.count({
+      where: { ...where, status: 'open' },
+    });
+    const inProgress = await this.db.supportTicket.count({
+      where: { ...where, status: 'in_progress' },
+    });
+    return { assignedTo, open, inProgress, total: open + inProgress };
+  }
+  async statistics({ from, to }: TicketPeriod): Promise<TicketStats> {
+    const where: Where = { deletedAt: null, createdAt: { gte: from, lte: to } };
+    const groups = await this.db.supportTicket.groupBy({
+      by: ['status', 'priority', 'category'],
+      where,
+      _count: { _all: true },
+    });
+    const status = { open: 0, in_progress: 0, resolved: 0, closed: 0 },
+      byCategory = { technical: 0, billing: 0, general: 0, complaint: 0 },
+      byPriority = { low: 0, normal: 0, high: 0, urgent: 0 };
+    for (const group of groups) {
+      status[group.status] += group._count._all;
+      byCategory[group.category] += group._count._all;
+      byPriority[group.priority] += group._count._all;
+    }
+    const unassignedCount = await this.db.supportTicket.count({
+      where: { ...where, ...active, assignedTo: null },
+    });
+    const overdueCount = await this.db.supportTicket.count({
+      where: { AND: [where, overdue()] },
+    });
+    const [result] = await this.db.$queryRaw<
+      { hours: number | null }[]
+    >`SELECT AVG(EXTRACT(EPOCH FROM ("resolvedAt"-"createdAt"))/3600)::float8 AS hours
+ FROM "SupportTicket" WHERE "deletedAt" IS NULL AND "resolvedAt" IS NOT NULL
+ ${from ? Prisma.sql`AND "createdAt">=${from}` : Prisma.empty}
+ ${to ? Prisma.sql`AND "createdAt"<=${to}` : Prisma.empty}`;
+    return {
+      totalOpen: status.open,
+      totalInProgress: status.in_progress,
+      totalResolved: status.resolved,
+      totalClosed: status.closed,
       byCategory,
       byPriority,
-      unassigned,
-      overdue,
-      avgResolutionTime,
-    ] = await Promise.all([
-      this.prisma.supportTicket.count({
-        where: {
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-          ...baseFilter,
-        },
-      }),
-      this.prisma.supportTicket.count({
-        where: {
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-          ...baseFilter,
-        },
-      }),
-      this.prisma.supportTicket.count({
-        where: {
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.RESOLVED),
-          ...baseFilter,
-        },
-      }),
-      this.prisma.supportTicket.count({
-        where: {
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.CLOSED),
-          ...baseFilter,
-        },
-      }),
-      Promise.all([
-        this.prisma.supportTicket.count({
-          where: {
-            category: TicketCategoryMapper.toPrisma(
-              TicketCategoryEnum.TECHNICAL,
-            ),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            category: TicketCategoryMapper.toPrisma(TicketCategoryEnum.BILLING),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            category: TicketCategoryMapper.toPrisma(TicketCategoryEnum.GENERAL),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            category: TicketCategoryMapper.toPrisma(
-              TicketCategoryEnum.COMPLAINT,
-            ),
-            ...baseFilter,
-          },
-        }),
-      ]),
-      Promise.all([
-        this.prisma.supportTicket.count({
-          where: {
-            priority: SupportTicketPriorityMapper.toPrisma(PriorityEnum.LOW),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            priority: SupportTicketPriorityMapper.toPrisma(PriorityEnum.NORMAL),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            priority: SupportTicketPriorityMapper.toPrisma(PriorityEnum.HIGH),
-            ...baseFilter,
-          },
-        }),
-        this.prisma.supportTicket.count({
-          where: {
-            priority: SupportTicketPriorityMapper.toPrisma(PriorityEnum.URGENT),
-            ...baseFilter,
-          },
-        }),
-      ]),
-      this.prisma.supportTicket.count({
-        where: {
-          assignedTo: null,
-          status: {
-            in: [
-              TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-              TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-            ],
-          },
-          ...baseFilter,
-        },
-      }),
-      this.prisma.supportTicket.count({
-        where: {
-          createdAt: { lt: cutoffDate },
-          status: {
-            in: [
-              TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-              TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-            ],
-          },
-          ...baseFilter,
-        },
-      }),
-      this.prisma.$queryRaw<{ avg: number }[]>`
-                SELECT AVG(EXTRACT(EPOCH FROM ("resolvedAt" - "createdAt")) / 3600) as avg
-                FROM "SupportTicket"
-                WHERE "resolvedAt" IS NOT NULL
-                AND "deletedAt" IS NULL
-            `.catch(() => [{ avg: null }]),
-    ]);
-
-    return {
-      totalOpen: open,
-      totalInProgress: inProgress,
-      totalResolved: resolved,
-      totalClosed: closed,
-      averageResolutionTimeHours: avgResolutionTime[0]?.avg ?? null,
-      byCategory: {
-        technical: byCategory[0],
-        billing: byCategory[1],
-        general: byCategory[2],
-        complaint: byCategory[3],
-      },
-      byPriority: {
-        low: byPriority[0],
-        normal: byPriority[1],
-        high: byPriority[2],
-        urgent: byPriority[3],
-      },
-      unassignedCount: unassigned,
-      overdueCount: overdue,
+      unassignedCount,
+      overdueCount,
+      averageResolutionTimeHours: result.hours,
     };
   }
-
-  async getAgentWorkload(assignedTo: string): Promise<{
-    open: number;
-    inProgress: number;
-    total: number;
-  }> {
-    const [open, inProgress] = await Promise.all([
-      this.prisma.supportTicket.count({
-        where: {
-          assignedTo,
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.OPEN),
-          deletedAt: null,
-        },
-      }),
-      this.prisma.supportTicket.count({
-        where: {
-          assignedTo,
-          status: TicketStatusMapper.toPrisma(TicketStatusEnum.IN_PROGRESS),
-          deletedAt: null,
-        },
-      }),
-    ]);
-
-    return {
-      open,
-      inProgress,
-      total: open + inProgress,
-    };
-  }
-
-  // ============================================
-  // PRIVATE HELPERS
-  // ============================================
-  private buildWhereClause(
-    options?: SupportTicketListOptions | SupportTicketCountOptions,
-  ) {
-    const where: any = { deletedAt: null };
-
-    if (options?.subscriberId) where.subscriberId = options.subscriberId;
-    if (options?.status)
-      where.status = TicketStatusMapper.toPrisma(options.status);
-    if (options?.category)
-      where.category = TicketCategoryMapper.toPrisma(options.category);
-    if (options?.priority)
-      where.priority = SupportTicketPriorityMapper.toPrisma(options.priority);
-    if (options?.assignedTo) where.assignedTo = options.assignedTo;
-    if (options?.isUnassigned === true) where.assignedTo = null;
-
-    if (options?.fromDate || options?.toDate) {
-      where.createdAt = {};
-      if (options?.fromDate) where.createdAt.gte = options.fromDate;
-      if (options?.toDate) where.createdAt.lte = options.toDate;
-    }
-
-    return where;
-  }
-
-  private toDomain(record: any): SupportTicket {
-    return SupportTicket.rehydrate({
-      id: record.id,
-      ticketNumber: record.ticketNumber,
-      subscriberId: record.subscriberId,
-      subject: record.subject,
-      description: record.description,
-      category: TicketCategoryMapper.toDomain(record.category),
-      priority: SupportTicketPriorityMapper.toDomain(record.priority),
-      status: TicketStatusMapper.toDomain(record.status),
-      assignedTo: record.assignedTo ?? undefined,
-      resolvedAt: record.resolvedAt ?? undefined,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-      deletedAt: record.deletedAt ?? undefined,
+  async create(t: SupportTicket) {
+    const row = await this.db.supportTicket.create({
+      data: {
+        id: t.id,
+        ticketNumber: t.ticketNumber,
+        subscriberId: t.subscriberId,
+        category: t.category.getValue(),
+        ...fields(t),
+      },
     });
+    return { ticket: domain(row), version: row.version };
+  }
+  async save(previous: TicketSnapshot, t: SupportTicket) {
+    const row = await this.db.supportTicket.update({
+      where: { id: t.id, version: previous.version, deletedAt: null },
+      data: { ...fields(t), version: { increment: 1 } },
+    });
+    return { ticket: domain(row), version: row.version };
+  }
+  async record(
+    actorId: string,
+    action: TicketAction,
+    { ticket: t, version }: TicketSnapshot,
+    previous?: SupportTicket,
+    documentId?: string,
+  ) {
+    await this.db.supportTicketHistory.create({
+      data: {
+        actorId,
+        ticketId: t.id,
+        action,
+        version,
+        previousStatus: previous?.status.getValue(),
+        status: t.status.getValue(),
+        previousAgentId: previous?.assignedTo,
+        assignedTo: t.assignedTo,
+        previousPriority: previous?.priority.getValue(),
+        priority: t.priority.getValue(),
+        documentId,
+        ...(action === 'edit'
+          ? {
+              previousSubject: previous?.subject,
+              previousDescription: previous?.description,
+            }
+          : {}),
+      },
+    });
+    // Support is outside the SLA RequestType enum. Keep complaint text out of shared logs.
+    await this.db.auditLog.create({
+      data: {
+        userId: actorId,
+        action: 'support_ticket.' + action,
+        entityId: t.id,
+        details: { version, status: t.status.getValue(), documentId },
+      },
+    });
+  }
+  private fileScope(supportTicketId: string): Prisma.DocumentWhereInput {
+    return {
+      supportTicketId,
+      deletedAt: null,
+      consultationId: null,
+      legalOpinionId: null,
+      litigationCaseId: null,
+      serviceRequestId: null,
+    };
+  }
+  files(id: string, audiences: TicketAudience[]) {
+    return this.db.document.findMany({
+      where: { ...this.fileScope(id), ticketAudience: { in: audiences } },
+      orderBy: { uploadedAt: 'desc' },
+    });
+  }
+  async saveFile(
+    supportTicketId: string,
+    ticketAudience: TicketAudience,
+    file: TicketFile,
+  ) {
+    const {
+      id,
+      fileName,
+      fileUrl,
+      fileType,
+      fileSize,
+      uploadedAt,
+      uploadedBy,
+      description,
+    } = file;
+    await this.db.document.create({
+      data: {
+        id,
+        supportTicketId,
+        ticketAudience,
+        fileName,
+        fileUrl,
+        fileType,
+        fileSize,
+        uploadedAt,
+        uploadedBy,
+        description,
+      },
+    });
+  }
+  async changeFile(id: string, fileId: string, action: 'verify' | 'delete') {
+    const { count } = await this.db.document.updateMany({
+      where: {
+        ...this.fileScope(id),
+        id: fileId,
+        ticketAudience: { not: null },
+      },
+      data:
+        action === 'verify' ? { isVerified: true } : { deletedAt: new Date() },
+    });
+    return count === 1;
   }
 }

@@ -1,3 +1,4 @@
+import { SupportTicketAccessPolicy } from '../../support-ticket/support-ticket-access.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { OpinionDocuments } from '../../legal-opinion/opinion-documents';
 import { LitigationDocuments } from '../../litigation-case/litigation-documents';
@@ -9,6 +10,7 @@ import {
   Injectable,
   Inject,
   BadRequestException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import * as path from 'path';
@@ -60,6 +62,7 @@ export class UploadDocumentUseCase {
   constructor(
     private readonly opinions: OpinionDocuments,
     private readonly litigation: LitigationDocuments,
+    private readonly tickets: SupportTicketAccessPolicy,
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
     private readonly storageService: DocumentStorageService,
@@ -93,6 +96,12 @@ export class UploadDocumentUseCase {
       throw new BadRequestException(
         'Upload a standalone file and attach its ID through the consultation endpoint',
       );
+    const ticket = dto.requestType === DocumentRequestType.SUPPORT_TICKET;
+    if (ticket) {
+      if (!dto.actor || dto.actor.userId !== dto.uploadedBy)
+        throw new ForbiddenException();
+      await this.tickets.upload(dto.actor, dto.requestId);
+    }
     const litigation = dto.requestType === DocumentRequestType.LITIGATION_CASE;
     if (litigation) await this.litigation.upload(dto.actor, dto.requestId);
     const opinion = dto.requestType === DocumentRequestType.LEGAL_OPINION;
@@ -181,7 +190,10 @@ export class UploadDocumentUseCase {
 
       // Save to database
       let savedDocument: Document;
-      if (litigation) {
+      if (ticket) {
+        await this.tickets.upload(dto.actor, dto.requestId, document);
+        savedDocument = document;
+      } else if (litigation) {
         await this.litigation.upload(dto.actor, dto.requestId, document);
         savedDocument = document;
       } else if (opinion) {
@@ -198,6 +210,7 @@ export class UploadDocumentUseCase {
         document: savedDocument,
       };
     } catch (error: unknown) {
+      if (ticket) throw error;
       this.logger.error('Document upload failed:', error);
       return {
         success: false,

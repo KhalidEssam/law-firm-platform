@@ -260,8 +260,8 @@ export class SupportTicket {
   }
 
   updateDetails(subject: string, description: string): SupportTicket {
-    if (this.status.isFinal()) {
-      throw new Error('Cannot update details of a closed ticket');
+    if (!this.status.isOpen()) {
+      throw new Error('Only open tickets can be edited');
     }
     return new SupportTicket(
       this.id,
@@ -327,7 +327,7 @@ export class SupportTicket {
   }
 
   isOverdue(maxAgeDays: number = 3): boolean {
-    if (this.status.isFinal()) return false;
+    if (!this.status.isActive()) return false;
     return this.getAgeInDays() > maxAgeDays;
   }
 

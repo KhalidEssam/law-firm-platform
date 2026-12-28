@@ -1,171 +1,113 @@
-// ============================================
-// SUPPORT TICKET DTOs
-// src/core/application/support-ticket/dto/support-ticket.dto.ts
-// ============================================
-
+import { Transform, type TransformFnParams } from 'class-transformer';
 import {
-  IsString,
-  IsOptional,
-  IsEnum,
-  IsDateString,
-  MinLength,
-  Min,
-  IsNumber,
   IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  Min,
+  ValidateIf,
 } from 'class-validator';
+import { TicketCategoryEnum } from '../../../domain/support-ticket/value-objects/ticket-category.vo';
+import { TicketStatusEnum } from '../../../domain/support-ticket/value-objects/ticket-status.vo';
+import { PriorityEnum } from '../../../domain/billing/value-objects/priority.vo';
 
-// ============================================
-// INPUT DTOs
-// ============================================
-
-export class CreateSupportTicketDto {
-  @IsString()
-  subscriberId: string;
-
-  @IsString()
-  @MinLength(5)
-  subject: string;
-
-  @IsString()
-  @MinLength(20)
-  description: string;
-
-  @IsEnum(['technical', 'billing', 'general', 'complaint'])
-  category: string;
-
-  @IsOptional()
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
-  priority?: string;
+// Read the original value so implicit conversion cannot turn "false" into true,
+// a numeric subject into text, or an empty query parameter into zero.
+function original({ obj, key }: TransformFnParams): unknown {
+  return (obj as Record<string, unknown>)[key];
 }
-
+function text(p: TransformFnParams) {
+  const v = original(p);
+  return typeof v === 'string' ? v.trim() : v;
+}
+function integer(p: TransformFnParams) {
+  const v = original(p);
+  return typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
+}
+function optional() {
+  return ValidateIf((_, value: unknown) => value !== undefined);
+}
+export class CreateSupportTicketDto {
+  @Transform(text) @IsString() @Length(5, 200) subject: string;
+  @Transform(text) @IsString() @Length(20, 10000) description: string;
+  @Transform(original) @IsEnum(TicketCategoryEnum) category: TicketCategoryEnum;
+}
 export class UpdateSupportTicketDto {
-  @IsOptional()
+  @optional() @Transform(text) @IsString() @Length(5, 200) subject?: string;
+  @optional()
+  @Transform(text)
   @IsString()
-  @MinLength(5)
-  subject?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(20)
+  @Length(20, 10000)
   description?: string;
 }
-
 export class AssignTicketDto {
-  @IsString()
-  assignedTo: string;
+  @Transform(original) @IsUUID() assignedTo: string;
 }
-
 export class UpdateTicketPriorityDto {
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
-  priority: string;
+  @Transform(original) @IsEnum(PriorityEnum) priority: PriorityEnum;
 }
-
-export class ListSupportTicketsQueryDto {
-  @IsOptional()
-  @IsString()
-  subscriberId?: string;
-
-  @IsOptional()
-  @IsEnum(['open', 'in_progress', 'resolved', 'closed'])
-  status?: string;
-
-  @IsOptional()
-  @IsEnum(['technical', 'billing', 'general', 'complaint'])
-  category?: string;
-
-  @IsOptional()
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
-  priority?: string;
-
-  @IsOptional()
-  @IsString()
-  assignedTo?: string;
-
-  @IsOptional()
+export class PageDto {
+  @optional() @Transform(integer) @IsInt() @Min(1) @Max(100) limit?: number;
+  @optional() @Transform(integer) @IsInt() @Min(0) @Max(100000) offset?: number;
+}
+export class OverdueDto extends PageDto {
+  @optional()
+  @Transform(integer)
+  @IsInt()
+  @Min(1)
+  @Max(3650)
+  maxAgeDays?: number;
+}
+export class PeriodDto {
+  @optional()
+  @Transform(original)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  fromDate?: string;
+  @optional()
+  @Transform(original)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  toDate?: string;
+}
+export class ListSupportTicketsQueryDto extends PageDto {
+  @optional()
+  @Transform(original)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  fromDate?: string;
+  @optional()
+  @Transform(original)
+  @IsISO8601({ strict: true, strictSeparator: true })
+  toDate?: string;
+  @optional() @Transform(original) @IsUUID() subscriberId?: string;
+  @optional() @Transform(original) @IsUUID() assignedTo?: string;
+  @optional()
+  @Transform(original)
+  @IsEnum(TicketStatusEnum)
+  status?: TicketStatusEnum;
+  @optional()
+  @Transform(original)
+  @IsEnum(TicketCategoryEnum)
+  category?: TicketCategoryEnum;
+  @optional()
+  @Transform(original)
+  @IsEnum(PriorityEnum)
+  priority?: PriorityEnum;
+  @optional()
+  @Transform((p) => {
+    const v = original(p);
+    return v === 'true' ? true : v === 'false' ? false : v;
+  })
   @IsBoolean()
   isUnassigned?: boolean;
-
-  @IsOptional()
-  @IsDateString()
-  fromDate?: string;
-
-  @IsOptional()
-  @IsDateString()
-  toDate?: string;
-
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
-  limit?: number;
-
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  offset?: number;
-
-  @IsOptional()
-  @IsEnum(['createdAt', 'priority', 'resolvedAt', 'updatedAt'])
-  orderBy?: string;
-
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
-  orderDir?: string;
-}
-
-// ============================================
-// OUTPUT DTOs
-// ============================================
-
-export class SupportTicketResponseDto {
-  id: string;
-  ticketNumber: string;
-  subscriberId: string;
-  subject: string;
-  description: string;
-  category: string;
-  priority: string;
-  status: string;
-  assignedTo?: string;
-  resolvedAt?: string;
-  isAssigned: boolean;
-  isOverdue: boolean;
-  ageInDays: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export class SupportTicketListResponseDto {
-  tickets: SupportTicketResponseDto[];
-  total: number;
-  limit: number;
-  offset: number;
-}
-
-export class SupportTicketStatisticsResponseDto {
-  totalOpen: number;
-  totalInProgress: number;
-  totalResolved: number;
-  totalClosed: number;
-  averageResolutionTimeHours: number | null;
-  byCategory: {
-    technical: number;
-    billing: number;
-    general: number;
-    complaint: number;
-  };
-  byPriority: {
-    low: number;
-    normal: number;
-    high: number;
-    urgent: number;
-  };
-  unassignedCount: number;
-  overdueCount: number;
-}
-
-export class AgentWorkloadResponseDto {
-  assignedTo: string;
-  open: number;
-  inProgress: number;
-  total: number;
+  @optional()
+  @Transform(original)
+  @IsIn(['createdAt', 'updatedAt', 'priority', 'resolvedAt'])
+  orderBy?: 'createdAt' | 'updatedAt' | 'priority' | 'resolvedAt';
+  @optional() @Transform(original) @IsIn(['asc', 'desc']) orderDir?:
+    | 'asc'
+    | 'desc';
 }

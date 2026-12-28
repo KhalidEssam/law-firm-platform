@@ -1,3 +1,4 @@
+import { SupportTicketAccessPolicy } from '../../core/application/support-ticket/support-ticket-access.policy';
 import { OpinionDocuments } from '../../core/application/legal-opinion/opinion-documents';
 import { LitigationDocuments } from '../../core/application/litigation-case/litigation-documents';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
@@ -54,6 +55,7 @@ export class DocumentController {
   constructor(
     private readonly opinions: OpinionDocuments,
     private readonly litigation: LitigationDocuments,
+    private readonly tickets: SupportTicketAccessPolicy,
     private readonly uploadDocument: UploadDocumentUseCase,
     private readonly verifyDocument: VerifyDocumentUseCase,
     private readonly deleteDocument: DeleteDocumentUseCase,
@@ -265,6 +267,8 @@ export class DocumentController {
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
   ) {
+    if (requestType === 'support_ticket')
+      return { data: await this.tickets.files(actor, requestId) };
     if (requestType === 'litigation_case')
       return { data: await this.litigation.list(actor, requestId) };
     if (requestType === 'legal_opinion')
@@ -345,10 +349,16 @@ export class DocumentController {
     @CurrentUser() actor: AuthorizationActor,
     @Query('legalOpinionId') opinionId: string,
     @Query('litigationCaseId') litigationId: string,
+    @Query('supportTicketId') ticketId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Body('notes') notes?: string,
   ) {
+    if (ticketId !== undefined) {
+      if (litigationId || opinionId) throw new BadRequestException();
+      await this.tickets.changeFile(actor, ticketId, id, 'verify');
+      return { id, isVerified: true };
+    }
     if (litigationId) {
       if (opinionId) throw new BadRequestException();
       await this.litigation.change(actor, litigationId, id, 'verify');
@@ -436,10 +446,16 @@ export class DocumentController {
     @CurrentUser() actor: AuthorizationActor,
     @Query('legalOpinionId') opinionId: string,
     @Query('litigationCaseId') litigationId: string,
+    @Query('supportTicketId') ticketId: string,
     @CurrentUser('userId') userId: string,
     @Param('id') id: string,
     @Query('hardDelete') hardDelete?: string,
   ) {
+    if (ticketId !== undefined) {
+      if (litigationId || opinionId || hardDelete === 'true')
+        throw new BadRequestException();
+      return this.tickets.changeFile(actor, ticketId, id, 'delete');
+    }
     if (litigationId) {
       if (opinionId || hardDelete === 'true') throw new BadRequestException();
       return this.litigation.change(actor, litigationId, id, 'delete');

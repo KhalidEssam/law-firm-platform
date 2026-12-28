@@ -1,3 +1,4 @@
+import { SupportTicketModule } from './support-ticket.module';
 import { LitigationCaseModule } from './litigation-case.module';
 import { LegalOpinionRequestModule } from './legal-opinion-request.module';
 // ============================================
@@ -47,6 +48,7 @@ import { NotificationModule } from '../../interface/notification/notification.mo
   imports: [
     LegalOpinionRequestModule,
     LitigationCaseModule,
+    SupportTicketModule,
     ConfigModule,
     PrismaModule,
     forwardRef(() => NotificationModule),
