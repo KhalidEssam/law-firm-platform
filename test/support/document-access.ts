@@ -437,9 +437,17 @@ export async function documentAccess(c: Checks) {
       /Document_single_parent|constraint/i,
     );
     assert.equal((await fresh(alreadyLinked.id)).serviceRequestId, null);
-    await assert.rejects(db.serviceRequest.delete({ where: { id: a.id } }), {
-      code: 'P2003',
-    });
+    // Prisma can expose PostgreSQL's RESTRICT error directly via the pg adapter.
+    await assert.rejects(
+      db.serviceRequest.delete({ where: { id: a.id } }),
+      (error: unknown) =>
+        error instanceof Error &&
+        (('code' in error && error.code === 'P2003') ||
+          (error.name === 'DriverAdapterError' &&
+            /RESTRICT.*"Document_serviceRequestId_fkey"/.test(error.message))),
+    );
+    assert.equal(await db.serviceRequest.count({ where: { id: a.id } }), 1);
+    assert.equal((await fresh(evidence)).serviceRequestId, a.id);
     await db.$executeRawUnsafe(
       `ALTER TABLE "AuditLog" ADD CONSTRAINT "reject_document" CHECK (action <> 'document.bulk_deleted') NOT VALID`,
     );
