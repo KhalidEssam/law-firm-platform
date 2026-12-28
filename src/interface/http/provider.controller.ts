@@ -1,687 +1,177 @@
-// ============================================
-// PROVIDER PROFILE CONTROLLER
-// presentation/http/controllers/ProviderProfileController.ts
-// ============================================
-
-import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
-  Body,
-  Param,
-  Query,
-  HttpCode,
-  HttpStatus,
-} from '@nestjs/common';
-import { Roles } from '../../auth/roles.decorator';
-import { Permissions } from '../../auth/permissions.decorator';
+import { Controller, Get, Post, Put, Delete, Param } from '@nestjs/common';
+import { Allow, Payload, Filters } from './provider-http';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { Public } from '../../auth/decorators/public.decorator';
+import type { AuthorizationActor as Actor } from '../../core/application/auth/authorization-actor';
+import * as D from '../../core/application/provider/provider.dto';
+import { ProviderDirectory } from '../../infrastructure/persistence/provider/provider-directory';
+import { OrganizationManagement } from '../../infrastructure/persistence/provider/organization-management';
+import { ProviderOfferings } from '../../infrastructure/persistence/provider/provider-offerings';
+import {
+  applicants,
+  managers,
+  reviewers,
+} from '../../core/application/provider/provider-organization.policy';
 
-import { UpdateProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { CreateProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { GetProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { DeleteProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { ApproveProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { RejectProviderProfileUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { ListProviderProfilesUseCase } from '../../core/application/provider/use-cases/provider-usecase';
-import { VerificationStatus } from '../../core/domain/provider/value-objects/verfication-status.vo';
-import { CreateProviderProfileDtos } from '../../../application/dtos';
-
+@LocalGrants(true)
 @Controller('provider-profiles')
 export class ProviderProfileController {
   constructor(
-    private readonly createProviderProfile: CreateProviderProfileUseCase,
-    private readonly getProviderProfile: GetProviderProfileUseCase,
-    private readonly updateProviderProfile: UpdateProviderProfileUseCase,
-    private readonly deleteProviderProfile: DeleteProviderProfileUseCase,
-    private readonly approveProviderProfile: ApproveProviderProfileUseCase,
-    private readonly rejectProviderProfile: RejectProviderProfileUseCase,
-    private readonly listProviderProfiles: ListProviderProfilesUseCase,
+    private readonly directory: ProviderDirectory,
+    private readonly org: OrganizationManagement,
   ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  /**
-   * Get single provider profile (Public)
-   * Anyone can view approved provider profiles
-   */
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const profile = await this.getProviderProfile.execute(id);
-    if (!profile) {
-      throw new Error('Provider profile not found');
-    }
-    return {
-      id: profile.id,
-      userId: profile.userId,
-      organizationName: profile.organizationName.name,
-      organizationNameAr: profile.organizationName.nameAr,
-      licenseNumber: profile.licenseNumber.value,
-      verificationStatus: profile.verificationStatus.status,
-      isActive: profile.isActive,
-      contactInfo: profile.contactInfo?.toJSON(),
-      workingDays: profile.workingDays?.toJSON(),
-      workingHours: profile.workingHours?.toJSON(),
-      createdAt: profile.createdAt,
-      updatedAt: profile.updatedAt,
-    };
+  @Public() @Get(':id') profile(@Param('id') id: string) {
+    return this.directory.profile(id);
   }
-
-  /**
-   * List provider profiles (Public)
-   * Anyone can search and filter approved providers
-   */
-  @Public()
-  @Get()
-  async findAll(
-    @Query('verificationStatus') verificationStatus?: string,
-    @Query('isActive') isActive?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+  @Public() @Get() list(@Filters(D.Page) q: Readonly<D.Page>) {
+    return this.directory.profiles(q);
+  }
+  @Allow(applicants, 'create:provider-profile') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.ProfileCreate) d: Readonly<D.ProfileCreate>,
   ) {
-    const validStatuses: VerificationStatus[] = [
-      'pending',
-      'approved',
-      'rejected',
-      'suspended',
-    ];
-    const parsedVerificationStatus = validStatuses.includes(
-      verificationStatus as VerificationStatus,
-    )
-      ? (verificationStatus as VerificationStatus)
-      : undefined;
-
-    const result = await this.listProviderProfiles.execute({
-      verificationStatus: parsedVerificationStatus,
-      isActive: isActive ? isActive === 'true' : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
-
-    return {
-      data: result.profiles.map((profile) => ({
-        id: profile.id,
-        userId: profile.userId,
-        organizationName: profile.organizationName.name,
-        licenseNumber: profile.licenseNumber.value,
-        verificationStatus: profile.verificationStatus.status,
-        isActive: profile.isActive,
-        createdAt: profile.createdAt,
-      })),
-      total: result.total,
-    };
+    return this.org.register(a, d);
   }
-
-  // ============================================
-  // PROVIDER OWNER ENDPOINTS
-  // ============================================
-
-  /**
-   * Create provider profile
-   * Only authenticated users can create their provider profile
-   */
-  @Roles('user', 'provider')
-  @Permissions('create:provider-profile')
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() dto: CreateProviderProfileDtos) {
-    const profile = await this.createProviderProfile.execute(dto);
-    return {
-      id: profile.id,
-      userId: profile.userId,
-      organizationName: profile.organizationName.name,
-      organizationNameAr: profile.organizationName.nameAr,
-      licenseNumber: profile.licenseNumber.value,
-      verificationStatus: profile.verificationStatus.status,
-      isActive: profile.isActive,
-      createdAt: profile.createdAt,
-    };
-  }
-
-  /**
-   * Update own provider profile
-   * Providers can update their own profile information
-   */
-  @Roles('provider')
-  @Permissions('update:provider-profile')
-  @Put(':id')
-  async update(
+  @Allow(applicants, 'update:provider-profile') @Put(':id') edit(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body()
-    updates: {
-      description?: string;
-      descriptionAr?: string;
-      businessEmail?: string;
-      businessPhone?: string;
-      website?: string;
-    },
+    @Payload(D.ProfileEdit) d: Readonly<D.ProfileEdit>,
   ) {
-    const profile = await this.updateProviderProfile.execute(id, updates);
-    return {
-      id: profile.id,
-      organizationName: profile.organizationName.name,
-      verificationStatus: profile.verificationStatus.status,
-      updatedAt: profile.updatedAt,
-    };
+    return this.org.edit(a, id, d);
   }
-
-  /**
-   * Delete own provider profile
-   * Providers can delete their own profile
-   */
-  @Roles('provider')
-  @Permissions('delete:provider-profile')
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string, @Query('soft') soft?: string) {
-    await this.deleteProviderProfile.execute(id, soft !== 'false');
+  @Allow(applicants, 'delete:provider-profile') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+    @Filters(D.Empty) _q: Readonly<D.Empty>,
+  ) {
+    return this.org.deactivate(a, id);
   }
-
-  // ============================================
-  // ADMIN ENDPOINTS
-  // ============================================
-
-  /**
-   * Approve provider profile
-   * Only admins can approve provider profiles
-   */
-  @Roles('system_admin', 'platform_admin')
-  @Permissions('approve:provider-profile')
-  @Post(':id/approve')
-  @HttpCode(HttpStatus.OK)
-  async approve(@Param('id') id: string) {
-    const profile = await this.approveProviderProfile.execute(id);
-    return {
-      id: profile.id,
-      verificationStatus: profile.verificationStatus.status,
-      isActive: profile.isActive,
-      updatedAt: profile.updatedAt,
-    };
+  @Allow(reviewers, 'approve:provider-profile') @Post(':id/approve') approve(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+    @Payload(D.Empty) _d: Readonly<D.Empty>,
+  ) {
+    return this.org.review(a, id, true);
   }
-
-  /**
-   * Reject provider profile
-   * Only admins can reject provider profiles
-   */
-  @Roles('system_admin', 'platform_admin')
-  @Permissions('reject:provider-profile')
-  @Post(':id/reject')
-  @HttpCode(HttpStatus.OK)
-  async reject(@Param('id') id: string) {
-    const profile = await this.rejectProviderProfile.execute(id);
-    return {
-      id: profile.id,
-      verificationStatus: profile.verificationStatus.status,
-      isActive: profile.isActive,
-      updatedAt: profile.updatedAt,
-    };
+  @Allow(reviewers, 'reject:provider-profile') @Post(':id/reject') reject(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+    @Payload(D.Empty) _d: Readonly<D.Empty>,
+  ) {
+    return this.org.review(a, id, false);
   }
 }
 
-// ============================================
-// PROVIDER USER CONTROLLER
-// presentation/http/controllers/ProviderUserController.ts
-// ============================================
-
-import {
-  CreateProviderUserUseCase,
-  GetProviderUserUseCase,
-  UpdateProviderUserUseCase,
-  DeleteProviderUserUseCase,
-  ListProviderUsersByProviderUseCase,
-} from '../../core/application/provider/use-cases/provider-usecase';
-import { ProviderUserRole } from '../../core/domain/provider/value-objects/provider-user-role.vo';
-
+@LocalGrants(true)
 @Controller('provider-users')
 export class ProviderUserController {
-  constructor(
-    private readonly createProviderUser: CreateProviderUserUseCase,
-    private readonly getProviderUser: GetProviderUserUseCase,
-    private readonly updateProviderUser: UpdateProviderUserUseCase,
-    private readonly deleteProviderUser: DeleteProviderUserUseCase,
-    private readonly listProviderUsers: ListProviderUsersByProviderUseCase,
-  ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  /**
-   * Get provider user details (Public)
-   * Anyone can view provider user information
-   */
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const providerUser = await this.getProviderUser.execute(id);
-    if (!providerUser) {
-      throw new Error('Provider user not found');
-    }
-    return {
-      id: providerUser.id,
-      providerId: providerUser.providerId,
-      userId: providerUser.userId,
-      role: providerUser.role.role,
-      specializations: providerUser.specializations,
-      isActive: providerUser.isActive,
-      canAcceptRequests: providerUser.canAcceptRequests,
-      createdAt: providerUser.createdAt,
-      updatedAt: providerUser.updatedAt,
-    };
-  }
-
-  /**
-   * List users by provider (Public)
-   * Anyone can view provider staff
-   */
-  @Public()
-  @Get('provider/:providerId')
-  async findByProvider(
-    @Param('providerId') providerId: string,
-    @Query('isActive') isActive?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
-    const result = await this.listProviderUsers.execute(providerId, {
-      isActive: isActive ? isActive === 'true' : undefined,
-      limit: limit ? parseInt(limit) : undefined,
-      offset: offset ? parseInt(offset) : undefined,
-    });
-
-    return {
-      data: result.users.map((user) => ({
-        id: user.id,
-        userId: user.userId,
-        role: user.role.role,
-        specializations: user.specializations,
-        isActive: user.isActive,
-        canAcceptRequests: user.canAcceptRequests,
-      })),
-      total: result.total,
-    };
-  }
-
-  // ============================================
-  // PROVIDER ADMIN ENDPOINTS
-  // ============================================
-
-  /**
-   * Create provider user
-   * Only provider admins can add users to their organization
-   */
-  @Roles('provider_admin')
-  @Permissions('create:provider-user')
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(
-    @Body()
-    dto: {
-      providerId: string;
-      userId: string;
-      role: ProviderUserRole;
-      specializations?: string[];
-    },
-  ) {
-    const providerUser = await this.createProviderUser.execute(dto);
-    return {
-      id: providerUser.id,
-      providerId: providerUser.providerId,
-      userId: providerUser.userId,
-      role: providerUser.role.role,
-      specializations: providerUser.specializations,
-      isActive: providerUser.isActive,
-      canAcceptRequests: providerUser.canAcceptRequests,
-      createdAt: providerUser.createdAt,
-    };
-  }
-
-  /**
-   * Update provider user
-   * Provider admins can update their staff
-   */
-  @Roles('provider_admin')
-  @Permissions('update:provider-user')
-  @Put(':id')
-  async update(
+  constructor(private readonly org: OrganizationManagement) {}
+  @Allow(managers, 'read:provider-user') @Get(':id') member(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body()
-    updates: {
-      specializations?: string[];
-      canAcceptRequests?: boolean;
-    },
   ) {
-    const providerUser = await this.updateProviderUser.execute(id, updates);
-    return {
-      id: providerUser.id,
-      specializations: providerUser.specializations,
-      canAcceptRequests: providerUser.canAcceptRequests,
-      updatedAt: providerUser.updatedAt,
-    };
+    return this.org.member(a, id);
   }
-
-  /**
-   * Delete provider user
-   * Provider admins can remove users from their organization
-   */
-  @Roles('provider_admin')
-  @Permissions('delete:provider-user')
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string, @Query('soft') soft?: string) {
-    await this.deleteProviderUser.execute(id, soft !== 'false');
+  @Allow(managers, 'read:provider-user') @Get('provider/:providerId') list(
+    @CurrentUser() a: Actor,
+    @Param('providerId') id: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
+  ) {
+    return this.org.team(a, id, q);
+  }
+  @Allow(managers, 'create:provider-user') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.TeamCreate) d: Readonly<D.TeamCreate>,
+  ) {
+    return this.org.add(a, d);
+  }
+  @Allow(managers, 'update:provider-user') @Put(':id') edit(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+    @Payload(D.TeamEdit) d: Readonly<D.TeamEdit>,
+  ) {
+    return this.org.changeMember(a, id, d);
+  }
+  @Allow(managers, 'delete:provider-user') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+    @Filters(D.Empty) _q: Readonly<D.Empty>,
+  ) {
+    return this.org.changeMember(a, id);
   }
 }
 
-// ============================================
-// PROVIDER SERVICE CONTROLLER
-// presentation/http/controllers/ProviderServiceController.ts
-// ============================================
-
-import { ServiceType } from '../../core/domain/provider/value-objects/service-type.vo';
-import {
-  CreateProviderServiceUseCase,
-  GetProviderServiceUseCase,
-  UpdateProviderServiceUseCase,
-  DeleteProviderServiceUseCase,
-  ListProviderServicesByProviderUseCase,
-} from '../../core/application/provider/use-cases/provider-usecase';
-
+@LocalGrants(true)
 @Controller('provider-services')
 export class ProviderServiceController {
   constructor(
-    private readonly createProviderService: CreateProviderServiceUseCase,
-    private readonly getProviderService: GetProviderServiceUseCase,
-    private readonly updateProviderService: UpdateProviderServiceUseCase,
-    private readonly deleteProviderService: DeleteProviderServiceUseCase,
-    private readonly listProviderServices: ListProviderServicesByProviderUseCase,
+    private readonly directory: ProviderDirectory,
+    private readonly offers: ProviderOfferings,
   ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  /**
-   * Get service details (Public)
-   * Anyone can view service information
-   */
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const service = await this.getProviderService.execute(id);
-    if (!service) {
-      throw new Error('Provider service not found');
-    }
-    return {
-      id: service.id,
-      providerId: service.providerId,
-      serviceType: service.serviceType.type,
-      category: service.serviceType.category,
-      isActive: service.isActive,
-      pricing: service.pricing?.toJSON(),
-      createdAt: service.createdAt,
-      updatedAt: service.updatedAt,
-    };
+  @Public() @Get(':id') service(@Param('id') id: string) {
+    return this.directory.service(id);
   }
-
-  /**
-   * List services by provider (Public)
-   * Anyone can browse provider services
-   */
-  @Public()
-  @Get('provider/:providerId')
-  async findByProvider(
-    @Param('providerId') providerId: string,
-    @Query('serviceType') serviceType?: string,
-    @Query('isActive') isActive?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+  @Public() @Get('provider/:providerId') list(
+    @Param('providerId') id: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
   ) {
-    const validTypes: ServiceType[] = [
-      'consultation',
-      'legal_opinion',
-      'litigation',
-      'specific_service',
-    ];
-    const parsedServiceType = validTypes.includes(serviceType as ServiceType)
-      ? (serviceType as ServiceType)
-      : undefined;
-    const result = await this.listProviderServices.execute(providerId, {
-      serviceType: parsedServiceType,
-      isActive: isActive ? isActive === 'true' : undefined,
-      limit: limit ? parseInt(limit) : undefined,
-      offset: offset ? parseInt(offset) : undefined,
-    });
-
-    return {
-      data: result.services.map((service) => ({
-        id: service.id,
-        serviceType: service.serviceType.type,
-        category: service.serviceType.category,
-        isActive: service.isActive,
-        pricing: service.pricing?.toJSON(),
-      })),
-      total: result.total,
-    };
+    return this.directory.services(id, q);
   }
-
-  // ============================================
-  // PROVIDER ENDPOINTS
-  // ============================================
-
-  /**
-   * Create provider service
-   * Providers can add services to their offerings
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('create:provider-service')
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(
-    @Body()
-    dto: {
-      providerId: string;
-      serviceType: ServiceType;
-      category?: string;
-      pricing?: any;
-    },
+  @Allow(managers, 'create:provider-service') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.ServiceCreate) d: Readonly<D.ServiceCreate>,
   ) {
-    const service = await this.createProviderService.execute(dto);
-    return {
-      id: service.id,
-      providerId: service.providerId,
-      serviceType: service.serviceType.type,
-      category: service.serviceType.category,
-      isActive: service.isActive,
-      pricing: service.pricing?.toJSON(),
-      createdAt: service.createdAt,
-    };
+    return this.offers.offer(a, d);
   }
-
-  /**
-   * Update provider service
-   * Providers can update their service offerings
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('update:provider-service')
-  @Put(':id')
-  async update(
+  @Allow(managers, 'update:provider-service') @Put(':id') edit(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body()
-    updates: {
-      pricing?: any;
-      isActive?: boolean;
-    },
+    @Payload(D.ServiceEdit) d: Readonly<D.ServiceEdit>,
   ) {
-    const service = await this.updateProviderService.execute(id, updates);
-    return {
-      id: service.id,
-      pricing: service.pricing?.toJSON(),
-      isActive: service.isActive,
-      updatedAt: service.updatedAt,
-    };
+    return this.offers.service(a, id, d);
   }
-
-  /**
-   * Delete provider service
-   * Providers can remove services from their offerings
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('delete:provider-service')
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string) {
-    await this.deleteProviderService.execute(id);
+  @Allow(managers, 'delete:provider-service') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.offers.service(a, id);
   }
 }
 
-// ============================================
-// PROVIDER SCHEDULE CONTROLLER
-// presentation/http/controllers/ProviderScheduleController.ts
-// ============================================
-
-import {
-  CreateProviderScheduleUseCase,
-  GetProviderScheduleUseCase,
-  UpdateProviderScheduleUseCase,
-  DeleteProviderScheduleUseCase,
-  ListProviderSchedulesByProviderUseCase,
-} from '../../core/application/provider/use-cases/provider-usecase';
-
+@LocalGrants(true)
 @Controller('provider-schedules')
 export class ProviderScheduleController {
   constructor(
-    private readonly createProviderSchedule: CreateProviderScheduleUseCase,
-    private readonly getProviderSchedule: GetProviderScheduleUseCase,
-    private readonly updateProviderSchedule: UpdateProviderScheduleUseCase,
-    private readonly deleteProviderSchedule: DeleteProviderScheduleUseCase,
-    private readonly listProviderSchedules: ListProviderSchedulesByProviderUseCase,
+    private readonly directory: ProviderDirectory,
+    private readonly offers: ProviderOfferings,
   ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  /**
-   * Get schedule details (Public)
-   * Anyone can view provider schedules
-   */
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const schedule = await this.getProviderSchedule.execute(id);
-    if (!schedule) {
-      throw new Error('Provider schedule not found');
-    }
-    return {
-      id: schedule.id,
-      providerId: schedule.providerId,
-      dayOfWeek: schedule.dayOfWeek,
-      startTime: schedule.timeSlot.startTime,
-      endTime: schedule.timeSlot.endTime,
-      isAvailable: schedule.isAvailable,
-      createdAt: schedule.createdAt,
-      updatedAt: schedule.updatedAt,
-    };
+  @Public() @Get(':id') slot(@Param('id') id: string) {
+    return this.directory.schedule(id);
   }
-
-  /**
-   * List schedules by provider (Public)
-   * Anyone can view provider availability
-   */
-  @Public()
-  @Get('provider/:providerId')
-  async findByProvider(
-    @Param('providerId') providerId: string,
-    @Query('dayOfWeek') dayOfWeek?: string,
-    @Query('isAvailable') isAvailable?: string,
+  @Public() @Get('provider/:providerId') list(
+    @Param('providerId') id: string,
+    @Filters(D.DayQuery) q: Readonly<D.DayQuery>,
   ) {
-    const schedules = await this.listProviderSchedules.execute(providerId, {
-      dayOfWeek: dayOfWeek ? parseInt(dayOfWeek) : undefined,
-      isAvailable: isAvailable ? isAvailable === 'true' : undefined,
-    });
-
-    return schedules.map((schedule) => ({
-      id: schedule.id,
-      dayOfWeek: schedule.dayOfWeek,
-      startTime: schedule.timeSlot.startTime,
-      endTime: schedule.timeSlot.endTime,
-      isAvailable: schedule.isAvailable,
-    }));
+    return this.directory.hours(id, q.dayOfWeek);
   }
-
-  // ============================================
-  // PROVIDER ENDPOINTS
-  // ============================================
-
-  /**
-   * Create schedule
-   * Providers can create their availability schedules
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('create:provider-schedule')
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(
-    @Body()
-    dto: {
-      providerId: string;
-      dayOfWeek: number;
-      startTime: string;
-      endTime: string;
-    },
+  @Allow(managers, 'create:provider-schedule') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.ScheduleCreate) d: Readonly<D.ScheduleCreate>,
   ) {
-    const schedule = await this.createProviderSchedule.execute(dto);
-    return {
-      id: schedule.id,
-      providerId: schedule.providerId,
-      dayOfWeek: schedule.dayOfWeek,
-      startTime: schedule.timeSlot.startTime,
-      endTime: schedule.timeSlot.endTime,
-      isAvailable: schedule.isAvailable,
-      createdAt: schedule.createdAt,
-    };
+    return this.offers.open(a, d);
   }
-
-  /**
-   * Update schedule
-   * Providers can update their availability
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('update:provider-schedule')
-  @Put(':id')
-  async update(
+  @Allow(managers, 'update:provider-schedule') @Put(':id') edit(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body()
-    updates: {
-      startTime?: string;
-      endTime?: string;
-      isAvailable?: boolean;
-    },
+    @Payload(D.ScheduleEdit) d: Readonly<D.ScheduleEdit>,
   ) {
-    const schedule = await this.updateProviderSchedule.execute(id, updates);
-    return {
-      id: schedule.id,
-      startTime: schedule.timeSlot.startTime,
-      endTime: schedule.timeSlot.endTime,
-      isAvailable: schedule.isAvailable,
-      updatedAt: schedule.updatedAt,
-    };
+    return this.offers.hours(a, id, d);
   }
-
-  /**
-   * Delete schedule
-   * Providers can remove availability slots
-   */
-  @Roles('provider', 'provider_admin')
-  @Permissions('delete:provider-schedule')
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string) {
-    await this.deleteProviderSchedule.execute(id);
+  @Allow(managers, 'delete:provider-schedule') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.offers.hours(a, id);
   }
 }

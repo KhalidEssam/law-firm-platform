@@ -1,3 +1,4 @@
+import { providerAccess } from './support/provider-access';
 import { notificationAccess } from './support/notification-access';
 import { routingAccess, verifyDispatch } from './support/routing-access';
 import { financialAccess } from './support/financial-access';
@@ -28,7 +29,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04 and ACCESS-01 through ACCESS-03 via signed JWTs and PostgreSQL',
+  'AUTH-04 and ACCESS-01 through ACCESS-04 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -38,8 +39,12 @@ test(
         const a = await actors(db, h);
         const c = assertions(db, h, a);
 
-        await c.denials();
+        if (!process.argv.includes('--provider-only')) await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--provider-only')) {
+          await providerAccess(c);
+          return;
+        }
         for (const run of [
           routingAccess,
           financialAccess,
@@ -54,6 +59,7 @@ test(
         ])
           await run(c);
         if (!process.argv.includes('--local-rollback')) await conflict(c);
+        await providerAccess(c);
         c.summary();
       } finally {
         await h.close();

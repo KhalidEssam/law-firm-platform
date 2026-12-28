@@ -932,7 +932,41 @@ model Specialization {
   @@index([category, isActive])
 }
 
+// Historical isCertified/certifications are claims only. Only reviewed rows confer trust.
+model ProviderCredential {
+  id String @id @default(uuid())
+  expertiseId String
+  expertise ProviderSpecialization @relation(fields:[expertiseId],references:[id],onDelete:Restrict)
+  name String
+  issuingAuthority String
+  certificateNumber String
+  experienceYears Int
+  verifiedById String
+  verifiedAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([expertiseId,revokedAt,expiresAt])
+}
+
+// A trusted adjudication import pins the professional and organization at case completion.
+// The HTTP consumer cannot create or edit evidence.
+model ProviderCaseOutcome {
+  caseId String @id
+  litigation LitigationCase @relation(fields:[caseId],references:[id],onDelete:Restrict)
+  expertiseId String
+  expertise ProviderSpecialization @relation(fields:[expertiseId],references:[id],onDelete:Restrict)
+  professionalId String
+  successful Boolean
+  recordedAt DateTime @default(now())
+  countedAt DateTime?
+
+  @@index([expertiseId,countedAt])
+}
+
 model ProviderSpecialization {
+  credentials ProviderCredential[]
+  outcomes ProviderCaseOutcome[]
   id               String   @id @default(uuid())
   providerId       String
   specializationId String
@@ -1278,6 +1312,7 @@ model LitigationSettlement {
 }
 
 model LitigationCase {
+  providerOutcome ProviderCaseOutcome?
   settlement LitigationSettlement?
   quoteVersion Int @default(0)
   quoteIssuerId String?

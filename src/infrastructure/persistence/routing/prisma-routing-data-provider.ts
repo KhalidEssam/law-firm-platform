@@ -10,6 +10,7 @@ import type {
 } from '../../../core/application/routing/ports/routing-data-provider';
 import { RequestType } from '../../../core/domain/routing/value-objects/request-type.vo';
 import { currentAssignment } from '../shared/assignment-transaction';
+import { currentCredential } from '../provider/organization-transaction';
 import { eligibleProfessional } from '../shared/eligible-professional';
 
 interface Totals {
@@ -61,8 +62,10 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
               where: { specialization: { isActive: true } },
               select: {
                 specialization: { select: { name: true } },
-                experienceYears: true,
-                isCertified: true,
+                credentials: {
+                  where: currentCredential(new Date()),
+                  select: { experienceYears: true },
+                },
               },
             },
           },
@@ -101,11 +104,16 @@ export class PrismaRoutingDataProvider implements IRoutingDataProvider {
           rating: scores.get(providerId),
           region: user.city ?? undefined,
           specializations: specs.map((s) => s.specialization.name),
-          isCertified: specs.some((s) => s.isCertified),
-          experienceYears: specs.reduce(
-            (n, s) => Math.max(n, s.experienceYears ?? 0),
-            0,
+          verifiedExpertise: specs.flatMap((s) =>
+            s.credentials.map((c) => ({
+              name: s.specialization.name,
+              years: c.experienceYears,
+            })),
           ),
+          isCertified: specs.some((s) => s.credentials.length > 0),
+          experienceYears: specs
+            .flatMap((s) => s.credentials)
+            .reduce((n, s) => Math.max(n, s.experienceYears ?? 0), 0),
           name: user.fullName || user.username || 'Provider',
           totals,
         };

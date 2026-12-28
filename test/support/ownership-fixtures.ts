@@ -24,12 +24,21 @@ async function seed(db: PrismaClient) {
     });
   }
 }
-export async function fingerprint(db: Prisma.TransactionClient) {
+export async function fingerprint(
+  db: Prisma.TransactionClient,
+  beforeMigration = false,
+) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
-  const queries = tables.map((name) => {
-    assert.match(name, /^[a-zA-Z_0-9]+$/);
-    return `SELECT '${name}' AS name, count(*)::int AS rows,md5(string_agg(md5(to_jsonb(t)::text),',' ORDER BY md5(to_jsonb(t)::text))) AS digest FROM "${name}" t`;
-  });
+  const queries = tables
+    .filter(
+      (t) =>
+        !beforeMigration ||
+        !['ProviderCredential', 'ProviderCaseOutcome'].includes(t),
+    )
+    .map((name) => {
+      assert.match(name, /^[a-zA-Z_0-9]+$/);
+      return `SELECT '${name}' AS name, count(*)::int AS rows,md5(string_agg(md5(to_jsonb(t)::text),',' ORDER BY md5(to_jsonb(t)::text))) AS digest FROM "${name}" t`;
+    });
   return db.$queryRawUnsafe<
     { name: string; rows: number; digest: string | null }[]
   >(queries.join(' UNION ALL ') + ' ORDER BY name');
@@ -87,7 +96,12 @@ export async function database(
         'SELECT last_value::text,is_called FROM "MembershipTier_id_seq"',
       );
     const original = await sequence();
-    const before = await fingerprint(db);
+    const pending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"ProviderCredential"') IS NOT NULL AS ready`
+    )[0].ready;
+    const before = await fingerprint(db, pending);
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
       db.$transaction(
@@ -98,6 +112,20 @@ export async function database(
             'ALTER SEQUENCE "MembershipTier_id_seq" RESTART WITH 1500000000',
           );
           // Only serial HTTP scenarios run here. Concurrent tests use separate real transactions in the disposable cluster.
+          if (pending) {
+            const migration = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261228070000_provider_access/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const sql of migration
+              .split(';')
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(sql);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -133,7 +161,7 @@ export async function database(
         return true;
       },
     );
-    assert.deepEqual(await fingerprint(db), before);
+    assert.deepEqual(await fingerprint(db, pending), before);
     assert.deepEqual(await sequence(), original);
     console.log('Local rollback verified across', before.length, 'tables');
   } finally {
@@ -194,6 +222,10 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     partner: ['partner'],
     provider: ['provider'],
     second: ['provider'],
+    orgManager: ['provider_admin', 'provider'],
+    orgLawyer: ['lawyer'],
+    orgApplicant: ['provider'],
+    orgReviewer: ['platform_admin'],
     agent: ['support_agent'],
     nextAgent: ['support_agent'],
     unassignedAgent: ['support_agent'],

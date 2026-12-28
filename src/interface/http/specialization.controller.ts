@@ -1,512 +1,167 @@
-// ============================================
-// SPECIALIZATION CONTROLLER
-// src/interface/http/specialization.controller.ts
-// ============================================
-
-import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
-  Body,
-  Param,
-  Query,
-  HttpCode,
-  HttpStatus,
-} from '@nestjs/common';
-import { Roles } from '../../auth/roles.decorator';
-import { Permissions } from '../../auth/permissions.decorator';
+import { Controller, Get, Post, Put, Delete, Param } from '@nestjs/common';
+import { Allow, Payload, Filters } from './provider-http';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { Public } from '../../auth/decorators/public.decorator';
-
-// Specialization Use Cases
+import type { AuthorizationActor as Actor } from '../../core/application/auth/authorization-actor';
+import * as D from '../../core/application/provider/provider.dto';
+import { ProviderDirectory } from '../../infrastructure/persistence/provider/provider-directory';
+import { ProviderExpertise } from '../../infrastructure/persistence/provider/provider-expertise';
 import {
-  CreateSpecializationUseCase,
-  GetSpecializationUseCase,
-  UpdateSpecializationUseCase,
-  DeleteSpecializationUseCase,
-  ListSpecializationsUseCase,
-} from '../../core/application/specialization/use-cases/specialization';
-import type {
-  CreateSpecializationDTO,
-  UpdateSpecializationDTO,
-} from '../../core/application/specialization/use-cases/specialization';
+  managers,
+  reviewers,
+  editors,
+} from '../../core/application/provider/provider-organization.policy';
 
-// Provider Specialization Use Cases
-import {
-  CreateProviderSpecializationUseCase,
-  GetProviderSpecializationUseCase,
-  UpdateProviderSpecializationUseCase,
-  DeleteProviderSpecializationUseCase,
-  ListProviderSpecializationsUseCase,
-  RecordCaseResultUseCase,
-} from '../../core/application/specialization/use-cases/provider-specialization';
-import type {
-  CreateProviderSpecializationDTO,
-  UpdateProviderSpecializationDTO,
-} from '../../core/application/specialization/use-cases/provider-specialization';
-
-// ============================================
-// SPECIALIZATION CONTROLLER (Master List)
-// ============================================
-
+@LocalGrants(true)
 @Controller('specializations')
 export class SpecializationController {
   constructor(
-    private readonly createSpecialization: CreateSpecializationUseCase,
-    private readonly getSpecialization: GetSpecializationUseCase,
-    private readonly updateSpecialization: UpdateSpecializationUseCase,
-    private readonly deleteSpecialization: DeleteSpecializationUseCase,
-    private readonly listSpecializations: ListSpecializationsUseCase,
+    private readonly directory: ProviderDirectory,
+    private readonly expertise: ProviderExpertise,
   ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  @Public()
-  @Get()
-  async findAll(
-    @Query('category') category?: string,
-    @Query('isActive') isActive?: string,
-    @Query('searchTerm') searchTerm?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+  @Public() @Get() list(@Filters(D.CatalogQuery) q: Readonly<D.CatalogQuery>) {
+    return this.directory.catalog(q);
+  }
+  @Public() @Get('categories') categories() {
+    return this.directory.categories();
+  }
+  @Public() @Get('active') active(@Filters(D.Page) q: Readonly<D.Page>) {
+    return this.directory.catalog(q);
+  }
+  @Public() @Get('category/:category') category(
+    @Param('category') category: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
   ) {
-    const result = await this.listSpecializations.execute({
-      category,
-      isActive: isActive !== undefined ? isActive === 'true' : undefined,
-      searchTerm,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
-
-    return {
-      data: result.specializations.map((spec) => ({
-        id: spec.id,
-        name: spec.name,
-        nameAr: spec.nameAr,
-        description: spec.description,
-        descriptionAr: spec.descriptionAr,
-        category: spec.category,
-        isActive: spec.isActive,
-        createdAt: spec.createdAt,
-        updatedAt: spec.updatedAt,
-      })),
-      total: result.total,
-      limit: result.limit,
-      offset: result.offset,
-    };
+    return this.directory.catalog({ ...q, category });
   }
-
-  @Public()
-  @Get('categories')
-  async getCategories() {
-    const categories = await this.listSpecializations.getCategories();
-    return { categories };
+  @Public() @Get(':id') detail(@Param('id') id: string) {
+    return this.directory.specialization(id);
   }
-
-  @Public()
-  @Get('active')
-  async findActive() {
-    const specializations = await this.listSpecializations.executeActive();
-    return {
-      data: specializations.map((spec) => ({
-        id: spec.id,
-        name: spec.name,
-        nameAr: spec.nameAr,
-        category: spec.category,
-      })),
-    };
+  @Allow(editors, 'specializations:create') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.CatalogCreate) d: Readonly<D.CatalogCreate>,
+  ) {
+    return this.expertise.create(a, d);
   }
-
-  @Public()
-  @Get('category/:category')
-  async findByCategory(@Param('category') category: string) {
-    const specializations =
-      await this.listSpecializations.executeByCategory(category);
-    return {
-      data: specializations.map((spec) => ({
-        id: spec.id,
-        name: spec.name,
-        nameAr: spec.nameAr,
-        description: spec.description,
-        descriptionAr: spec.descriptionAr,
-        category: spec.category,
-        isActive: spec.isActive,
-      })),
-    };
-  }
-
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const spec = await this.getSpecialization.execute(id);
-    return {
-      id: spec.id,
-      name: spec.name,
-      nameAr: spec.nameAr,
-      description: spec.description,
-      descriptionAr: spec.descriptionAr,
-      category: spec.category,
-      isActive: spec.isActive,
-      createdAt: spec.createdAt,
-      updatedAt: spec.updatedAt,
-    };
-  }
-
-  // ============================================
-  // ADMIN ENDPOINTS
-  // ============================================
-
-  @Post()
-  @Roles('admin')
-  @Permissions('specializations:create')
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() dto: CreateSpecializationDTO) {
-    const spec = await this.createSpecialization.execute(dto);
-    return {
-      id: spec.id,
-      name: spec.name,
-      nameAr: spec.nameAr,
-      description: spec.description,
-      descriptionAr: spec.descriptionAr,
-      category: spec.category,
-      isActive: spec.isActive,
-      createdAt: spec.createdAt,
-    };
-  }
-
-  @Put(':id')
-  @Roles('admin')
-  @Permissions('specializations:update')
-  async update(
+  @Allow(editors, 'specializations:update') @Put(':id') edit(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body() dto: Omit<UpdateSpecializationDTO, 'id'>,
+    @Payload(D.CatalogEdit) d: Readonly<D.CatalogEdit>,
   ) {
-    const spec = await this.updateSpecialization.execute({ ...dto, id });
-    return {
-      id: spec.id,
-      name: spec.name,
-      nameAr: spec.nameAr,
-      description: spec.description,
-      descriptionAr: spec.descriptionAr,
-      category: spec.category,
-      isActive: spec.isActive,
-      updatedAt: spec.updatedAt,
-    };
+    return this.expertise.catalog(a, id, d);
   }
-
-  @Delete(':id')
-  @Roles('admin')
-  @Permissions('specializations:delete')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string) {
-    await this.deleteSpecialization.execute(id);
+  @Allow(editors, 'specializations:delete') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.expertise.catalog(a, id);
   }
-
-  @Put(':id/activate')
-  @Roles('admin')
-  @Permissions('specializations:update')
-  async activate(@Param('id') id: string) {
-    const spec = await this.updateSpecialization.execute({
-      id,
-      isActive: true,
-    });
-    return { id: spec.id, isActive: spec.isActive };
+  @Allow(editors, 'specializations:update') @Put(':id/activate') activate(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.expertise.catalog(a, id, true);
   }
-
-  @Put(':id/deactivate')
-  @Roles('admin')
-  @Permissions('specializations:update')
-  async deactivate(@Param('id') id: string) {
-    const spec = await this.updateSpecialization.execute({
-      id,
-      isActive: false,
-    });
-    return { id: spec.id, isActive: spec.isActive };
+  @Allow(editors, 'specializations:update') @Put(':id/deactivate') deactivate(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.expertise.catalog(a, id, false);
   }
 }
 
-// ============================================
-// PROVIDER SPECIALIZATION CONTROLLER
-// ============================================
-
+@LocalGrants(true)
 @Controller('provider-specializations')
 export class ProviderSpecializationController {
   constructor(
-    private readonly createProviderSpecialization: CreateProviderSpecializationUseCase,
-    private readonly getProviderSpecialization: GetProviderSpecializationUseCase,
-    private readonly updateProviderSpecialization: UpdateProviderSpecializationUseCase,
-    private readonly deleteProviderSpecialization: DeleteProviderSpecializationUseCase,
-    private readonly listProviderSpecializations: ListProviderSpecializationsUseCase,
-    private readonly recordCaseResult: RecordCaseResultUseCase,
+    private readonly directory: ProviderDirectory,
+    private readonly expertise: ProviderExpertise,
   ) {}
-
-  // ============================================
-  // PUBLIC ENDPOINTS
-  // ============================================
-
-  @Public()
-  @Get()
-  async findAll(
-    @Query('providerId') providerId?: string,
-    @Query('specializationId') specializationId?: string,
-    @Query('isCertified') isCertified?: string,
-    @Query('minExperienceYears') minExperienceYears?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+  @Public() @Get() list(
+    @Filters(D.ExpertiseQuery) q: Readonly<D.ExpertiseQuery>,
   ) {
-    const result = await this.listProviderSpecializations.execute({
-      providerId,
-      specializationId,
-      isCertified:
-        isCertified !== undefined ? isCertified === 'true' : undefined,
-      minExperienceYears: minExperienceYears
-        ? parseInt(minExperienceYears, 10)
-        : undefined,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    });
-
-    return {
-      data: result.providerSpecializations.map((ps) => ({
-        id: ps.id,
-        providerId: ps.providerId,
-        specializationId: ps.specializationId,
-        experienceYears: ps.experienceYears,
-        isCertified: ps.isCertified,
-        certifications: ps.certifications,
-        caseCount: ps.caseCount,
-        successRate: ps.successRate,
-        createdAt: ps.createdAt,
-        updatedAt: ps.updatedAt,
-      })),
-      total: result.total,
-      limit: result.limit,
-      offset: result.offset,
-    };
+    return this.directory.list(q);
   }
-
-  @Public()
-  @Get('provider/:providerId')
-  async findByProvider(@Param('providerId') providerId: string) {
-    const specializations =
-      await this.listProviderSpecializations.executeByProvider(providerId);
-    return {
-      data: specializations.map((ps) => ({
-        id: ps.id,
-        specializationId: ps.specializationId,
-        experienceYears: ps.experienceYears,
-        isCertified: ps.isCertified,
-        certifications: ps.certifications,
-        caseCount: ps.caseCount,
-        successRate: ps.successRate,
-      })),
-    };
+  @Public() @Get('provider/:providerId') byProvider(
+    @Param('providerId') providerId: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
+  ) {
+    return this.directory.list({ ...q, providerId });
   }
-
-  @Public()
-  @Get('provider/:providerId/expertise')
-  async getProviderExpertise(@Param('providerId') providerId: string) {
-    const expertise =
-      await this.listProviderSpecializations.getProviderExpertise(providerId);
-    return {
-      specializations: expertise.specializations.map((ps) => ({
-        id: ps.id,
-        specializationId: ps.specializationId,
-        experienceYears: ps.experienceYears,
-        isCertified: ps.isCertified,
-        caseCount: ps.caseCount,
-        successRate: ps.successRate,
-      })),
-      totalCases: expertise.totalCases,
-      averageSuccessRate: expertise.averageSuccessRate,
-    };
+  @Public() @Get('provider/:providerId/expertise') details(
+    @Param('providerId') providerId: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
+  ) {
+    return this.directory.list({ ...q, providerId });
   }
-
-  @Public()
-  @Get('provider/:providerId/certified')
-  async findCertifiedByProvider(@Param('providerId') providerId: string) {
-    const specializations =
-      await this.listProviderSpecializations.executeCertifiedByProvider(
-        providerId,
-      );
-    return {
-      data: specializations.map((ps) => ({
-        id: ps.id,
-        specializationId: ps.specializationId,
-        certifications: ps.certifications,
-        caseCount: ps.caseCount,
-        successRate: ps.successRate,
-      })),
-    };
+  @Public() @Get('provider/:providerId/certified') certified(
+    @Param('providerId') providerId: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
+  ) {
+    return this.directory.list({ ...q, providerId, isCertified: 'true' });
   }
-
-  @Public()
-  @Get('specialization/:specializationId/top-providers')
-  async findTopProviders(
+  @Public() @Get('specialization/:specializationId/top-providers') top(
     @Param('specializationId') specializationId: string,
-    @Query('limit') limit?: string,
+    @Filters(D.Page) q: Readonly<D.Page>,
   ) {
-    const providers =
-      await this.listProviderSpecializations.findTopProvidersBySpecialization(
-        specializationId,
-        limit ? parseInt(limit, 10) : undefined,
-      );
-    return {
-      data: providers.map((ps) => ({
-        id: ps.id,
-        providerId: ps.providerId,
-        experienceYears: ps.experienceYears,
-        isCertified: ps.isCertified,
-        caseCount: ps.caseCount,
-        successRate: ps.successRate,
-      })),
-    };
+    return this.directory.list(
+      { ...q, specializationId, isCertified: 'true' },
+      undefined,
+      true,
+    );
   }
-
-  @Public()
-  @Get('specialization/:specializationId/count')
-  async countProviders(@Param('specializationId') specializationId: string) {
-    const count =
-      await this.listProviderSpecializations.countProvidersBySpecialization(
-        specializationId,
-      );
-    return { count };
+  @Public() @Get('specialization/:specializationId/count') count(
+    @Param('specializationId') id: string,
+  ) {
+    return this.directory.count(id);
   }
-
-  @Public()
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    const ps = await this.getProviderSpecialization.execute(id);
-    return {
-      id: ps.id,
-      providerId: ps.providerId,
-      specializationId: ps.specializationId,
-      experienceYears: ps.experienceYears,
-      isCertified: ps.isCertified,
-      certifications: ps.certifications,
-      caseCount: ps.caseCount,
-      successRate: ps.successRate,
-      createdAt: ps.createdAt,
-      updatedAt: ps.updatedAt,
-    };
+  @Public() @Get(':id') detail(@Param('id') id: string) {
+    return this.directory.expertise(id);
   }
-
-  // ============================================
-  // PROVIDER ENDPOINTS
-  // ============================================
-
-  @Post()
-  @Roles('provider', 'admin')
-  @Permissions('provider-specializations:create')
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() dto: CreateProviderSpecializationDTO) {
-    const ps = await this.createProviderSpecialization.execute(dto);
-    return {
-      id: ps.id,
-      providerId: ps.providerId,
-      specializationId: ps.specializationId,
-      experienceYears: ps.experienceYears,
-      isCertified: ps.isCertified,
-      createdAt: ps.createdAt,
-    };
+  @Allow(managers, 'provider-specializations:create') @Post() create(
+    @CurrentUser() a: Actor,
+    @Payload(D.ExpertiseCreate) d: Readonly<D.ExpertiseCreate>,
+  ) {
+    return this.expertise.declare(a, d);
   }
-
-  @Put(':id')
-  @Roles('provider', 'admin')
-  @Permissions('provider-specializations:update')
-  async update(
+  @Allow(managers, 'provider-specializations:update') @Put(':id') edit(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body() dto: Omit<UpdateProviderSpecializationDTO, 'id'>,
+    @Payload(D.ExpertiseEdit) d: Readonly<D.ExpertiseEdit>,
   ) {
-    const ps = await this.updateProviderSpecialization.execute({ ...dto, id });
-    return {
-      id: ps.id,
-      experienceYears: ps.experienceYears,
-      isCertified: ps.isCertified,
-      certifications: ps.certifications,
-      caseCount: ps.caseCount,
-      successRate: ps.successRate,
-      updatedAt: ps.updatedAt,
-    };
+    return this.expertise.modify(a, id, d);
   }
-
-  @Delete(':id')
-  @Roles('provider', 'admin')
-  @Permissions('provider-specializations:delete')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async remove(@Param('id') id: string) {
-    await this.deleteProviderSpecialization.execute(id);
+  @Allow(managers, 'provider-specializations:delete') @Delete(':id') remove(
+    @CurrentUser() a: Actor,
+    @Param('id') id: string,
+  ) {
+    return this.expertise.modify(a, id);
   }
-
+  @Allow(reviewers, 'provider-specializations:verify')
   @Post(':id/certification')
-  @Roles('provider', 'admin')
-  @Permissions('provider-specializations:update')
-  async addCertification(
+  certify(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Body()
-    certification: {
-      name: string;
-      issuingAuthority: string;
-      issueDate?: Date;
-      expiryDate?: Date;
-      certificateNumber?: string;
-    },
+    @Payload(D.Credential) d: Readonly<D.Credential>,
   ) {
-    const ps = await this.updateProviderSpecialization.addCertification(
-      id,
-      certification,
-    );
-    return {
-      id: ps.id,
-      isCertified: ps.isCertified,
-      certifications: ps.certifications,
-      updatedAt: ps.updatedAt,
-    };
+    return this.expertise.credential(a, id, d);
   }
-
+  @Allow(reviewers, 'provider-specializations:verify')
   @Delete(':id/certification/:certificationName')
-  @Roles('provider', 'admin')
-  @Permissions('provider-specializations:update')
-  async removeCertification(
+  revoke(
+    @CurrentUser() a: Actor,
     @Param('id') id: string,
-    @Param('certificationName') certificationName: string,
+    @Param('certificationName') name: string,
   ) {
-    const ps = await this.updateProviderSpecialization.removeCertification(
-      id,
-      certificationName,
-    );
-    return {
-      id: ps.id,
-      isCertified: ps.isCertified,
-      certifications: ps.certifications,
-      updatedAt: ps.updatedAt,
-    };
+    return this.expertise.credential(a, id, name);
   }
-
-  // ============================================
-  // SYSTEM ENDPOINTS (for case tracking)
-  // ============================================
-
+  @Allow(['system'], 'provider-specializations:record-case')
   @Post('record-case-result')
-  @Roles('system', 'admin')
-  @Permissions('provider-specializations:record-case')
-  async recordCase(
-    @Body()
-    dto: {
-      providerId: string;
-      specializationId: string;
-      wasSuccessful: boolean;
-    },
+  record(
+    @CurrentUser() a: Actor,
+    @Payload(D.CaseResult) d: Readonly<D.CaseResult>,
   ) {
-    const ps = await this.recordCaseResult.execute(dto);
-    return {
-      id: ps.id,
-      caseCount: ps.caseCount,
-      successRate: ps.successRate,
-      updatedAt: ps.updatedAt,
-    };
+    return this.expertise.result(a, d.caseId);
   }
 }

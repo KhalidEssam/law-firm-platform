@@ -1,3 +1,15 @@
+const expertise = [
+  'provider-specializations:create',
+  'provider-specializations:update',
+  'provider-specializations:delete',
+  'read:provider-user',
+];
+const catalog = [
+  'specializations:create',
+  'specializations:update',
+  'specializations:delete',
+];
+const review = ['provider-specializations:verify'];
 const notifications = [
   'notification:send',
   'notification:send-templated',
@@ -21,8 +33,16 @@ const routing = [
 // Privileged operations are explicitly assigned. The general seed must not
 // automatically give human administrators service-only verification rights.
 export const accessGrants: Record<string, string[]> = {
-  admin: [...routing, ...notifications],
+  user: [
+    'create:provider-profile',
+    'update:provider-profile',
+    'delete:provider-profile',
+  ],
+  admin: [...routing, ...notifications, ...catalog],
+  platform_admin: [...review],
   system_admin: [
+    ...review,
+    ...catalog,
     ...notifications,
     'template:activate',
     'template:delete',
@@ -46,19 +66,33 @@ export const accessGrants: Record<string, string[]> = {
     'read:dashboard',
   ],
   system: [
+    'provider-specializations:record-case',
     'notification:dispatch',
     'routing:automate',
     'service:assign',
     'verify:payment-methods',
     'record:payment-methods',
   ],
-  provider: ['read:dashboard'],
-  provider_admin: ['read:dashboard'],
+  provider: [
+    'create:provider-profile',
+    'update:provider-profile',
+    'delete:provider-profile',
+    ...expertise,
+    'create:provider-user',
+    'update:provider-user',
+    'delete:provider-user',
+    'read:dashboard',
+  ],
+  provider_admin: [...expertise, 'read:dashboard'],
 };
 export const accessPermissions = [
   ...new Set(Object.values(accessGrants).flat()),
-].map((name) => ({
-  name,
-  description: name.replace(':', ' ').replaceAll('-', ' '),
-  category: 'access',
-}));
+]
+  .filter(
+    (name) => !/^(create|update|delete):provider-(profile|user)$/.test(name),
+  )
+  .map((name) => ({
+    name,
+    description: name.replace(':', ' ').replaceAll('-', ' '),
+    category: 'access',
+  }));

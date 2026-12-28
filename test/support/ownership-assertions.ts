@@ -54,7 +54,7 @@ export function verifyRegistration({ app }: Harness) {
       }
     }
   assert.deepEqual(publicHandlers.sort(), [...approvedPublicRoutes].sort());
-  assert.equal(new Set(publicHandlers).size, 37);
+  assert.equal(new Set(publicHandlers).size, 35);
   const prefixes = new Set(contracts.map((c) => c.route.split('/')[1]));
   assert.equal(prefixes.size, 7);
   const actual: string[] = [];

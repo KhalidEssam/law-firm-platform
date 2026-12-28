@@ -1,3 +1,4 @@
+import { approvedPublicRoutes } from '../../src/auth/public-routes';
 import assert from 'node:assert/strict';
 import { RequestMethod } from '@nestjs/common';
 import { ModulesContainer, MetadataScanner } from '@nestjs/core';
@@ -66,7 +67,9 @@ export async function financialAccess(c: Checks) {
   const closed = [...endpoints].filter((k) => !covered.has(k));
   assert.deepEqual(closed, ['POST /payment-methods/:id/verify']);
   console.log(
-    'ACCESS-01 public allowlist 37, protected additions',
+    'ACCESS-01 public allowlist',
+    approvedPublicRoutes.length,
+    'protected additions',
     endpoints.size,
     'gateway disabled',
     closed,

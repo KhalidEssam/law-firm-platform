@@ -124,6 +124,7 @@ describe('ACCESS-02 routing policy', () => {
       canAcceptRequests: true,
       activeRequestCount: 0,
       rating: 5,
+      verifiedExpertise: [{ name: 'civil', years: 4 }],
       isCertified: true,
       experienceYears: 4,
       region: 'Riyadh',
@@ -136,6 +137,13 @@ describe('ACCESS-02 routing policy', () => {
       { activeRequestCount: 1 },
       { canAcceptRequests: false },
       { rating: 3 },
+      { verifiedExpertise: [{ name: 'criminal', years: 6 }] },
+      {
+        verifiedExpertise: [
+          { name: 'civil', years: 1 },
+          { name: 'criminal', years: 7 },
+        ],
+      },
       { isCertified: false },
       { experienceYears: 2 },
       { region: 'other' },

@@ -44,19 +44,20 @@ export const publicGroups = [
   {
     purpose: 'Directory',
     response: 'Provider directory',
-    control: 'Review provider fields under ACCESS-04',
+    control: 'Approved active directory fields and bookable hours only',
     paths: [
       'provider-profiles',
       'provider-profiles/:id',
-      ...['provider-users', 'provider-services', 'provider-schedules'].flatMap(
-        (p) => [p + '/:id', p + '/provider/:providerId'],
-      ),
+      ...['provider-services', 'provider-schedules'].flatMap((p) => [
+        p + '/:id',
+        p + '/provider/:providerId',
+      ]),
     ],
   },
   {
     purpose: 'Specializations',
     response: 'Catalog and directory',
-    control: 'Review visibility under ACCESS-04',
+    control: 'Active catalog and verified credentials only',
     paths: [
       'specializations',
       'specializations/categories',

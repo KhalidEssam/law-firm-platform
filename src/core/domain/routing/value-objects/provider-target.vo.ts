@@ -25,6 +25,7 @@ export interface ProviderInfo {
   rating?: number;
   specializations?: string[];
   region?: string;
+  verifiedExpertise?: { name: string; years: number }[];
   isCertified?: boolean;
   experienceYears?: number;
 }
@@ -79,6 +80,20 @@ export class ProviderTarget {
       return false;
     }
 
+    // A credential on another practice area must never satisfy this filter.
+    if (
+      this.target.specializations?.length &&
+      (this.target.requireCertification || this.target.minExperienceYears)
+    ) {
+      if (
+        !provider.verifiedExpertise?.some(
+          (s) =>
+            this.matchesSpecializations([s.name]) &&
+            this.matchesExperience(s.years),
+        )
+      )
+        return false;
+    }
     if (!this.matchesCertification(provider.isCertified)) {
       return false;
     }

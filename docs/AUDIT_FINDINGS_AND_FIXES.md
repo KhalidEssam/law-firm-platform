@@ -33,7 +33,7 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 - [ ] **ACCESS-01 · Restrict financial and membership routes.** [All seven phases](#access-01-financial-and-membership-routes) passed local checks. **Keep ACCESS-01 open pending staging verification and permission review.**
 - [ ] **ACCESS-02 · Protect routing administration.** [All nine phases](#access-02-routing-administration) passed local verification across 14 endpoints. **Keep ACCESS-02 open pending staging verification.**
 - [ ] **ACCESS-03 · Protect notifications.** [All nine phases](#access-03-notification-and-template-access) passed local verification across 33 endpoints. **Keep ACCESS-03 open pending staging verification.**
-- [ ] **ACCESS-04 · Enforce provider boundaries.** Phases 4C through 4F check individual eligibility for consultations, opinions, litigation cases and calls. Scope team, profile, service, schedule, specialization and dashboard operations to a verified organization. Define an approved public projection for active providers. **Verify** isolation between two organizations and absence of private fields in public results.
+- [ ] **ACCESS-04 · Enforce provider boundaries.** [All nine phases](#access-04-provider-organization-boundaries) passed local verification across 46 routes. **Keep ACCESS-04 open pending staging verification.**
 
 ### Document safety
 
@@ -90,7 +90,7 @@ If this revision is live, confirm the deployed commit and migration history. Pre
 - [ ] **CALL-01 · Prevent overlapping appointments.** [Phase 4F](#auth-04-phase-4f) checks conflicts in a serializable transaction. Add a database constraint that protects provider time slots across writers. **Verify** two simultaneous requests for the same slot and adjacent nonoverlapping appointments.
 - [ ] **CALL-02 · Meter calls and bind completion notifications.** [Phase 4F](#auth-04-phase-4f) binds the sender after commit and uses server timing. Forward actual duration to quota accounting, agree on rounding and guarantee delivery across retries. **Verify** a 17-minute call consumes the expected minutes once and emits one completion event on retry.
 - [ ] **SUP-01 · Preserve ticket history.** [Phase 4G](#auth-04-phase-4g) records versioned actions, preserves prior complaints and tests competing assignments and duplicate resolution. Reconcile historical records and review retention. **Verify** reassignment during resolution preserves valid history.
-- [ ] **PROV-01 · Unify assignment rules.** Apply provider eligibility, specialization, capacity, history and notification rules to manual and automatic assignment. Separate declared expertise from verified certification. **Verify** suspended providers, conflicting assignments and unsupported specializations.
+- [ ] **PROV-01 · Unify assignment rules.** ACCESS-04 separates declared expertise from verified credentials and scopes credential filters to the requested practice area. Keep PROV-01 open for consistent manual and automatic eligibility, capacity, history and notification rules. **Verify** suspended providers, conflicting assignments and unsupported specializations.
 - [ ] **DOC-04 · Validate uploads and storage capabilities.** Set multipart limits before buffering, verify file content and advertise only working storage adapters. **Verify** rejected oversized and unsupported files, upload, signed read, expiry and deletion.
 
 ### Operations and reporting
@@ -473,6 +473,22 @@ The default financial controls deny settlement and paid benefit changes pending 
 | 8. Audit | Recorded redacted dispatch, template and preference mutations inside their transactions. Deferred transport until commit. Forced audit failures and concurrent template edits were tested on disposable PostgreSQL. |
 | 9. Regression and CI | Added [signed HTTP checks](../test/support/notification-access.ts) for all 33 routes. The harness now persists real business notifications and substitutes the mail transport. Hosted CI and live staging remain pending. |
 
+## ACCESS-04 provider organization boundaries
+
+**Open pending staging verification.** See the [verification report and deployment checklist](ACCESS_04_VERIFICATION_REPORT.md) for client changes, temporary grants, the migration and outstanding evidence.
+
+| Phase | Local implementation and evidence |
+|---|---|
+| 1. Organization policy | [Owner and membership policy](../src/core/application/provider/provider-organization.policy.ts) resolves authority at the stored parent. Two organizations, a multi-firm account and revoked memberships were exercised. |
+| 2. Permissions | Normalized role names and applied local grant checks. A dual-role actor cannot use an unrelated provider grant after losing manager authority. |
+| 3. Public directory | Removed both public team reads. [Explicit projections](../src/infrastructure/persistence/provider/provider-directory.ts) apply visibility to list, detail, counts, pagination and rankings. 18 public routes remain in this scope. |
+| 4. Profile lifecycle | Actor-derived ownership, pending onboarding, independent approval or rejection, validated edits and soft removal. |
+| 5. Team | Restricted management to the owner or an authorized account manager. Checked member eligibility, manager delegation, owner protection, request acceptance and revocation. |
+| 6. Services and hours | Scoped writes to the stored firm, linked real catalog service IDs, validated pricing and enforced available time intervals. |
+| 7. Expertise and outcomes | Split catalog administration, declared expertise, independent credentials and system-only consumption of trusted case evidence. Verified expiry, revocation, legacy claim isolation and duplicate processing. PROV-01 remains open. |
+| 8. Dashboard and audit | Checked active membership and metric attribution. Scoped mutations and redacted audit entries share a transaction. Forced rollback passed on disposable PostgreSQL. |
+| 9. Regression | [Signed HTTP checks](../test/support/provider-access.ts) passed all 46 routes, including anonymous and missing-grant denials on all 28 protected endpoints. Staging, hosted CI, production grant alignment and the standalone schema comparison remain outstanding. |
+
 ## Review log
 
 Add a row when an item is assigned, contained, changed, verified or explicitly deferred. Keep the item open while verification is pending.
@@ -509,3 +525,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | ACCESS-01 · Phases 1–7 | Codex | [Restricted public and financial operations](#access-01-financial-and-membership-routes). ACCESS-01 and AUTH-04 remain open pending staging. | Local working tree | Passed 1,546 project and 1,536 disposable PostgreSQL requests, 70 identity and membership tests, 13 billing tests, 338 Jest tests, 4 HTTP tests, TypeScript, scoped lint, Nest build and Prisma comparison. Verified rollback of 74 tables and the tier sequence. [Deployment impact and remaining evidence](ACCESS_01_VERIFICATION_REPORT.md). | 2026-12-28 |
 | ACCESS-02 · Phases 1–9 | Codex | [Protected routing administration](#access-02-routing-administration). ACCESS-02 stays open pending staging. | Local working tree | Passed all 14 routing endpoints within 1,794 project and 1,796 disposable PostgreSQL requests, 355 unit tests and the Nest build. [Grant review, client changes and remaining evidence](ACCESS_02_VERIFICATION_REPORT.md). | 2026-12-28 |
 | ACCESS-03 · Phases 1–9 and NEST-03 | Codex | [Protected notifications and template publication](#access-03-notification-and-template-access). NEST-03 closed locally. ACCESS-03 stays open for staging. | Local working tree | Verified 33 handlers within 2,171 project and 2,181 disposable PostgreSQL requests. Passed 373 unit tests, four HTTP tests, TypeScript, scoped lint, Nest build and Prisma comparison. [Remaining evidence and client changes](ACCESS_03_VERIFICATION_REPORT.md). | 2026-12-28 |
+| ACCESS-04 · Phases 1–9 | Codex | [Enforced provider organization boundaries](#access-04-provider-organization-boundaries). ACCESS-04 stays open pending staging. PROV-01 remains open. | Local working tree | Passed all 46 routes within 2,360 project and 2,371 disposable PostgreSQL requests. Passed 383 Jest tests, 4 HTTP tests, TypeScript, scoped lint and the Nest build. [Deployment dependencies and verification limits](ACCESS_04_VERIFICATION_REPORT.md). | 2026-12-28 |

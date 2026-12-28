@@ -1,6 +1,7 @@
 // src/infrastructure/persistence/reports/prisma-reports.repository.ts
 
-import { Injectable } from '@nestjs/common';
+import { visibleProvider } from '../provider/organization-transaction';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Report } from '../../../core/domain/reports/entities/report.entity';
 import {
@@ -325,6 +326,7 @@ export class PrismaAnalyticsMetricRepository
           where: {
             userId,
             providerId,
+            role: { in: ['lawyer', 'account_manager'] },
             isActive: true,
             deletedAt: null,
             provider: {
@@ -339,6 +341,8 @@ export class PrismaAnalyticsMetricRepository
         return tx.analyticsMetric.count({
           where: {
             metricName: 'provider.assignments',
+            metricType: 'counter',
+            value: 1,
             dimensions: { path: ['providerId'], equals: providerId },
             timestamp: { gte: since, lte: new Date() },
           },
@@ -347,13 +351,37 @@ export class PrismaAnalyticsMetricRepository
       { isolationLevel: 'RepeatableRead' },
     );
   }
+  private async validateAttribution(metrics: AnalyticsMetric[]) {
+    const ids = new Set<string>();
+    for (const m of metrics) {
+      if (m.metricName !== 'provider.assignments') continue;
+      const id = m.dimensions.toJSON().providerId;
+      if (
+        typeof id !== 'string' ||
+        !id.trim() ||
+        m.metricType !== MetricType.COUNTER ||
+        m.value !== 1
+      )
+        throw new BadRequestException('Invalid assignment metric');
+      ids.add(id);
+    }
+    if (
+      ids.size &&
+      (await this.prisma.providerProfile.count({
+        where: { id: { in: [...ids] }, ...visibleProvider },
+      })) !== ids.size
+    )
+      throw new BadRequestException('Expected an active provider organization');
+  }
   async create(metric: AnalyticsMetric): Promise<AnalyticsMetric> {
+    await this.validateAttribution([metric]);
     const data = AnalyticsMetricMapper.toPrisma(metric);
     const created = await this.prisma.analyticsMetric.create({ data });
     return AnalyticsMetricMapper.toDomain(created);
   }
 
   async createMany(metrics: AnalyticsMetric[]): Promise<number> {
+    await this.validateAttribution(metrics);
     const data = metrics.map(AnalyticsMetricMapper.toPrisma);
     const result = await this.prisma.analyticsMetric.createMany({ data });
     return result.count;
