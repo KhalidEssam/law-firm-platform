@@ -1,6 +1,6 @@
 # Target firm LLC | Auth0 Phase 3
 
-**Local implementation complete. Phase 4 provisioning remains pending.** This checklist concerns the new development tenant. Historical identity migration under AUTH-02 and staging evidence for the main audit remain separate.
+**Local implementation and [Phase 4 development provisioning](AUTH0_PHASE_4.md) complete.** This checklist concerns the new development tenant. Historical identity migration under AUTH-02 and staging evidence for the main audit remain separate.
 
 ## Reconciliation checklist
 
@@ -13,7 +13,7 @@
 - [x] **3G. PostgreSQL** — Apply missing catalog records in a serializable transaction. Block unexpected or archived records. The local apply command also refuses populated accounts. Existing grant revocations require separate review.
 - [x] **3H. Regression and CI** — Verify alias handling, human and machine separation, grant drift, disabled mappings, operator revocation, remote ambiguity, pagination, reporting boundaries and document reviewer scope. Jest checks the manifest. The [HTTP suite](../test/support/request-contracts.ts) checks registered handler metadata and successful requests in CI.
 - [x] **3I. Verification and handoff** — Verify all 406 handlers locally and generate the [offline Phase 4 manifest](auth0-phase4.review.json).
-- [ ] **Phase 4** — Compare the manifest with a fresh tenant inventory, review application access and bootstrap assignments, then provision only approved differences. No provisioning was performed in Phase 3.
+- [x] **Phase 4** — [Verified the development catalog and removed temporary access](AUTH0_PHASE_4.md). No users or groups received roles. Administrator bootstrap remains separate.
 
 ## Grant changes
 

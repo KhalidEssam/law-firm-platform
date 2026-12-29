@@ -10,7 +10,8 @@
 
 - [x] **Auth0 Phases 1 and 2** — Registered the development API and its separate NestJS Management API client. Runtime integration remains pending.
 - [x] **Auth0 Phase 3** — [Reconciled the authorization catalog and verified 406 HTTP handlers](AUTH0_PHASE_3.md). The local project database has 19 roles, 150 permissions and 401 mappings with no assigned accounts. Role imports now report differences without replacing assignments. This work is separate from the historical identity review under AUTH-02.
-- [ ] **Auth0 Phase 4** — Review the [proposed provisioning manifest](auth0-phase4.review.json) before making any tenant changes. Leave the existing login flow in identity-only mode.
+- [x] **Auth0 Phase 4** — [Provisioned and verified the development catalog](AUTH0_PHASE_4.md) with 18 roles, 145 permissions and 392 mappings. The final dry run found no changes. Revoked the temporary grant, deleted the provisioning client and removed local credentials. Login remains identity-only.
+- [ ] **Auth0 Phase 5** — Review access-token claims and Auth0 Actions separately before enabling any login changes.
 
 ## Review order after the NEST-02 local implementation
 
@@ -607,3 +608,4 @@ Add a row when an item is assigned, contained, changed, verified or explicitly d
 | FIN-04 · Phases 1–9 | Codex | Added consented Paymob test card verification, EGP settlement checks, recovery, protected history and default uniqueness. FIN-01 through FIN-05 and DATA-01 stay open. Production payments disabled. | Local working tree | [Verification report](FIN_04_VERIFICATION_REPORT.md). 472 Jest tests, 15 billing tests, 2,934 project and 2,968 disposable PostgreSQL requests across 185 routes. | 2026-12-29 |
 | FIN-05 · Phases 1–9 | Codex | Added integer minor units, EGP defaults, discount reservations, test wallet entries and currency-specific reporting. Financial release remains on hold. | Local working tree | [Verification report](FIN_05_VERIFICATION_REPORT.md). 488 Jest tests, 15 billing tests, 2,940 project and 2,974 disposable PostgreSQL requests across 185 routes. | 2026-12-29 |
 | NEST-02 · Phases 1–9 | Codex | Enforced runtime request contracts and verified all 406 application handlers. Staging verification remains open. | Local working tree | [Verification report](NEST_02_VERIFICATION_REPORT.md). 511 Jest tests passed. All 406 application handlers passed on both PostgreSQL runs. Project rollback verified across 74 tables. | 2026-12-29 |
+| Auth0 · Phase 4 | Codex | Applied the approved development catalog, removed temporary access and preserved identity-only login. | [Phase 4 report](AUTH0_PHASE_4.md) | No missing mappings, conflicts or user/group assignments. 548 Jest tests passed. Local PostgreSQL covered 406/406 handlers and verified rollback across 74 tables. Anonymous redirect unchanged. | 2026-12-29 |
