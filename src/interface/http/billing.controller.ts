@@ -1,3 +1,4 @@
+import { compatibilityAmount } from '../../core/domain/payments/amount';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type {
   MembershipInvoice,
@@ -47,7 +48,6 @@ import {
   GetOverdueInvoicesUseCase,
   GetInvoicesDueSoonUseCase,
   GetUnpaidInvoicesByMembershipUseCase,
-  GetTotalUnpaidAmountUseCase,
 } from '../../core/application/billing/use-cases/membership-invoice.use-cases';
 
 // ============================================
@@ -67,7 +67,6 @@ import {
   GetUserTransactionSummaryUseCase,
   GetPendingTransactionsUseCase,
   GetFailedTransactionsUseCase,
-  GetTotalSpentUseCase,
 } from '../../core/application/billing/use-cases/transaction-log.use-cases';
 
 // ============================================
@@ -170,7 +169,6 @@ export class BillingController {
     private readonly getOverdueInvoicesUseCase: GetOverdueInvoicesUseCase,
     private readonly getInvoicesDueSoonUseCase: GetInvoicesDueSoonUseCase,
     private readonly getUnpaidInvoicesByMembershipUseCase: GetUnpaidInvoicesByMembershipUseCase,
-    private readonly getTotalUnpaidAmountUseCase: GetTotalUnpaidAmountUseCase,
     // Transaction use cases
     private readonly createSubscriptionPaymentUseCase: CreateSubscriptionPaymentUseCase,
     private readonly createWalletTopupUseCase: CreateWalletTopupUseCase,
@@ -185,7 +183,6 @@ export class BillingController {
     private readonly getUserTransactionSummaryUseCase: GetUserTransactionSummaryUseCase,
     private readonly getPendingTransactionsUseCase: GetPendingTransactionsUseCase,
     private readonly getFailedTransactionsUseCase: GetFailedTransactionsUseCase,
-    private readonly getTotalSpentUseCase: GetTotalSpentUseCase,
     // Refund use cases
     private readonly requestRefundUseCase: RequestRefundUseCase,
     private readonly getRefundByIdUseCase: GetRefundByIdUseCase,
@@ -309,15 +306,32 @@ export class BillingController {
     @Param('membershipId') membershipId: string,
   ): Promise<{
     invoices: MembershipInvoiceResponseDto[];
-    totalUnpaid: number;
+    totalUnpaid: number | null;
+    currency: string | null;
+    byCurrency: { currency: string; amountMinor: string }[];
   }> {
-    const [invoices, total] = await Promise.all([
-      this.getUnpaidInvoicesByMembershipUseCase.execute(actor, membershipId),
-      this.getTotalUnpaidAmountUseCase.execute(actor, membershipId),
-    ]);
+    const invoices = await this.getUnpaidInvoicesByMembershipUseCase.execute(
+      actor,
+      membershipId,
+    );
+    const totals = new Map<string, bigint>();
+    for (const { amount } of invoices)
+      totals.set(
+        amount.currency,
+        (totals.get(amount.currency) ?? 0n) + amount.amountMinor,
+      );
+    const byCurrency = [...totals].map(([currency, n]) => ({
+      currency,
+      amountMinor: String(n),
+    }));
     return {
       invoices: invoices.map((inv) => this.mapInvoiceToResponse(inv)),
-      totalUnpaid: total,
+      byCurrency,
+      currency: byCurrency.length === 1 ? byCurrency[0].currency : null,
+      totalUnpaid:
+        byCurrency.length > 1
+          ? null
+          : compatibilityAmount(BigInt(byCurrency[0]?.amountMinor ?? 0)),
     };
   }
 
@@ -508,9 +522,19 @@ export class BillingController {
   async getUserTotalSpent(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
-  ): Promise<{ totalSpent: number }> {
-    const totalSpent = await this.getTotalSpentUseCase.execute(actor, userId);
-    return { totalSpent };
+  ) {
+    const summary = await this.getUserTransactionSummaryUseCase.execute(
+      actor,
+      userId,
+    );
+    return {
+      totalSpent: summary.totalDebits,
+      currency: summary.currency,
+      byCurrency: summary.byCurrency.map((x) => ({
+        currency: x.currency,
+        amountMinor: x.debitsMinor,
+      })),
+    };
   }
 
   @Get('transactions/:id')
@@ -923,6 +947,7 @@ export class BillingController {
       membershipId: invoice.membershipId,
       invoiceNumber: invoice.invoiceNumber,
       amount: invoice.amount.amount,
+      amountMinor: String(invoice.amount.amountMinor),
       currency: invoice.amount.currency,
       dueDate: invoice.dueDate.toISOString(),
       status: invoice.status.getValue(),
@@ -941,6 +966,7 @@ export class BillingController {
       userId: transaction.userId,
       type: transaction.type.getValue(),
       amount: transaction.amount.amount,
+      amountMinor: String(transaction.amount.amountMinor),
       currency: transaction.amount.currency,
       status: transaction.status.getValue(),
       reference: transaction.reference,

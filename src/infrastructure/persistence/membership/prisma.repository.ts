@@ -1,3 +1,4 @@
+import { major, majorChecked } from '../../../core/domain/payments/amount';
 // ============================================
 // MEMBERSHIP PRISMA REPOSITORIES
 // infrastructure/persistence/repositories/membership/
@@ -410,7 +411,7 @@ export class PrismaMembershipTierRepository
       nameAr: data.nameAr,
       description: data.description,
       descriptionAr: data.descriptionAr,
-      price: data.price,
+      price: majorChecked(data.priceMinor),
       freeEnrollment: data.freeEnrollment,
       currency: CurrencyMapper.toDomain(data.currency),
       billingCycle: BillingCycleMapper.toDomain(data.billingCycle),
@@ -705,7 +706,7 @@ export class PrismaMembershipPaymentRepository
       invoiceId: data.invoiceId,
       provider: data.provider,
       providerTxnId: data.providerTxnId,
-      amount: data.amount,
+      amount: majorChecked(data.amountMinor),
       currency: CurrencyMapper.toDomain(data.currency),
       status: PaymentStatusMapper.toDomain(data.status),
       metadata: data.metadata,
@@ -852,29 +853,31 @@ export class PrismaMembershipPaymentRepository
     return this.mapToDomain(updated);
   }
 
-  async getTotalRevenue(options?: {
-    startDate?: Date;
-    endDate?: Date;
-    tierId?: number;
-  }): Promise<number> {
-    const where: Prisma.MembershipPaymentWhereInput = {
-      status: PrismaPaymentStatus.paid,
-    };
-
-    if (options?.startDate || options?.endDate) {
-      where.createdAt = {};
-      if (options.startDate) where.createdAt.gte = options.startDate;
-      if (options.endDate) where.createdAt.lte = options.endDate;
-    }
-
-    const result = await this.prisma.membershipPayment.aggregate({
-      where,
-      _sum: { amount: true },
-    });
-
-    return Number(result._sum.amount) || 0;
+  async getTotalRevenue(options?: { startDate?: Date; endDate?: Date }) {
+    const env = process.env.NODE_ENV === 'test' ? 'test' : 'production';
+    const start = options?.startDate ?? null,
+      end = options?.endDate ?? null;
+    // A single snapshot keeps a refund and the corresponding receipt consistent.
+    return this.prisma.$queryRaw<
+      {
+        currency: string;
+        grossMinor: string;
+        refundMinor: string;
+        netMinor: string;
+      }[]
+    >`
+    SELECT currency, sum(gross)::text AS "grossMinor",sum(refund)::text AS "refundMinor",sum(gross-refund)::text AS "netMinor"
+    FROM (
+      SELECT currency,"amountMinor" AS gross,0::bigint AS refund,"verifiedAt" AS posted
+      FROM "PaymentSettlement" WHERE "sourceType"='membership' AND environment=${env}
+      UNION ALL
+      SELECT r.currency,0::bigint,r."amountMinor",r."processedAt" FROM "Refund" r
+      JOIN "PaymentSettlement" s ON s.id=r."settlementId" AND s.currency=r.currency
+      WHERE s."sourceType"='membership' AND s.environment=${env} AND r.stage='confirmed'
+    ) entries
+    WHERE posted BETWEEN coalesce(${start}::timestamp,'-infinity') AND coalesce(${end}::timestamp,'infinity')
+    GROUP BY currency ORDER BY currency`;
   }
-
   async getPaymentStats(options?: {
     startDate?: Date;
     endDate?: Date;
@@ -1082,19 +1085,18 @@ export class PrismaMembershipCouponRedemptionRepository
   constructor(private readonly prisma: PrismaService) {}
 
   private mapToDomain(data: any): MembershipCouponRedemption {
-    return MembershipCouponRedemption.create({
-      membershipId: data.membershipId,
-      couponId: data.couponId,
-    });
+    return MembershipCouponRedemption.rehydrate(data);
   }
 
   async create(
     redemption: MembershipCouponRedemption,
   ): Promise<MembershipCouponRedemption> {
+    if (!redemption.terms) throw new Error('Discount evidence required');
     const created = await this.prisma.membershipCouponRedemption.create({
       data: {
         id: redemption.id,
-        discountAmount: 0,
+        ...redemption.terms,
+        discountAmount: major(redemption.terms.discountAmountMinor),
         membershipId: redemption.membershipId,
         couponId: redemption.couponId,
         redeemedAt: redemption.redeemedAt,
@@ -1578,7 +1580,10 @@ export class PrismaServiceUsageRepository implements IServiceUsageRepository {
       usedAt: data.usedAt,
       periodStart: data.periodStart,
       periodEnd: data.periodEnd,
-      chargedAmount: data.chargedAmount,
+      chargedAmount:
+        data.chargedAmount === null
+          ? null
+          : majorChecked(data.chargedAmountMinor),
       currency: CurrencyMapper.toDomain(data.currency),
       isBilled: data.isBilled,
     });
@@ -1711,19 +1716,23 @@ export class PrismaServiceUsageRepository implements IServiceUsageRepository {
     if (periodEnd) where.usedAt = { ...(where.usedAt as any), lte: periodEnd };
 
     const result = await this.prisma.serviceUsage.groupBy({
-      by: ['serviceId'],
+      by: ['serviceId', 'currency'],
       where,
-      _count: { id: true },
-      _sum: { chargedAmount: true },
+      _count: { id: true, chargedAmount: true, chargedAmountMinor: true },
+      _sum: { chargedAmountMinor: true },
     });
 
+    if (
+      result.some((g) => g._count.chargedAmount !== g._count.chargedAmountMinor)
+    )
+      throw new Error('Usage requires reconciliation');
     return result.map((r) => ({
       serviceId: r.serviceId,
       totalUsage: r._count.id,
       billedUsage: 0, // Would need separate query
       freeUsage: 0,
-      totalChargedAmount: Number(r._sum.chargedAmount) || 0,
-      currency: 'SAR',
+      totalChargedAmount: major(r._sum.chargedAmountMinor ?? 0n),
+      currency: r.currency,
     }));
   }
 

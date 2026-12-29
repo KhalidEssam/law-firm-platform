@@ -1,3 +1,4 @@
+import { units } from '../../domain/payments/amount';
 import type { LegalOpinionRequest } from '../../domain/legal-opinion/entities/legal-opinion-request.entity';
 import type { OpinionRequestResponseDto } from './legal-opinion-request.dtos';
 export function opinionResponse(
@@ -33,12 +34,14 @@ export function opinionResponse(
     estimatedCost: opinion.estimatedCost
       ? {
           amount: opinion.estimatedCost.getAmount(),
+          amountMinor: String(units(opinion.estimatedCost.getAmount())),
           currency: opinion.estimatedCost.getCurrency(),
         }
       : undefined,
     finalCost: opinion.finalCost
       ? {
           amount: opinion.finalCost.getAmount(),
+          amountMinor: String(units(opinion.finalCost.getAmount())),
           currency: opinion.finalCost.getCurrency(),
         }
       : undefined,

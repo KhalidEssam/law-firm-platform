@@ -1,3 +1,5 @@
+import { ConflictException } from '@nestjs/common';
+import { majorChecked } from '../../../core/domain/payments/amount';
 // ============================================
 // PRISMA MEMBERSHIP INVOICE REPOSITORY
 // src/infrastructure/persistence/billing/prisma-membership-invoice.repository.ts
@@ -33,6 +35,7 @@ export class PrismaMembershipInvoiceRepository
         membershipId: invoice.membershipId,
         invoiceNumber: invoice.invoiceNumber,
         amount: invoice.amount.amount,
+        amountMinor: invoice.amount.amountMinor,
         currency: CurrencyMapper.toPrisma(invoice.amount.currency),
         dueDate: invoice.dueDate,
         status: InvoiceStatusMapper.toPrisma(invoice.status.getValue()),
@@ -217,20 +220,12 @@ export class PrismaMembershipInvoiceRepository
     membershipId: string,
     ownerId?: string,
   ): Promise<number> {
-    const result = await this.prisma.membershipInvoice.aggregate({
-      where: {
-        membership: ownerId === undefined ? undefined : { userId: ownerId },
-        membershipId,
-        status: {
-          in: [
-            InvoiceStatusMapper.toPrisma(InvoiceStatusEnum.UNPAID),
-            InvoiceStatusMapper.toPrisma(InvoiceStatusEnum.OVERDUE),
-          ],
-        },
-      },
-      _sum: { amount: true },
-    });
-    return result._sum.amount ?? 0;
+    const invoices = await this.findUnpaidByMembershipId(membershipId, ownerId);
+    if (new Set(invoices.map((i) => i.amount.currency)).size > 1)
+      throw new ConflictException('Use totals by currency');
+    return majorChecked(
+      invoices.reduce((v, i) => v + i.amount.amountMinor, 0n),
+    );
   }
 
   // ============================================
@@ -267,7 +262,7 @@ export class PrismaMembershipInvoiceRepository
       id: record.id,
       membershipId: record.membershipId,
       invoiceNumber: record.invoiceNumber,
-      amount: record.amount,
+      amount: majorChecked(record.amountMinor),
       currency: CurrencyMapper.toDomain(record.currency),
       dueDate: record.dueDate,
       status: InvoiceStatusMapper.toDomain(record.status),

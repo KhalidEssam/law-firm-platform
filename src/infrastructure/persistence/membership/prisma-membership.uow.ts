@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+import { major, majorChecked } from '../../../core/domain/payments/amount';
 // ============================================
 // PRISMA MEMBERSHIP UNIT OF WORK
 // src/infrastructure/persistence/membership/prisma-membership.uow.ts
@@ -226,8 +228,8 @@ export class PrismaMembershipUnitOfWork implements IMembershipUnitOfWork {
         const rows = await tx.$queryRaw<
           { amount: number; currency: string; status: string }[]
         >`
-          SELECT amount,currency,status FROM "MembershipInvoice"
-          WHERE id = ${invoiceId} AND "membershipId" = ${membershipId} AND NOT EXISTS (SELECT 1 FROM "MembershipPurchase" WHERE "invoiceId" = ${invoiceId}) FOR UPDATE`;
+          SELECT ("amountMinor"::numeric/100)::float8 AS amount,currency,status FROM "MembershipInvoice"
+          WHERE "amountMinor" IS NOT NULL AND id = ${invoiceId} AND "membershipId" = ${membershipId} AND NOT EXISTS (SELECT 1 FROM "MembershipPurchase" WHERE "invoiceId" = ${invoiceId}) FOR UPDATE`;
         return rows[0] ?? null;
       },
       async ownsUsageReferences(subscriberId, refs) {
@@ -528,7 +530,7 @@ class TransactionalMembershipTierRepository
       nameAr: data.nameAr,
       description: data.description,
       descriptionAr: data.descriptionAr,
-      price: data.price,
+      price: majorChecked(data.priceMinor),
       freeEnrollment: data.freeEnrollment,
       currency: CurrencyMapper.toDomain(data.currency),
       billingCycle: BillingCycleMapper.toDomain(data.billingCycle),
@@ -691,7 +693,7 @@ class TransactionalMembershipCouponRepository
       discountPercentage: Number(data.discountValue),
       validFrom: data.validFrom,
       validUntil: data.validUntil,
-      usageLimit: data.maxRedemptions,
+      usageLimit: data.maxRedemptions ?? Number.MAX_SAFE_INTEGER,
       usedCount: data.currentRedemptions,
       isActive: data.isActive,
       createdAt: data.createdAt,
@@ -806,7 +808,20 @@ class TransactionalMembershipCouponRepository
   async validateCoupon(
     code: string,
   ): Promise<{ valid: boolean; reason?: string; coupon?: MembershipCoupon }> {
-    const coupon = await this.findByCode(code);
+    await this.prisma
+      .$queryRaw`SELECT id FROM "MembershipCoupon" WHERE code=${code} FOR UPDATE`;
+    const row = await this.prisma.membershipCoupon.findUnique({
+      where: { code },
+    });
+    if (
+      !row ||
+      row.discountType !== 'percentage' ||
+      row.discountUnits === null ||
+      row.discountUnits <= 0n ||
+      row.discountUnits > 10000n
+    )
+      return { valid: false, reason: 'Unsupported discount' };
+    const coupon = this.mapToDomain(row);
     if (!coupon) return { valid: false, reason: 'Coupon not found' };
 
     const validation = coupon.canBeRedeemed();
@@ -828,19 +843,28 @@ class TransactionalMembershipCouponRedemptionRepository
   ) {}
 
   private mapToDomain(data: any): MembershipCouponRedemption {
-    return MembershipCouponRedemption.create({
-      membershipId: data.membershipId,
-      couponId: data.couponId,
-    });
+    return MembershipCouponRedemption.rehydrate(data);
   }
 
   async create(
     redemption: MembershipCouponRedemption,
   ): Promise<MembershipCouponRedemption> {
+    if (!redemption.terms) throw new Error('Discount evidence required');
+    if (
+      await this.prisma.membershipCouponRedemption.findFirst({
+        where: {
+          membershipId: redemption.membershipId,
+          purchaseId: null,
+          priceMinor: { not: null },
+        },
+      })
+    )
+      throw new BadRequestException('A discount is already reserved');
     const created = await this.prisma.membershipCouponRedemption.create({
       data: {
         id: redemption.id,
-        discountAmount: 0,
+        ...redemption.terms,
+        discountAmount: major(redemption.terms.discountAmountMinor),
         membershipId: redemption.membershipId,
         couponId: redemption.couponId,
         redeemedAt: redemption.redeemedAt,

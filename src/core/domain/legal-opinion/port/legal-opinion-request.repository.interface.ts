@@ -72,8 +72,10 @@ export interface OpinionStatistics {
   overdueCount: number;
   paidCount: number;
   unpaidCount: number;
-  totalRevenue: number;
-  averageRevenue: number;
+  totalRevenue: number | null;
+  unmatched: number;
+  revenueMinorByCurrency: Record<string, string>;
+  averageRevenue: number | null;
 }
 
 // ============================================

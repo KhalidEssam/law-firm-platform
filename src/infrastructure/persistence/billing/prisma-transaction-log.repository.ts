@@ -1,3 +1,8 @@
+import { ConflictException } from '@nestjs/common';
+import {
+  majorChecked,
+  compatibilityAmount,
+} from '../../../core/domain/payments/amount';
 // ============================================
 // PRISMA TRANSACTION LOG REPOSITORY
 // src/infrastructure/persistence/billing/prisma-transaction-log.repository.ts
@@ -7,7 +12,6 @@ import { Prisma } from '@prisma/client';
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TransactionLog } from '../../../core/domain/billing/entities/transaction-log.entity';
-import { TransactionTypeEnum } from '../../../core/domain/billing/value-objects/transaction-type.vo';
 import { PaymentStatusEnum } from '../../../core/domain/billing/value-objects/payment-status.vo';
 import {
   ITransactionLogRepository,
@@ -39,6 +43,7 @@ export class PrismaTransactionLogRepository
         userId: transaction.userId,
         type: TransactionTypeMapper.toPrisma(transaction.type.getValue()),
         amount: transaction.amount.amount,
+        amountMinor: transaction.amount.amountMinor,
         currency: CurrencyMapper.toPrisma(transaction.amount.currency),
         status: PaymentStatusMapper.toPrisma(transaction.status.getValue()),
         reference: transaction.reference,
@@ -221,116 +226,85 @@ export class PrismaTransactionLogRepository
           }
         : {};
 
-    const [credits, debits, count] = await Promise.all([
-      // Sum of credits (wallet_topup, refund)
-      this.prisma.transactionLog.aggregate({
-        where: {
-          userId,
-          status: PaymentStatusMapper.toPrisma(PaymentStatusEnum.PAID),
-          type: {
-            in: [
-              TransactionTypeMapper.toPrisma(TransactionTypeEnum.WALLET_TOPUP),
-              TransactionTypeMapper.toPrisma(TransactionTypeEnum.REFUND),
-            ],
+    const groups = await this.prisma.transactionLog.groupBy({
+      by: ['currency', 'type'],
+      where: {
+        userId,
+        ...dateFilter,
+        OR: [
+          { status: 'paid' },
+          {
+            status: { in: ['partially_refunded', 'refunded'] },
+            type: { in: ['service_payment', 'subscription'] },
           },
-          ...dateFilter,
-        },
-        _sum: { amount: true },
-      }),
-      // Sum of debits (subscription, service_payment)
-      this.prisma.transactionLog.aggregate({
-        where: {
-          userId,
-          status: PaymentStatusMapper.toPrisma(PaymentStatusEnum.PAID),
-          type: {
-            in: [
-              TransactionTypeMapper.toPrisma(TransactionTypeEnum.SUBSCRIPTION),
-              TransactionTypeMapper.toPrisma(
-                TransactionTypeEnum.SERVICE_PAYMENT,
-              ),
-            ],
-          },
-          ...dateFilter,
-        },
-        _sum: { amount: true },
-      }),
-      // Total count
-      this.prisma.transactionLog.count({
-        where: {
-          userId,
-          status: PaymentStatusMapper.toPrisma(PaymentStatusEnum.PAID),
-          ...dateFilter,
-        },
-      }),
-    ]);
-
-    const totalCredits = credits._sum.amount ?? 0;
-    const totalDebits = debits._sum.amount ?? 0;
-
+        ],
+      },
+      _count: { _all: true, amountMinor: true },
+      _sum: { amountMinor: true },
+    });
+    const buckets = new Map<
+      string,
+      { debits: bigint; refunds: bigint; topups: bigint; count: number }
+    >();
+    for (const row of groups) {
+      if (row._count._all !== row._count.amountMinor)
+        throw new ConflictException('Ledger requires reconciliation');
+      const b = buckets.get(row.currency) ?? {
+        debits: 0n,
+        refunds: 0n,
+        topups: 0n,
+        count: 0,
+      };
+      const n = row._sum.amountMinor ?? 0n;
+      if (row.type === 'refund') b.refunds += n;
+      else if (row.type === 'wallet_topup') b.topups += n;
+      else b.debits += n;
+      b.count += row._count._all;
+      buckets.set(row.currency, b);
+    }
+    const byCurrency = [...buckets]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, b]) => ({
+        currency,
+        creditsMinor: String(b.topups + b.refunds),
+        refundsMinor: String(b.refunds),
+        topupsMinor: String(b.topups),
+        debitsMinor: String(b.debits),
+        netMinor: String(b.topups + b.refunds - b.debits),
+        transactionCount: b.count,
+      }));
+    const scalar = (n?: string) =>
+      byCurrency.length > 1 ? null : compatibilityAmount(BigInt(n ?? '0'));
     return {
-      totalCredits,
-      totalDebits,
-      netAmount: totalCredits - totalDebits,
-      transactionCount: count,
+      byCurrency,
+      currency: byCurrency.length === 1 ? byCurrency[0].currency : null,
+      totalCredits: scalar(byCurrency[0]?.creditsMinor),
+      totalDebits: scalar(byCurrency[0]?.debitsMinor),
+      netAmount: scalar(byCurrency[0]?.netMinor),
+      transactionCount: byCurrency.reduce((s, b) => s + b.transactionCount, 0),
     };
   }
-
-  async getTotalSpent(
-    userId: string,
-    fromDate?: Date,
-    toDate?: Date,
-  ): Promise<number> {
-    const result = await this.prisma.transactionLog.aggregate({
-      where: {
-        userId,
-        status: PaymentStatusMapper.toPrisma(PaymentStatusEnum.PAID),
-        type: {
-          in: [
-            TransactionTypeMapper.toPrisma(TransactionTypeEnum.SUBSCRIPTION),
-            TransactionTypeMapper.toPrisma(TransactionTypeEnum.SERVICE_PAYMENT),
-          ],
-        },
-        ...(fromDate || toDate
-          ? {
-              createdAt: {
-                ...(fromDate && { gte: fromDate }),
-                ...(toDate && { lte: toDate }),
-              },
-            }
-          : {}),
-      },
-      _sum: { amount: true },
-    });
-    return result._sum.amount ?? 0;
+  async getTotalSpent(userId: string, fromDate?: Date, toDate?: Date) {
+    const { totalDebits } = await this.getUserTransactionSummary(
+      userId,
+      fromDate,
+      toDate,
+    );
+    if (totalDebits === null)
+      throw new ConflictException('Use totals by currency');
+    return totalDebits;
+  }
+  async getTotalRefunded(userId: string, fromDate?: Date, toDate?: Date) {
+    const { byCurrency } = await this.getUserTransactionSummary(
+      userId,
+      fromDate,
+      toDate,
+    );
+    if (byCurrency.length > 1)
+      throw new ConflictException('Use totals by currency');
+    return majorChecked(BigInt(byCurrency[0]?.refundsMinor ?? '0'));
   }
 
-  async getTotalRefunded(
-    userId: string,
-    fromDate?: Date,
-    toDate?: Date,
-  ): Promise<number> {
-    const result = await this.prisma.transactionLog.aggregate({
-      where: {
-        userId,
-        status: PaymentStatusMapper.toPrisma(PaymentStatusEnum.PAID),
-        type: TransactionTypeMapper.toPrisma(TransactionTypeEnum.REFUND),
-        ...(fromDate || toDate
-          ? {
-              createdAt: {
-                ...(fromDate && { gte: fromDate }),
-                ...(toDate && { lte: toDate }),
-              },
-            }
-          : {}),
-      },
-      _sum: { amount: true },
-    });
-    return result._sum.amount ?? 0;
-  }
-
-  // ============================================
-  // PRIVATE HELPERS
-  // ============================================
   private buildWhereClause(
     options?: TransactionLogListOptions | TransactionLogCountOptions,
   ) {
@@ -366,7 +340,7 @@ export class PrismaTransactionLogRepository
       id: record.id,
       userId: record.userId,
       type: TransactionTypeMapper.toDomain(record.type),
-      amount: record.amount,
+      amount: majorChecked(record.amountMinor),
       currency: CurrencyMapper.toDomain(record.currency),
       status: PaymentStatusMapper.toDomain(record.status),
       reference: record.reference ?? undefined,

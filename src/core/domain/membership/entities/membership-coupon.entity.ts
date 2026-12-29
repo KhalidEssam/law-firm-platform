@@ -1,3 +1,4 @@
+import { discount, major, units } from '../../payments/amount';
 // ============================================
 // MEMBERSHIP COUPON ENTITY (FIXED)
 // src/core/domain/membership/entities/membership-coupon.entity.ts
@@ -113,7 +114,7 @@ export class MembershipCoupon {
 
   calculateDiscount(originalPrice: number): number {
     if (this.discountPercentage <= 0) return 0;
-    return (originalPrice * this.discountPercentage) / 100;
+    return major(discount(units(originalPrice), this.discountPercentage));
   }
 
   incrementRedemptions(): MembershipCoupon {

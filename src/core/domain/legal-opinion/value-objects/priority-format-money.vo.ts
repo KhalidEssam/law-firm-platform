@@ -1,3 +1,4 @@
+import { units, currencyCode, major, roundRatio } from '../../payments/amount';
 // ============================================
 // VALUE OBJECT 10: OPINION PRIORITY
 // Priority level of the legal opinion
@@ -158,6 +159,8 @@ export class Money {
   private readonly currency: string;
 
   private constructor(amount: number, currency: string) {
+    units(amount);
+    currencyCode(currency.toUpperCase());
     this.validate(amount, currency);
     this.amount = amount;
     this.currency = currency.toUpperCase();
@@ -175,7 +178,7 @@ export class Money {
     // }
   }
 
-  static create(amount: number, currency: string = 'SAR'): Money {
+  static create(amount: number, currency: string = 'EGP'): Money {
     return new Money(amount, currency);
   }
 
@@ -187,7 +190,7 @@ export class Money {
     return new Money(amount, 'USD');
   }
 
-  static zero(currency: string = 'SAR'): Money {
+  static zero(currency: string = 'EGP'): Money {
     return new Money(0, currency);
   }
 
@@ -202,16 +205,25 @@ export class Money {
   // Arithmetic operations (return new Money instances)
   add(other: Money): Money {
     this.ensureSameCurrency(other);
-    return new Money(this.amount + other.amount, this.currency);
+    return new Money(
+      major(units(this.amount) + units(other.amount)),
+      this.currency,
+    );
   }
 
   subtract(other: Money): Money {
     this.ensureSameCurrency(other);
-    return new Money(this.amount - other.amount, this.currency);
+    return new Money(
+      major(units(this.amount) - units(other.amount)),
+      this.currency,
+    );
   }
 
   multiply(factor: number): Money {
-    return new Money(this.amount * factor, this.currency);
+    return new Money(
+      major(roundRatio(units(this.amount) * units(factor), 100n)),
+      this.currency,
+    );
   }
 
   divide(divisor: number): Money {
@@ -219,7 +231,10 @@ export class Money {
       return Money.zero(this.currency);
       //   throw new DomainException('Cannot divide by zero');
     }
-    return new Money(this.amount / divisor, this.currency);
+    return new Money(
+      major(roundRatio(units(this.amount) * 100n, units(divisor))),
+      this.currency,
+    );
   }
 
   // Comparisons

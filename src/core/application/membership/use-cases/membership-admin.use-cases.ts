@@ -1,3 +1,4 @@
+import { compatibilityAmount } from '../../../domain/payments/amount';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { requireMembershipStaff } from '../policies/membership-access.policy';
 // ============================================
@@ -40,9 +41,15 @@ export interface MembershipStatisticsDto {
     activeCount: number;
   }[];
   revenue: {
-    totalRevenue: number;
-    revenueThisMonth: number;
-    currency: string;
+    totalRevenue: number | null;
+    revenueThisMonth: number | null;
+    currency: string | null;
+    byCurrency: Awaited<
+      ReturnType<IMembershipPaymentRepository['getTotalRevenue']>
+    >;
+    monthByCurrency: Awaited<
+      ReturnType<IMembershipPaymentRepository['getTotalRevenue']>
+    >;
   };
   changes: {
     upgradesThisMonth: number;
@@ -114,7 +121,15 @@ export class GetMembershipStatisticsUseCase {
     requireMembershipStaff(actor, 'read:statistics');
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const endOfMonth = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      1,
+      0,
+      0,
+      0,
+      -1,
+    );
 
     // Get counts
     const totalMemberships = await this.membershipRepo.count({});
@@ -156,6 +171,13 @@ export class GetMembershipStatisticsUseCase {
     });
 
     // Get change stats
+    const currencies = new Set(
+      [...totalRevenue, ...revenueThisMonth].map((v) => v.currency),
+    );
+    const scalar = (rows: typeof totalRevenue) =>
+      currencies.size > 1
+        ? null
+        : compatibilityAmount(BigInt(rows[0]?.netMinor ?? 0));
     const changeStats = await this.changeLogRepo.getTierChangeStats(
       startOfMonth,
       endOfMonth,
@@ -176,9 +198,11 @@ export class GetMembershipStatisticsUseCase {
       newThisMonth,
       byTier,
       revenue: {
-        totalRevenue,
-        revenueThisMonth,
-        currency: 'SAR',
+        byCurrency: totalRevenue,
+        monthByCurrency: revenueThisMonth,
+        totalRevenue: scalar(totalRevenue),
+        revenueThisMonth: scalar(revenueThisMonth),
+        currency: currencies.size === 1 ? [...currencies][0] : null,
       },
       changes: {
         upgradesThisMonth: changeStats.upgrades,

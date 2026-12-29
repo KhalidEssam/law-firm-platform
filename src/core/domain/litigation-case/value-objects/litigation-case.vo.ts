@@ -1,3 +1,4 @@
+import { units, currencyCode, major, roundRatio } from '../../payments/amount';
 // ============================================
 // LITIGATION CASE VALUE OBJECTS - PART 1
 // Domain-Driven Design - Immutable Value Objects
@@ -324,6 +325,8 @@ export class Money {
     private readonly amount: number,
     private readonly currency: string,
   ) {
+    units(amount);
+    currencyCode(currency.toUpperCase());
     this.validate();
   }
 
@@ -336,11 +339,11 @@ export class Money {
     }
   }
 
-  static create(amount: number, currency: string = 'SAR'): Money {
+  static create(amount: number, currency: string = 'EGP'): Money {
     return new Money(amount, currency.toUpperCase());
   }
 
-  static zero(currency: string = 'SAR'): Money {
+  static zero(currency: string = 'EGP'): Money {
     return new Money(0, currency);
   }
 
@@ -356,18 +359,27 @@ export class Money {
     if (this.currency !== other.currency) {
       throw new Error('Cannot add money with different currencies');
     }
-    return new Money(this.amount + other.amount, this.currency);
+    return new Money(
+      major(units(this.amount) + units(other.amount)),
+      this.currency,
+    );
   }
 
   subtract(other: Money): Money {
     if (this.currency !== other.currency) {
       throw new Error('Cannot subtract money with different currencies');
     }
-    return new Money(this.amount - other.amount, this.currency);
+    return new Money(
+      major(units(this.amount) - units(other.amount)),
+      this.currency,
+    );
   }
 
   multiply(factor: number): Money {
-    return new Money(this.amount * factor, this.currency);
+    return new Money(
+      major(roundRatio(units(this.amount) * units(factor), 100n)),
+      this.currency,
+    );
   }
 
   equals(other: Money): boolean {

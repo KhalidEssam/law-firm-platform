@@ -1,3 +1,4 @@
+import { ExactInput } from '../payments/exact-input';
 import { Type, Transform } from 'class-transformer';
 import {
   IsArray,
@@ -78,7 +79,8 @@ class CaseDetailsDto {
   @Type(() => Party)
   witnesses?: Party[];
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0)
   claimAmount?: number;
   @OptionalField() @IsIn(currencies) claimCurrency?: Currency;
@@ -91,28 +93,37 @@ class CaseDetailsDto {
 }
 class QuoteItem {
   @IsString() @Length(1, 200) item: string;
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) amount: number;
+  @ExactInput() @IsNumber() @Min(0) amount: number;
   @OptionalField() @IsString() @Length(1, 1000) description?: string;
 }
 class QuoteDetailsDto {
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0)
   baseAmount?: number;
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0)
   courtFees?: number;
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0)
   expertFees?: number;
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0)
   administrativeFees?: number;
   @OptionalField() @IsBoolean() contingencyFee?: boolean;
-  @OptionalField() @IsNumber() @Min(0) @Max(100) contingencyPercentage?: number;
+  @OptionalField()
+  @ExactInput()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  contingencyPercentage?: number;
   @OptionalField() @IsString() @Length(1, 3000) notes?: string;
   @OptionalField()
   @IsArray()
@@ -156,7 +167,8 @@ export class AssignCaseDto {
   @IsUUID() providerId: string;
 }
 export class SendQuoteDto {
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0.01)
   @Max(999999999999)
   amount: number;
@@ -174,7 +186,8 @@ export class AcceptQuoteDto {
 export class PaidDto {
   @IsString() @Matches(/^\S{1,200}$/) paymentReference: string;
   @OptionalField()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @Min(0.01)
   amount?: number;
   @OptionalField() @IsIn(currencies) currency?: Currency;

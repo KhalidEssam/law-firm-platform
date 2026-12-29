@@ -1,3 +1,8 @@
+import {
+  majorChecked,
+  compatibilityAmount,
+  roundRatio,
+} from '../../../core/domain/payments/amount';
 import { saveDocument, changeAttachment } from '../document/document-history';
 import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { eligibleProfessional } from '../shared/eligible-professional';
@@ -171,8 +176,9 @@ export class OpinionRepository implements OpinionTransaction {
       byPriority: Record<string, number> = Object.create(null);
     let hours = 0,
       completed = 0,
-      totalRevenue = 0,
       paidCount = 0;
+    const revenue = new Map<string, bigint>();
+    let unmatched = 0;
     let cursor: string | undefined;
     let total = 0;
     // Bound memory while grouping the two JSON dimensions.
@@ -186,7 +192,18 @@ export class OpinionRepository implements OpinionTransaction {
           submittedAt: true,
           completedAt: true,
           paymentStatus: true,
-          quoteAmount: true,
+          settlement: {
+            select: {
+              subscriberId: true,
+              amount: true,
+              currency: true,
+              reversedAt: true,
+              verifiedAt: true,
+            },
+          },
+          subscriberId: true,
+          quoteCurrency: true,
+          quoteAmountMinor: true,
         },
         take: 200,
         orderBy: { id: 'asc' },
@@ -216,12 +233,29 @@ export class OpinionRepository implements OpinionTransaction {
         }
         if (row.paymentStatus === 'paid') {
           paidCount++;
-          totalRevenue += row.quoteAmount ?? 0;
+          const s = row.settlement;
+          if (
+            !s ||
+            s.reversedAt ||
+            s.verifiedAt > new Date() ||
+            s.currency !== row.quoteCurrency ||
+            s.subscriberId !== row.subscriberId ||
+            !row.quoteAmountMinor ||
+            !s.amount.mul(100).eq(String(row.quoteAmountMinor))
+          )
+            unmatched++;
+          else
+            revenue.set(
+              s.currency,
+              (revenue.get(s.currency) ?? 0n) + row.quoteAmountMinor,
+            );
         }
       }
       if (rows.length < 200) break;
       cursor = rows[rows.length - 1].id;
     }
+    const gross =
+      revenue.size > 1 || unmatched ? null : ([...revenue.values()][0] ?? 0n);
     return {
       total,
       byStatus,
@@ -230,8 +264,17 @@ export class OpinionRepository implements OpinionTransaction {
       overdueCount,
       paidCount,
       unpaidCount: total - paidCount,
-      totalRevenue,
-      averageRevenue: paidCount ? totalRevenue / paidCount : 0,
+      unmatched,
+      revenueMinorByCurrency: Object.fromEntries(
+        [...revenue].map(([c, n]) => [c, String(n)]),
+      ),
+      totalRevenue: gross === null ? null : compatibilityAmount(gross),
+      averageRevenue:
+        gross === null
+          ? null
+          : paidCount
+            ? compatibilityAmount(roundRatio(gross, BigInt(paidCount)))
+            : 0,
       averageCompletionTime: completed ? hours / completed : 0,
     };
   }
@@ -405,13 +448,19 @@ export class OpinionRepository implements OpinionTransaction {
     });
 
     // Build money value objects
-    const estimatedCost = data.quoteAmount
-      ? Money.create(data.quoteAmount, data.quoteCurrency || 'SAR')
-      : undefined;
+    if (
+      data.quoteAmount != null &&
+      (!data.quoteCurrency || data.quoteAmountMinor === null)
+    )
+      throw new ConflictException('Quote requires reconciliation');
+    const estimatedCost =
+      data.quoteAmount && data.quoteCurrency
+        ? Money.create(majorChecked(data.quoteAmountMinor), data.quoteCurrency)
+        : undefined;
 
     const finalCost =
-      data.paymentStatus === 'paid' && data.quoteAmount
-        ? Money.create(data.quoteAmount, data.quoteCurrency || 'SAR')
+      data.paymentStatus === 'paid' && data.quoteAmount && data.quoteCurrency
+        ? Money.create(majorChecked(data.quoteAmountMinor), data.quoteCurrency)
         : undefined;
 
     return LegalOpinionRequest.reconstitute({

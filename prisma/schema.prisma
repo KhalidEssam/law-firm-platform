@@ -273,6 +273,7 @@ enum Severity {
 // USER & AUTH
 // ============================================
 model User {
+  wallets WalletAccount[]
   managedDocumentRequests ServiceRequest[] @relation("DocumentManager")
   id               String        @id @default(uuid())
   // Frozen migration evidence. Excluded from Prisma Client.
@@ -578,6 +579,7 @@ model Membership {
 }
 
 model MembershipTier {
+  priceMinor BigInt?
   freeEnrollment Boolean @default(false)
   id            Int          @id @default(autoincrement())
   name          String       @unique
@@ -585,7 +587,7 @@ model MembershipTier {
   description   String?
   descriptionAr String?
   price         Float
-  currency      Currency     @default(SAR)
+  currency      Currency     @default(EGP)
   billingCycle  BillingCycle @default(monthly)
 
   benefits   Json?
@@ -640,12 +642,13 @@ model MembershipQuotaUsage {
 // BILLING & PAYMENTS
 // ============================================
 model MembershipInvoice {
+  amountMinor BigInt?
   purchase MembershipPurchase?
   id            String        @id @default(uuid())
   membershipId  String
   invoiceNumber String        @unique
   amount        Float
-  currency      Currency      @default(SAR)
+  currency      Currency      @default(EGP)
   dueDate       DateTime
   status        InvoiceStatus @default(unpaid)
   createdAt     DateTime      @default(now())
@@ -660,13 +663,14 @@ model MembershipInvoice {
 }
 
 model MembershipPayment {
+  amountMinor BigInt?
   purchase MembershipPurchase?
   id            String            @id @default(uuid())
   invoiceId     String
   provider      String
   providerTxnId String?
   amount        Float
-  currency      Currency          @default(SAR)
+  currency      Currency          @default(EGP)
   status        PaymentStatus     @default(pending)
   metadata      Json?
   createdAt     DateTime          @default(now())
@@ -680,6 +684,7 @@ model MembershipPayment {
 }
 
 model MembershipCoupon {
+  discountUnits BigInt?
   id                 String                       @id @default(uuid())
   code               String                       @unique
   description        String?
@@ -699,6 +704,11 @@ model MembershipCoupon {
 }
 
 model MembershipCouponRedemption {
+  currency Currency?
+  priceMinor BigInt?
+  purchaseId String? @unique
+  tierId Int?
+  discountAmountMinor BigInt?
   id             String           @id @default(uuid())
   couponId       String
   membershipId   String
@@ -855,7 +865,7 @@ model Refund {
   paymentId        String?
 
   amount   Float
-  currency Currency     @default(SAR)
+  currency Currency     @default(EGP)
   reason   String
   status   RefundStatus @default(pending)
 
@@ -910,12 +920,13 @@ model Dispute {
 }
 
 model TransactionLog {
+  amountMinor BigInt?
   refund Refund?
   id        String          @id @default(uuid())
   userId    String
   type      TransactionType
   amount    Float
-  currency  Currency        @default(SAR)
+  currency  Currency        @default(EGP)
   reference String?
   status    PaymentStatus
   metadata  Json?
@@ -1115,6 +1126,8 @@ model ProviderSpecialization {
 }
 
 model ProviderService {
+  maxPriceMinor BigInt?
+  minPriceMinor BigInt?
   id         String @id @default(uuid())
   providerId String
   serviceId  String // 👈 Link to Service catalog
@@ -1209,6 +1222,7 @@ model OpinionSettlement {
 }
 
 model LegalOpinionRequest {
+  quoteAmountMinor BigInt?
   workflowStatus OpinionWorkflow?
   settlement     OpinionSettlement?
 
@@ -1225,7 +1239,7 @@ model LegalOpinionRequest {
 
   // Quote
   quoteAmount     Float?
-  quoteCurrency   Currency? @default(SAR)
+  quoteCurrency   Currency? @default(EGP)
   quoteValidUntil DateTime?
   quoteAcceptedAt DateTime?
 
@@ -1272,6 +1286,7 @@ model LegalOpinionRequest {
 // SERVICE REQUESTS
 // ============================================
 model Service {
+  basePriceMinor BigInt?
   id                String   @id @default(uuid())
   code              String   @unique
   name              String
@@ -1280,7 +1295,7 @@ model Service {
   descriptionAr     String?
   category          String
   basePrice         Float?
-  currency          Currency @default(SAR)
+  currency          Currency @default(EGP)
   estimatedDuration Int?
   icon              String?
   isActive          Boolean  @default(true)
@@ -1298,6 +1313,7 @@ model Service {
 
 // Link services to membership tiers with quotas
 model TierService {
+  discountBps BigInt?
   id        String @id @default(uuid())
   tierId    Int
   serviceId String
@@ -1319,6 +1335,7 @@ model TierService {
 }
 
 model ServiceUsage {
+  chargedAmountMinor BigInt?
   id           String @id @default(uuid())
   membershipId String
   serviceId    String
@@ -1335,7 +1352,7 @@ model ServiceUsage {
 
   // Billing
   chargedAmount Float?
-  currency      Currency @default(SAR)
+  currency      Currency @default(EGP)
   isBilled      Boolean  @default(false)
 
   membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
@@ -1391,11 +1408,12 @@ model ServiceRequest {
 }
 
 model ServiceQuote {
+  amountMinor BigInt?
   id               String      @id @default(uuid())
   serviceRequestId String      @unique
   providerId       String
   amount           Float
-  currency         Currency    @default(SAR)
+  currency         Currency    @default(EGP)
   breakdown        Json?
   description      String?
   validUntil       DateTime
@@ -1443,6 +1461,7 @@ model LitigationSettlement {
 }
 
 model LitigationCase {
+  quoteAmountMinor BigInt?
   providerOutcome ProviderCaseOutcome?
   settlement LitigationSettlement?
   quoteVersion Int @default(0)
@@ -1468,7 +1487,7 @@ model LitigationCase {
 
   // Quote
   quoteAmount     Float?
-  quoteCurrency   Currency?     @default(SAR)
+  quoteCurrency   Currency?     @default(EGP)
   quoteDetails    Json?
   quoteValidUntil DateTime?
   quoteAcceptedAt DateTime?
@@ -2096,6 +2115,7 @@ model NotificationPreference {
 // DISCOUNT CAMPAIGNS
 // ============================================
 model DiscountCampaign {
+  discountUnits BigInt?
   id            String  @id @default(uuid())
   name          String
   nameAr        String?
@@ -2651,4 +2671,24 @@ model MembershipEventDelivery {
   deliveredAt DateTime?
 
   @@index([deliveredAt, nextCheck])
+}
+
+model WalletAccount {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  currency Currency
+  balanceMinor BigInt @default(0)
+  version Int @default(0)
+  entries WalletEntry[]
+  @@unique([userId,currency])
+}
+
+model WalletEntry {
+  ledgerId String @id
+  accountId String
+  account WalletAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  deltaMinor BigInt
+  createdAt DateTime @default(now())
+  @@index([accountId,createdAt])
 }

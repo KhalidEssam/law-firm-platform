@@ -1,3 +1,4 @@
+import { major } from '../../../domain/payments/amount';
 import {
   BadRequestException,
   ConflictException,
@@ -17,7 +18,7 @@ import {
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { ownUserId } from '../policies/membership-access.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
-import { GATEWAY, minor, type Gateway } from '../../../domain/payments/gateway';
+import { GATEWAY, type Gateway } from '../../../domain/payments/gateway';
 import { enabled } from '../../payments/payment.service';
 import {
   event,
@@ -104,14 +105,12 @@ export class MembershipPurchaseService {
           });
           if (!tier) throw new NotFoundException();
           const source = tier.freeEnrollment ? 'free' : 'paid';
-          const amountMinor =
-            source === 'free' && tier.price === 0
-              ? 0n
-              : minor(tier.price, tier.currency);
+          let amountMinor = tier.priceMinor;
           if (
             amountMinor === null ||
-            (source === 'free' && tier.price !== 0) ||
-            (source === 'paid' && tier.currency !== 'EGP')
+            (source === 'free'
+              ? amountMinor !== 0n
+              : amountMinor <= 0n || tier.currency !== 'EGP')
           )
             throw new ConflictException('Tier cannot be purchased');
           if (source === 'paid' && !enabled(this.gateway))
@@ -142,6 +141,27 @@ export class MembershipPurchaseService {
           )
             throw new ConflictException('Resolve current membership first');
           Policy.operation(m, operation, source, new Date());
+          const reservation = await tx.membershipCouponRedemption.findFirst({
+            where: {
+              membershipId: m.id,
+              priceMinor: { not: null },
+              purchaseId: null,
+            },
+          });
+          if (reservation) {
+            const reduction = reservation.discountAmountMinor;
+            if (
+              source !== 'paid' ||
+              reservation.tierId !== tierId ||
+              reservation.currency !== tier.currency ||
+              reservation.priceMinor !== amountMinor ||
+              !reduction ||
+              reduction <= 0n ||
+              reduction >= amountMinor
+            )
+              throw new ConflictException('Reconcile reserved discount');
+            amountMinor -= reduction;
+          }
           const services = await tx.tierService.findMany({
             where: { tierId, isActive: true, service: { isActive: true } },
             include: { service: { select: { code: true } } },
@@ -157,13 +177,14 @@ export class MembershipPurchaseService {
           const expiresAt = new Date(Date.now() + 30 * 60000);
           let invoiceId: string | undefined, paymentId: string | undefined;
           if (source === 'paid') {
-            const amount = tier.price,
+            const amount = major(amountMinor),
               currency = tier.currency;
             const invoice = await tx.membershipInvoice.create({
               data: {
                 membershipId: m.id,
                 invoiceNumber: 'MEM-' + randomUUID(),
                 amount,
+                amountMinor,
                 currency,
                 dueDate: expiresAt,
               },
@@ -171,7 +192,13 @@ export class MembershipPurchaseService {
             invoiceId = invoice.id;
             paymentId = (
               await tx.membershipPayment.create({
-                data: { invoiceId, amount, currency, provider: 'paymob' },
+                data: {
+                  invoiceId,
+                  amount,
+                  amountMinor,
+                  currency,
+                  provider: 'paymob',
+                },
               })
             ).id;
           }
@@ -194,6 +221,16 @@ export class MembershipPurchaseService {
               expiresAt,
             },
           });
+          if (
+            reservation &&
+            (
+              await tx.membershipCouponRedemption.updateMany({
+                where: { id: reservation.id, purchaseId: null },
+                data: { purchaseId: p.id },
+              })
+            ).count !== 1
+          )
+            throw new ConflictException('Discount already used');
           await event(tx, p, 'purchase_created', operation);
           return view(
             source === 'free' ? await this.grants.apply(tx, p.id) : p,

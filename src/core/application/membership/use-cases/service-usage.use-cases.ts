@@ -256,7 +256,7 @@ export class MarkUsageAsBilledUseCase {
     actor: AuthorizationActor,
     id: string,
     amount: number,
-    currency: string = 'SAR',
+    currency: string = 'EGP',
   ): Promise<ServiceUsage> {
     requireMembershipStaff(actor, 'update:service-usage');
     return this.store.transaction(async (tx) => {

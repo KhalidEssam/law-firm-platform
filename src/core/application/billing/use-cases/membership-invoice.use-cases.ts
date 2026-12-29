@@ -42,7 +42,7 @@ export class CreateMembershipInvoiceUseCase {
         invoiceNumber,
         amount: Money.create({
           amount: dto.amount,
-          currency: dto.currency ?? CurrencyEnum.SAR,
+          currency: dto.currency ?? CurrencyEnum.EGP,
         }),
         dueDate: new Date(dto.dueDate),
       });

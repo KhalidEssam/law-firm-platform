@@ -1,3 +1,7 @@
+import {
+  roundRatio,
+  compatibilityAmount,
+} from '../../../core/domain/payments/amount';
 import { saveDocument, changeAttachment } from '../document/document-history';
 import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { CaseStatusEnum } from '../../../core/domain/litigation-case/value-objects/litigation-case.vo';
@@ -173,8 +177,14 @@ export class LitigationRepository implements LitigationTransaction {
       _sum: { amount: true },
       _count: true,
     });
+    const revenueMinorByCurrency = Object.fromEntries(
+      paid.map((r) => [r.currency, r._sum.amount?.mul(100).toFixed(0) ?? '0']),
+    );
     const revenueByCurrency = Object.fromEntries(
-      paid.map((r) => [r.currency, r._sum.amount?.toNumber() ?? 0]),
+      paid.map((r) => [
+        r.currency,
+        compatibilityAmount(BigInt(revenueMinorByCurrency[r.currency])),
+      ]),
     );
     const totalRevenue =
       paid.length > 1
@@ -189,10 +199,20 @@ export class LitigationRepository implements LitigationTransaction {
       byType,
       activeCount: byStatus.active ?? 0,
       closedCount: byStatus.closed ?? 0,
+      revenueMinorByCurrency,
       revenueByCurrency,
       totalRevenue,
       averageRevenue:
-        totalRevenue === null ? null : totalRevenue / (paid[0]?._count ?? 1),
+        totalRevenue === null
+          ? null
+          : paid[0]
+            ? compatibilityAmount(
+                roundRatio(
+                  BigInt(revenueMinorByCurrency[paid[0].currency]),
+                  BigInt(paid[0]._count),
+                ),
+              )
+            : 0,
     };
   }
   async settlement(id: string) {

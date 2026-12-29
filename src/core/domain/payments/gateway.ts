@@ -1,4 +1,5 @@
-import { Prisma, type SettlementState } from '@prisma/client';
+import { units, currencyCode } from './amount';
+import { type SettlementState } from '@prisma/client';
 export const GATEWAY = Symbol('payment gateway');
 export const DISPATCH = Symbol('settlement outbox');
 export interface Account {
@@ -56,20 +57,13 @@ export interface Dispatcher {
 
 // Refuse to round historical floats or lose precision when projecting back to the legacy ledger.
 export function minor(amount: number, currency: string): bigint | null {
-  if (
-    !['EGP', 'SAR', 'USD', 'EUR'].includes(currency) ||
-    !Number.isFinite(amount) ||
-    amount <= 0
-  )
+  try {
+    currencyCode(currency);
+    const n = units(amount);
+    return n > 0n ? n : null;
+  } catch {
     return null;
-  const scaled = new Prisma.Decimal(amount.toString()).mul(100);
-  if (
-    !scaled.isInteger() ||
-    scaled.gt(Number.MAX_SAFE_INTEGER) ||
-    scaled.toNumber() / 100 !== amount
-  )
-    return null;
-  return BigInt(scaled.toFixed(0));
+  }
 }
 
 export interface CardNotice {

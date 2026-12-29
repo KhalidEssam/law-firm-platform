@@ -1,3 +1,5 @@
+import { ExactInput } from '../../payments/exact-input';
+import { IsIn } from 'class-validator';
 // ============================================
 // TRANSACTION LOG DTOs
 // src/core/application/billing/dto/transaction-log.dto.ts
@@ -25,12 +27,14 @@ export class CreateTransactionLogDto {
   @IsEnum(['subscription', 'wallet_topup', 'service_payment', 'refund'])
   type: string;
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsOptional()
@@ -46,12 +50,14 @@ export class CreateSubscriptionPaymentDto {
   @IsString()
   userId: string;
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsString()
@@ -68,12 +74,14 @@ export class CreateWalletTopupDto {
   @IsString()
   userId?: string;
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsString()
@@ -90,12 +98,14 @@ export class CreateServicePaymentDto {
   @IsString()
   userId?: string;
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsString()
@@ -155,6 +165,7 @@ export class TransactionLogResponseDto {
   userId: string;
   type: string;
   amount: number;
+  amountMinor?: string;
   currency: string;
   status: string;
   reference?: string;
@@ -172,8 +183,18 @@ export class TransactionLogListResponseDto {
 }
 
 export class TransactionSummaryResponseDto {
-  totalCredits: number;
-  totalDebits: number;
-  netAmount: number;
+  currency: string | null;
+  byCurrency: {
+    currency: string;
+    creditsMinor: string;
+    debitsMinor: string;
+    refundsMinor: string;
+    topupsMinor: string;
+    netMinor: string;
+    transactionCount: number;
+  }[];
+  totalCredits: number | null;
+  totalDebits: number | null;
+  netAmount: number | null;
   transactionCount: number;
 }

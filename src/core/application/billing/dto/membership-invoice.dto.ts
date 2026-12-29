@@ -1,3 +1,5 @@
+import { ExactInput } from '../../payments/exact-input';
+import { IsIn } from 'class-validator';
 // ============================================
 // MEMBERSHIP INVOICE DTOs
 // src/core/application/billing/dto/membership-invoice.dto.ts
@@ -21,12 +23,14 @@ export class CreateMembershipInvoiceDto {
   @IsString()
   membershipId: string;
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsDateString()
@@ -78,6 +82,7 @@ export class MembershipInvoiceResponseDto {
   membershipId: string;
   invoiceNumber: string;
   amount: number;
+  amountMinor?: string;
   currency: string;
   dueDate: string;
   status: string;

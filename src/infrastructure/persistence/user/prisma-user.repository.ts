@@ -422,16 +422,8 @@ export class PrismaUserRepository implements IUserRepository {
     return this.mapToDomain(updated);
   }
 
-  async updateWalletBalance(userId: string, balance: number): Promise<User> {
-    const updated = await this.prisma.user.update({
-      include: primaryProjection,
-      where: { id: userId },
-      data: {
-        walletBalance: balance,
-        updatedAt: new Date(),
-      },
-    });
-    return this.mapToDomain(updated);
+  async updateWalletBalance(): Promise<User> {
+    throw new Error('Legacy wallet is read-only');
   }
 
   async incrementPoints(userId: string, points: number): Promise<User> {
@@ -458,28 +450,12 @@ export class PrismaUserRepository implements IUserRepository {
     return this.mapToDomain(updated);
   }
 
-  async incrementWallet(userId: string, amount: number): Promise<User> {
-    const updated = await this.prisma.user.update({
-      include: primaryProjection,
-      where: { id: userId },
-      data: {
-        walletBalance: { increment: amount },
-        updatedAt: new Date(),
-      },
-    });
-    return this.mapToDomain(updated);
+  async incrementWallet(): Promise<User> {
+    throw new Error('Legacy wallet is read-only');
   }
 
-  async decrementWallet(userId: string, amount: number): Promise<User> {
-    const updated = await this.prisma.user.update({
-      include: primaryProjection,
-      where: { id: userId },
-      data: {
-        walletBalance: { decrement: amount },
-        updatedAt: new Date(),
-      },
-    });
-    return this.mapToDomain(updated);
+  async decrementWallet(): Promise<User> {
+    throw new Error('Legacy wallet is read-only');
   }
 
   // ============================================

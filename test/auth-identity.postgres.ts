@@ -2031,11 +2031,37 @@ test('AUTH-03 preserves a concurrent debit, status change, verification and unre
   const profile = new UpdateUserProfileUseCase(
     new PrismaUserRepository(prisma),
   );
-  await prisma.user.update({ where: { id }, data: { walletBalance: 1000 } });
+  await assert.rejects(
+    prisma.user.update({ where: { id }, data: { walletBalance: 1000 } }),
+    /Legacy balance is read-only/,
+  );
+  const wallet = await prisma.walletAccount.create({
+    data: { currency: 'EGP', userId: id },
+  });
+  const entry = (type: 'wallet_topup' | 'service_payment', amount: number) =>
+    prisma.transactionLog.create({
+      data: {
+        userId: id,
+        type,
+        amount,
+        currency: 'EGP',
+        status: 'paid',
+        metadata: { funding: 'wallet' },
+      },
+    });
+  const credit = await entry('wallet_topup', 1000);
+  const debit = await entry('service_payment', 200);
+  await prisma.walletEntry.create({
+    data: { accountId: wallet.id, ledgerId: credit.id, deltaMinor: 100000n },
+  });
   await client.query('BEGIN');
   try {
     await client.query(
-      `UPDATE "User" SET "walletBalance" = "walletBalance" - 200,
+      'INSERT INTO "WalletEntry" ("accountId","ledgerId","deltaMinor") VALUES ($1,$2,-20000)',
+      [wallet.id, debit.id],
+    );
+    await client.query(
+      `UPDATE "User" SET
       "pointsBalance" = 9, "loyaltyTier" = 'gold', "subscriptionTier" = 'paid',
       "emailVerified" = true, "mobileVerified" = true, "profileStatus" = 'suspended',
       "city" = 'Riyadh' WHERE id = $1`,
@@ -2068,7 +2094,12 @@ test('AUTH-03 preserves a concurrent debit, status change, verification and unre
   const row = await prisma.user.findUniqueOrThrow({ where: { id } });
   assert.equal(row.fullName, 'Edited');
   assert.equal(row.city, 'Riyadh');
-  assert.equal(row.walletBalance, 800);
+  assert.equal(row.walletBalance, 0);
+  assert.equal(
+    (await prisma.walletAccount.findUniqueOrThrow({ where: { id: wallet.id } }))
+      .balanceMinor,
+    80000n,
+  );
   assert.equal(row.pointsBalance, 9);
   assert.equal(row.loyaltyTier, 'gold');
   assert.equal(row.subscriptionTier, 'paid');
@@ -2191,6 +2222,7 @@ test('AUTH-04 binds payment initiation to the owned invoice and gates quota cons
     data: {
       membershipId: id,
       invoiceNumber: 'scope-only',
+      currency: 'SAR',
       amount: 83,
       dueDate: new Date(),
     },

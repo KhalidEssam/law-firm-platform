@@ -49,7 +49,7 @@ export class ServiceUsage {
       props.periodStart,
       props.periodEnd,
       props.chargedAmount ?? null,
-      props.currency ?? 'SAR',
+      props.currency ?? 'EGP',
       false,
       new Date(),
     );
@@ -118,7 +118,7 @@ export class ServiceUsage {
   }
 
   /** Mark as billed */
-  markAsBilled(amount: number, currency: string = 'SAR'): void {
+  markAsBilled(amount: number, currency: string = 'EGP'): void {
     this.chargedAmount = amount;
     this.currency = currency;
     this.isBilled = true;

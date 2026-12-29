@@ -1,3 +1,4 @@
+import { major } from '../../../domain/payments/amount';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { Refund } from '@prisma/client';
@@ -171,7 +172,8 @@ export class RefundWorker {
             reference: s.ledgerId,
             userId: s.userId,
             type: 'refund',
-            amount: Number(input.amountMinor) / 100,
+            amountMinor: input.amountMinor,
+            amount: major(input.amountMinor),
             currency: s.currency,
             status: 'paid',
             metadata: { refundId: row.id, settlementId: s.id, providerKey },

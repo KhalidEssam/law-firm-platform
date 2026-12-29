@@ -1,3 +1,4 @@
+import { major, units, roundRatio } from '../../../domain/payments/amount';
 import { Membership } from '../../../domain/membership/entities/membership.entity';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import {
@@ -94,6 +95,8 @@ export class ChangeMembershipTierUseCase {
           );
         }
 
+        if (oldTier && oldTier.price.currency !== newTier.price.currency)
+          throw new BadRequestException('Cross-currency tier change');
         this.access.requireEntitlement(newTier.price.amount);
         // Determine if upgrade or downgrade
         if (
@@ -123,8 +126,11 @@ export class ChangeMembershipTierUseCase {
           );
 
           if (totalDays > 0 && remainingDays > 0) {
-            const priceDifference = newTier.price.amount - oldTier.price.amount;
-            proratedAmount = (priceDifference / totalDays) * remainingDays;
+            const delta =
+              units(newTier.price.amount) - units(oldTier.price.amount);
+            proratedAmount = major(
+              roundRatio(delta * BigInt(remainingDays), BigInt(totalDays)),
+            );
           }
         }
 

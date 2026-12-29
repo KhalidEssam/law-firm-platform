@@ -170,7 +170,11 @@ function detail(c: LitigationCase) {
     updatedAt,
     quoteAmount:
       c.quoteAmount && c.quoteCurrency
-        ? { amount: c.quoteAmount, currency: c.quoteCurrency }
+        ? {
+            amount: c.quoteAmount,
+            amountMinor: c.quoteAmountMinor?.toString(),
+            currency: c.quoteCurrency,
+          }
         : null,
   };
 }

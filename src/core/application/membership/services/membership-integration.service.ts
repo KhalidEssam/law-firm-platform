@@ -255,7 +255,7 @@ export class MembershipIntegrationService {
         periodStart,
         periodEnd,
         chargedAmount: dto.chargedAmount || 0,
-        currency: dto.currency || 'SAR',
+        currency: dto.currency || 'EGP',
       };
 
       // Set the appropriate request ID

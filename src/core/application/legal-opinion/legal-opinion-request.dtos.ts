@@ -1,3 +1,4 @@
+import { ExactInput } from '../payments/exact-input';
 // ============================================
 // LEGAL OPINION REQUEST DTOs
 // All DTOs in one file (to be modularized later)
@@ -101,11 +102,13 @@ export class JurisdictionDto {
 
 export class MoneyDto {
   @ApiProperty({ example: 5000 })
+  @ExactInput()
   @IsNumber()
   @Min(0)
   amount: number;
 
-  @ApiProperty({ example: 'SAR', default: 'SAR' })
+  @ApiProperty({ example: 'EGP' })
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP'])
   @IsString()
   @MinLength(3)
   @MaxLength(3)
@@ -574,6 +577,10 @@ export class ListOpinionRequestsDto extends PaginationDto {
 /**
  * Basic opinion request response
  */
+export class OpinionMoneyResponseDto extends MoneyDto {
+  @ApiProperty({ example: '500000' })
+  amountMinor: string;
+}
 export class OpinionRequestResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
@@ -638,11 +645,11 @@ export class OpinionRequestResponseDto {
   @ApiProperty({ example: true })
   includeRecommendations: boolean;
 
-  @ApiPropertyOptional({ type: MoneyDto })
-  estimatedCost?: MoneyDto;
+  @ApiPropertyOptional({ type: OpinionMoneyResponseDto })
+  estimatedCost?: OpinionMoneyResponseDto;
 
-  @ApiPropertyOptional({ type: MoneyDto })
-  finalCost?: MoneyDto;
+  @ApiPropertyOptional({ type: OpinionMoneyResponseDto })
+  finalCost?: OpinionMoneyResponseDto;
 
   @ApiProperty({ example: false })
   isPaid: boolean;
@@ -747,10 +754,12 @@ export class OpinionStatisticsResponseDto {
   unpaidCount: number;
 
   @ApiProperty({ example: 450000 })
-  totalRevenue: number;
+  totalRevenue: number | null;
+  unmatched: number;
+  revenueMinorByCurrency: Record<string, string>;
 
   @ApiProperty({ example: 3000 })
-  averageRevenue: number;
+  averageRevenue: number | null;
 }
 
 // ============================================

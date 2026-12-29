@@ -1,3 +1,4 @@
+import { exactMoney } from './support/exact-money';
 import { fixtureSettlement } from './support/refund-fixtures';
 import { RefundWorker } from '../src/core/application/billing/refunds/refund.worker';
 import { entitlements } from './support/entitlements';
@@ -34,7 +35,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03/04 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03/04/05 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -45,6 +46,7 @@ test(
         const c = assertions(db, h, a);
 
         if (
+          !process.argv.includes('--money-only') &&
           !process.argv.includes('--provider-only') &&
           !process.argv.includes('--entitlements-only') &&
           !process.argv.includes('--methods-only') &&
@@ -53,6 +55,10 @@ test(
         )
           await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--money-only')) {
+          await exactMoney(c);
+          return;
+        }
         if (process.argv.includes('--methods-only')) {
           await financialAccess(c);
           return;
@@ -91,6 +97,7 @@ test(
         await documentAccess(c);
         await payments(c);
         await entitlements(c);
+        await exactMoney(c);
         c.summary();
       } finally {
         await h.close();
@@ -343,7 +350,7 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   const payment = {
     invoiceId: invoice.id,
     provider: 'stripe',
-    currency: 'SAR',
+    currency: 'EGP',
     amount: 42,
   };
   const pay = m.path + '/payments';
@@ -420,7 +427,22 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
     { ...wallet, currency: 'SAR' },
     400,
   );
-  const top = (await post('owner', tx + '/wallet-topup', wallet)).transaction;
+  await post('owner', tx + '/wallet-topup', { ...wallet, amount: 1.005 }, 400);
+  await post(
+    'owner',
+    tx + '/wallet-topup',
+    { ...wallet, amount: '1.005' },
+    400,
+  );
+  const top = (
+    await post('owner', tx + '/wallet-topup', {
+      ...wallet,
+      amount: '30.00',
+      metadata: { funding: 'wallet' },
+    })
+  ).transaction;
+  assert.equal(top.amountMinor, '3000');
+  assert.equal(top.metadata?.funding, undefined);
   assert.equal(top.currency, 'EGP');
   const paid = (await post('owner', tx + '/service-payment', service))
     .transaction;

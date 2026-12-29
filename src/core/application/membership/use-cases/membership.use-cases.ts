@@ -1,3 +1,4 @@
+import { units } from '../../../domain/payments/amount';
 import { serviceCodes } from '../entitlements/membership-quota';
 import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import type { AuthorizationActor } from '../../auth/authorization-actor';
@@ -272,7 +273,7 @@ export class ApplyCouponUseCase {
     actor: AuthorizationActor,
     membershipId: string,
     couponCode: string,
-  ): Promise<{ discountAmount: number }> {
+  ): Promise<{ discountAmount: number; redemptionId: string }> {
     return this.access.run(
       actor,
       membershipId,
@@ -307,19 +308,33 @@ export class ApplyCouponUseCase {
 
         // 5. Calculate discount
         const discountAmount = coupon.calculateDiscount(tier.price.amount);
+        if (
+          discountAmount <= 0 ||
+          discountAmount >= tier.price.amount ||
+          tier.price.currency !== 'EGP'
+        )
+          throw new BadRequestException(
+            'Discount needs a positive EGP balance',
+          );
 
         // 6. Create redemption record atomically
-        await tx.redemptions.create(
+        const saved = await tx.redemptions.create(
           MembershipCouponRedemption.create({
             membershipId,
             couponId: coupon.id,
+            terms: {
+              tierId: membership.tierId,
+              priceMinor: units(tier.price.amount),
+              currency: 'EGP',
+              discountAmountMinor: units(discountAmount),
+            },
           }),
         );
 
         // 7. Increment coupon usage atomically
         await tx.coupons.incrementUsage(coupon.id);
 
-        return { discountAmount };
+        return { discountAmount, redemptionId: saved.id };
       },
     );
   }
@@ -694,7 +709,7 @@ export class CreateMembershipTierUseCase {
       descriptionAr: dto.descriptionAr,
       price: Money.create({
         amount: dto.price,
-        currency: dto.currency || 'SAR',
+        currency: dto.currency || 'EGP',
       }),
       billingCycle: BillingCycle.fromValue(dto.billingCycle),
       quota: normalizedQuota,

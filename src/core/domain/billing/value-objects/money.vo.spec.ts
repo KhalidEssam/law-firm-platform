@@ -42,10 +42,10 @@ describe('Money Value Object', () => {
   });
 
   describe('fromAmount', () => {
-    it('should create money with default currency (SAR)', () => {
+    it('should create money with default currency (EGP)', () => {
       const money = Money.fromAmount(100);
       expect(money.amount).toBe(100);
-      expect(money.currency).toBe(CurrencyEnum.SAR);
+      expect(money.currency).toBe(CurrencyEnum.EGP);
     });
 
     it('should create money with specified currency', () => {
@@ -58,7 +58,7 @@ describe('Money Value Object', () => {
     it('should create zero money with default currency', () => {
       const money = Money.zero();
       expect(money.amount).toBe(0);
-      expect(money.currency).toBe(CurrencyEnum.SAR);
+      expect(money.currency).toBe(CurrencyEnum.EGP);
     });
 
     it('should create zero money with specified currency', () => {
@@ -284,6 +284,7 @@ describe('Money Value Object', () => {
         const money = Money.fromAmount(100, CurrencyEnum.SAR);
         expect(money.toJSON()).toEqual({
           amount: 100,
+          amountMinor: '10000',
           currency: 'SAR',
         });
       });

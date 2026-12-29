@@ -3,7 +3,7 @@ import {
   InvalidCaseTransition,
 } from '../../domain/litigation-case/entities/litigation-case.entity';
 import { Prisma, type PaymentSource, type PaymentIntent } from '@prisma/client';
-import { minor } from '../../domain/payments/gateway';
+import { major } from '../../domain/payments/amount';
 
 type Tx = Prisma.TransactionClient;
 export async function snapshot(
@@ -19,16 +19,15 @@ export async function snapshot(
   if (!active) return null;
   const where = { id: sourceId, subscriberId: userId, deletedAt: null };
   const build = (
-    amount: number | null,
+    amountMinor: bigint | null,
     currency: string | null,
     revision: unknown[],
     obligationId = sourceId,
     providerId?: string,
     quoteVersion?: number,
   ) => {
-    if (currency !== 'EGP' || amount === null) return null;
-    const amountMinor = minor(amount, currency);
-    if (!amountMinor) return null;
+    if (currency !== 'EGP' || amountMinor === null || amountMinor <= 0n)
+      return null;
     return {
       amountMinor,
       currency: 'EGP' as const,
@@ -60,7 +59,7 @@ export async function snapshot(
       });
       if (
         !p ||
-        p.amount !== p.invoice.amount ||
+        p.amountMinor !== p.invoice.amountMinor ||
         p.currency !== p.invoice.currency
       )
         return null;
@@ -74,12 +73,12 @@ export async function snapshot(
           purchase.paymentId !== p.id ||
           purchase.userId !== userId ||
           purchase.membershipId !== p.invoice.membershipId ||
-          purchase.amountMinor !== minor(p.amount, p.currency) ||
+          purchase.amountMinor !== p.amountMinor ||
           purchase.currency !== p.currency)
       )
         return null;
       return build(
-        p.amount,
+        p.amountMinor,
         p.currency,
         [p.updatedAt, p.invoice.updatedAt, p.invoice.membershipId],
         p.invoiceId,
@@ -109,7 +108,7 @@ export async function snapshot(
       });
       if (!o || (o.quoteValidUntil && o.quoteValidUntil <= new Date()))
         return null;
-      return build(o.quoteAmount, o.quoteCurrency, [
+      return build(o.quoteAmountMinor, o.quoteCurrency, [
         o.updatedAt,
         o.assignedProviderId,
         o.workflowStatus,
@@ -142,7 +141,7 @@ export async function snapshot(
         throw error;
       }
       return build(
-        l.quoteAmount,
+        l.quoteAmountMinor,
         l.quoteCurrency,
         [l.updatedAt, l.assignedProviderId, l.quoteVersion, l.quoteAcceptedAt],
         sourceId,
@@ -164,7 +163,7 @@ export async function snapshot(
         s.quote.validUntil <= new Date()
       )
         return null;
-      return build(s.quote.amount, s.quote.currency, [
+      return build(s.quote.amountMinor, s.quote.currency, [
         s.updatedAt,
         s.quote.id,
         s.quote.updatedAt,
@@ -232,7 +231,8 @@ export async function postSource(
     data: {
       userId,
       type: sourceType === 'membership' ? 'subscription' : 'service_payment',
-      amount: proof.amount.toNumber(),
+      amountMinor,
+      amount: major(amountMinor),
       currency,
       status: 'paid',
       reference: sourceId,

@@ -514,9 +514,17 @@ test('legacy and reassigned refund sources cannot be disclosed to the wrong paye
     transactionLogId: 'paid-other',
   });
   await patch('staff', 'refunds/' + id + '/approve');
-  await prisma.transactionLog.update({
-    where: { id: 'paid-other' },
-    data: { userId: 'limited' },
+  const reassign = { where: { id: 'paid-other' }, data: { userId: 'limited' } };
+  await assert.rejects(prisma.transactionLog.update(reassign), /immutable/);
+  // Simulate a historical mismatch only on the isolated fixture, before checking read protection.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(
+      'ALTER TABLE "TransactionLog" DISABLE TRIGGER "fin05_amountMinor"',
+    );
+    await tx.transactionLog.update(reassign);
+    await tx.$executeRawUnsafe(
+      'ALTER TABLE "TransactionLog" ENABLE TRIGGER "fin05_amountMinor"',
+    );
   });
   await get('other', 'refunds/' + id, 404);
   assert.equal((await get('other', 'refunds/user/other')).refunds.length, 0);

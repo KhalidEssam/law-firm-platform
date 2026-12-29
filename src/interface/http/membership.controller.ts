@@ -1,3 +1,4 @@
+import { units } from '../../core/domain/payments/amount';
 import type { MembershipTier } from '../../core/domain/membership/entities/membership-tier.entity';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
@@ -433,7 +434,10 @@ export class MembershipController {
   ): Promise<ApplyCouponResponseDto> {
     const result = await this.applyCoupon.execute(actor, id, dto.couponCode);
     return {
+      redemptionId: result.redemptionId,
+      currency: 'EGP',
       discountAmount: result.discountAmount,
+      discountAmountMinor: String(units(result.discountAmount)),
       message: 'Coupon applied successfully',
     };
   }
@@ -752,7 +756,7 @@ export class MembershipController {
       actor,
       usageId,
       dto.amount,
-      dto.currency || 'SAR',
+      dto.currency || 'EGP',
     );
     return { usage };
   }
@@ -1053,6 +1057,7 @@ export class MembershipController {
       description: tier.description ?? undefined,
       descriptionAr: tier.descriptionAr ?? undefined,
       price: tier.price.amount,
+      priceMinor: String(units(tier.price.amount)),
       currency: tier.price.currency,
       billingCycle: tier.billingCycle.value,
       quota: {
@@ -1074,6 +1079,7 @@ export class MembershipController {
       provider: payment.provider,
       providerTxnId: payment.providerTxnId,
       amount: payment.amount.amount,
+      amountMinor: String(units(payment.amount.amount)),
       currency: payment.amount.currency,
       status: payment.status,
       createdAt: payment.createdAt,

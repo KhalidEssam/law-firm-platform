@@ -88,6 +88,16 @@ export async function refundPurchase(
       ).revokedAt,
       null,
     );
+    const report = async () =>
+      (
+        await get(buyer, '/billing/transactions/user/' + s.userId + '/summary')
+      ).summary.byCurrency.find(
+        (b: { currency: string }) => b.currency === 'EGP',
+      );
+    const summary = await report();
+    assert.equal(summary.debitsMinor, '70575');
+    assert.equal(summary.refundsMinor, '10000');
+    assert.equal(summary.netMinor, '-60575');
     terms.amount -= 100;
   }
   const id = String((await post(buyer, base, terms)).refund.id);

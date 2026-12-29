@@ -1,3 +1,4 @@
+import { WalletService } from '../../core/application/billing/wallet.service';
 import { RefundService } from '../../core/application/billing/refunds/refund.service';
 import { RefundWorker } from '../../core/application/billing/refunds/refund.worker';
 import { REFUND_GATEWAY } from '../../core/application/billing/refunds/refund-policy';
@@ -116,6 +117,7 @@ import {
   ],
   controllers: [BillingController],
   providers: [
+    WalletService,
     RefundService,
     RefundWorker,
     { provide: REFUND_GATEWAY, useValue: null },

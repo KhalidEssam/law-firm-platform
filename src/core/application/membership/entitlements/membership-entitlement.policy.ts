@@ -104,20 +104,20 @@ export class MembershipEntitlementPolicy {
       s.verifiedAt > new Date()
     )
       throw new ConflictException('Unverified settlement');
-    const amount = Number(p.amountMinor) / 100;
+    const amountMinor = p.amountMinor;
     const paid = await tx.membershipPayment.findFirst({
       where: {
         id: p.paymentId,
         provider: 'paymob',
         providerTxnId: s.transactionId,
         status: 'paid',
-        amount,
+        amountMinor,
         currency: p.currency,
         invoice: {
           id: p.invoiceId,
           membershipId: p.membershipId,
           status: 'paid',
-          amount,
+          amountMinor,
           currency: p.currency,
         },
       },

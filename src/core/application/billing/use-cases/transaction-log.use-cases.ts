@@ -49,7 +49,7 @@ export class CreateSubscriptionPaymentUseCase {
         userId,
         amount: Money.create({
           amount: dto.amount,
-          currency: dto.currency ?? CurrencyEnum.SAR,
+          currency: dto.currency ?? CurrencyEnum.EGP,
         }),
         reference: dto.membershipId,
         metadata: {
@@ -113,7 +113,7 @@ export class CreateServicePaymentUseCase {
         userId,
         amount: Money.create({
           amount: dto.amount,
-          currency: dto.currency ?? CurrencyEnum.SAR,
+          currency: dto.currency ?? CurrencyEnum.EGP,
         }),
         reference: dto.serviceRequestId,
         metadata: {
@@ -454,6 +454,11 @@ function paymentMetadata(metadata?: Record<string, unknown>) {
           'transactionLogId',
           'originalTransactionId',
           'refundId',
+          'funding',
+          'settlementId',
+          'amountMinor',
+          'providerKey',
+          'environment',
         ].includes(key),
     ),
   );

@@ -28,9 +28,19 @@ export interface TransactionLogCountOptions {
 }
 
 export interface TransactionSummary {
-  totalCredits: number;
-  totalDebits: number;
-  netAmount: number;
+  currency: string | null;
+  byCurrency: {
+    currency: string;
+    creditsMinor: string;
+    debitsMinor: string;
+    refundsMinor: string;
+    topupsMinor: string;
+    netMinor: string;
+    transactionCount: number;
+  }[];
+  totalCredits: number | null;
+  totalDebits: number | null;
+  netAmount: number | null;
   transactionCount: number;
 }
 

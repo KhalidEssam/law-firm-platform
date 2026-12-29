@@ -96,7 +96,8 @@ export async function payments(c: Checks) {
     currency: 'EGP',
     status: 'paid',
   }).expect(400);
-  await start(await payment(1.005)).expect(404);
+  if (!process.argv.includes('--local-rollback'))
+    await assert.rejects(payment(1.005), /Invalid precision/);
   await start(await payment(10, 'SAR')).expect(404);
   const opened = await start(first, key);
   assert.equal(opened.status, 201, JSON.stringify(opened.body));

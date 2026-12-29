@@ -1,3 +1,4 @@
+import { major } from '../../../core/domain/payments/amount';
 // ============================================
 // PRISMA REFUND REPOSITORY
 // src/infrastructure/persistence/billing/prisma-refund.repository.ts
@@ -186,10 +187,9 @@ export class PrismaRefundRepository implements IRefundRepository {
       totalApproved: approved,
       totalRejected: rejected,
       totalProcessed: processed,
-      totalAmount:
-        Number(
-          totalAmount.find((x) => x.currency === 'EGP')?._sum.amountMinor ?? 0n,
-        ) / 100,
+      totalAmount: major(
+        totalAmount.find((x) => x.currency === 'EGP')?._sum.amountMinor ?? 0n,
+      ),
       byCurrency: totalAmount.map((t) => ({
         currency: t.currency,
         confirmedMinor: String(t._sum.amountMinor ?? 0n),
@@ -209,7 +209,7 @@ export class PrismaRefundRepository implements IRefundRepository {
       },
       _sum: { amountMinor: true },
     });
-    return Number(result._sum.amountMinor ?? 0n) / 100;
+    return major(result._sum.amountMinor ?? 0n);
   }
 
   async getPendingRefundAmount(userId?: string): Promise<number> {
@@ -227,7 +227,7 @@ export class PrismaRefundRepository implements IRefundRepository {
       },
       _sum: { amountMinor: true },
     });
-    return Number(result._sum.amountMinor ?? 0n) / 100;
+    return major(result._sum.amountMinor ?? 0n);
   }
 
   // ============================================

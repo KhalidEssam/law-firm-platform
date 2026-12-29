@@ -1,3 +1,5 @@
+import { ExactInput } from '../../payments/exact-input';
+import { IsIn } from 'class-validator';
 // ============================================
 // REFUND DTOs
 // src/core/application/billing/dto/refund.dto.ts
@@ -27,12 +29,14 @@ export class RequestRefundDto {
   @IsString()
   userId?: string;
 
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @ExactInput()
+  @IsNumber()
   @IsPositive()
   amount: number;
 
   @IsOptional()
   @IsString()
+  @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
   @IsString()

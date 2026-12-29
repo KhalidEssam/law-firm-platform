@@ -1,3 +1,15 @@
+import { sameCurrency, exactSum } from '../../../domain/payments/amount';
+import { BadRequestException } from '@nestjs/common';
+function usageCurrency(items: string[]) {
+  if (!items.length) return 'EGP';
+  try {
+    return sameCurrency(items);
+  } catch {
+    throw new BadRequestException(
+      'Separate usage by currency before invoicing',
+    );
+  }
+}
 import type { AuthorizationActor } from '../../auth/authorization-actor';
 import { BillingAccessPolicy } from '../policies/billing-access.policy';
 import { requireSource } from '../policies/billing-ownership.policy';
@@ -14,10 +26,7 @@ import {
   ServiceType,
 } from '../../membership/services/membership-integration.service';
 import { MembershipInvoice } from '../../../domain/billing/entities/membership-invoice.entity';
-import {
-  Money,
-  CurrencyEnum,
-} from '../../../domain/billing/value-objects/money.vo';
+import { Money } from '../../../domain/billing/value-objects/money.vo';
 
 // ============================================
 // DTOs
@@ -80,12 +89,11 @@ export class GetUnbilledServiceUsageSummaryUseCase {
       requestId: usage.getRelatedRequestId(),
       usedAt: usage.usedAt,
       chargedAmount: usage.chargedAmount || 0,
-      currency: usage.currency || 'SAR',
+      currency: usage.currency,
     }));
 
-    const totalUnbilledAmount = unbilledItems.reduce(
-      (sum, item) => sum + item.chargedAmount,
-      0,
+    const totalUnbilledAmount = exactSum(
+      unbilledItems.map((u) => u.chargedAmount),
     );
 
     return {
@@ -94,7 +102,7 @@ export class GetUnbilledServiceUsageSummaryUseCase {
       tierName: status.tierName || 'Unknown',
       unbilledItems,
       totalUnbilledAmount,
-      currency: 'SAR',
+      currency: usageCurrency(unbilledItems.map((u) => u.currency)),
     };
   }
 }
@@ -131,9 +139,8 @@ export class GenerateServiceUsageInvoiceUseCase {
       }
 
       // 3. Calculate total amount
-      const totalAmount = usageToInvoice.reduce(
-        (sum, usage) => sum + (usage.chargedAmount || 0),
-        0,
+      const totalAmount = exactSum(
+        usageToInvoice.map((u) => u.chargedAmount ?? 0),
       );
 
       if (totalAmount <= 0) {
@@ -147,7 +154,7 @@ export class GenerateServiceUsageInvoiceUseCase {
         invoiceNumber,
         amount: Money.create({
           amount: totalAmount,
-          currency: CurrencyEnum.SAR,
+          currency: usageCurrency(usageToInvoice.map((u) => u.currency)),
         }),
         dueDate: dto.dueDate,
       });
@@ -160,7 +167,7 @@ export class GenerateServiceUsageInvoiceUseCase {
           await db.usage.markAsBilled(
             usage.id,
             usage.chargedAmount,
-            usage.currency || 'SAR',
+            usage.currency,
           );
         }
       }
@@ -214,6 +221,7 @@ export class GetBillableUsageByServiceTypeUseCase {
 
     // Aggregate by service type
     const aggregated = {
+      currency: usageCurrency(unbilledUsage.map((u) => u.currency)),
       consultation: 0,
       legalOpinion: 0,
       litigation: 0,
@@ -224,23 +232,26 @@ export class GetBillableUsageByServiceTypeUseCase {
 
     for (const usage of unbilledUsage) {
       const amount = usage.chargedAmount || 0;
-      aggregated.total += amount;
+      aggregated.total = exactSum([aggregated.total, amount]);
 
       switch (usage.serviceId) {
         case ServiceType.CONSULTATION:
-          aggregated.consultation += amount;
+          aggregated.consultation = exactSum([aggregated.consultation, amount]);
           break;
         case ServiceType.LEGAL_OPINION:
-          aggregated.legalOpinion += amount;
+          aggregated.legalOpinion = exactSum([aggregated.legalOpinion, amount]);
           break;
         case ServiceType.LITIGATION:
-          aggregated.litigation += amount;
+          aggregated.litigation = exactSum([aggregated.litigation, amount]);
           break;
         case ServiceType.CALL:
-          aggregated.call += amount;
+          aggregated.call = exactSum([aggregated.call, amount]);
           break;
         case ServiceType.SERVICE_REQUEST:
-          aggregated.serviceRequest += amount;
+          aggregated.serviceRequest = exactSum([
+            aggregated.serviceRequest,
+            amount,
+          ]);
           break;
       }
     }
@@ -272,7 +283,7 @@ export class ProcessBatchServiceUsageBillingUseCase {
     daysUntilDue: number = 14,
   ): Promise<{
     processedCount: number;
-    totalInvoiced: number;
+    totalsMinor: Record<string, string>;
     invoiceIds: string[];
     errors: { membershipId: string; error: string }[];
   }> {
@@ -282,7 +293,7 @@ export class ProcessBatchServiceUsageBillingUseCase {
 
     const result = {
       processedCount: 0,
-      totalInvoiced: 0,
+      totalsMinor: {} as Record<string, string>,
       invoiceIds: [] as string[],
       errors: [] as { membershipId: string; error: string }[],
     };
@@ -304,7 +315,10 @@ export class ProcessBatchServiceUsageBillingUseCase {
 
           if (invoice) {
             result.processedCount++;
-            result.totalInvoiced += invoice.amount.amount;
+            const { currency, amountMinor } = invoice.amount;
+            result.totalsMinor[currency] = String(
+              BigInt(result.totalsMinor[currency] ?? 0) + amountMinor,
+            );
             result.invoiceIds.push(invoice.id);
           }
         } catch (error: unknown) {
@@ -384,7 +398,7 @@ export class GetCombinedBillingSummaryUseCase {
         itemCount: 0,
       },
       totalOwed: 0,
-      currency: 'SAR',
+      currency: 'EGP',
     };
 
     if (!status.membershipId) {
@@ -408,18 +422,17 @@ export class GetCombinedBillingSummaryUseCase {
       status.membershipId,
     );
     result.unbilledUsage.itemCount = unbilledUsage.length;
-    result.unbilledUsage.totalAmount = unbilledUsage.reduce(
-      (sum, u) => sum + (u.chargedAmount || 0),
-      0,
+    result.currency = usageCurrency([
+      ...unpaidInvoices.map((i) => i.amount.currency),
+      ...unbilledUsage.map((u) => u.currency),
+    ]);
+    result.unbilledUsage.totalAmount = exactSum(
+      unbilledUsage.map((u) => u.chargedAmount ?? 0),
     );
-
-    // Calculate total owed
-    const invoiceTotal = result.pendingInvoices.reduce(
-      (sum, inv) => sum + inv.amount,
-      0,
-    );
-    result.totalOwed = invoiceTotal + result.unbilledUsage.totalAmount;
-
+    result.totalOwed = exactSum([
+      result.unbilledUsage.totalAmount,
+      ...result.pendingInvoices.map((i) => i.amount),
+    ]);
     return result;
   }
 }

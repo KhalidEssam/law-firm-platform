@@ -297,6 +297,23 @@ export async function entitlements(c: Checks) {
   await callback(order, {}, 'duplicate');
   await worker.run();
   assert.deepEqual((await membership()).endDate, active.endDate);
+  const code = 'FIN05TEST';
+  await db.membershipCoupon.create({
+    data: {
+      code,
+      discountType: 'percentage',
+      discountValue: 10,
+      validFrom: new Date(Date.now() - 10000),
+      validUntil: new Date(Date.now() + 86400000),
+      maxRedemptions: 1,
+    },
+  });
+  const applied = await c.post(
+    buyer,
+    '/memberships/' + membershipId + '/coupons/apply',
+    { couponCode: code },
+  );
+  assert.equal(applied.discountAmount, 45);
   const renewKey = randomUUID();
   const renew = () => buy(buyer, 'renew', tier.id, renewKey);
   const renewals = isolated
@@ -306,7 +323,28 @@ export async function entitlements(c: Checks) {
   assert.equal(renewals[1].status, 201);
   assert.equal(renewals[0].body.id, renewals[1].body.id);
   const renewal = renewals[0].body;
-  assert.equal(renewal.amountMinor, '45000');
+  assert.equal(renewal.amountMinor, '40500');
+  const discount = await db.membershipCouponRedemption.findUniqueOrThrow({
+    where: { purchaseId: renewal.id },
+  });
+  assert.equal(discount.id, applied.redemptionId);
+  assert.equal(discount.discountAmountMinor, 4500n);
+  assert.equal(
+    (
+      await db.membershipInvoice.findUniqueOrThrow({
+        where: { id: renewal.invoiceId },
+      })
+    ).amountMinor,
+    40500n,
+  );
+  assert.equal(
+    (
+      await db.membershipPayment.findUniqueOrThrow({
+        where: { id: renewal.paymentId },
+      })
+    ).amountMinor,
+    40500n,
+  );
   const nextOrder = await orderFor(buyer, renewal.paymentId);
   await callback(nextOrder);
   await worker.run();

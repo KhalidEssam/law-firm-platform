@@ -33,9 +33,13 @@ export async function fingerprint(
   beforeEntitlements = false,
   beforeRefunds = false,
   beforeMethods = false,
+  beforeExact = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter(
+      (t) => !beforeExact || !['WalletAccount', 'WalletEntry'].includes(t),
+    )
     .filter((t) => !beforeMethods || !/^PaymentMethod.+/.test(t))
     .filter((t) => !beforeRefunds || t !== 'RefundEvent')
     .filter(
@@ -105,6 +109,33 @@ export async function database(
             await rehearseHistory(client, sql);
           if (name.endsWith('_fin04_methods'))
             await rehearseMethods(client, sql);
+          if (name.endsWith('_fin05_exact')) {
+            await client.query('BEGIN');
+            try {
+              await client.query(
+                `INSERT INTO "MembershipTier"(name,price,currency,"updatedAt") VALUES ('exact-old',19.99,'SAR',now()),('ambiguous-old',1.005,'EGP',now())`,
+              );
+              await client.query(sql);
+              const reconciliation = await client.query(
+                readFileSync(join(root, '../fin05-reconcile.sql'), 'utf8'),
+              );
+              assert.equal(
+                reconciliation.rows.find(
+                  (r: { finding: string }) => r.finding === 'unconverted',
+                ).affected,
+                '1',
+              );
+              const result = await client.query(
+                `SELECT currency,"priceMinor" FROM "MembershipTier" WHERE name IN ('exact-old','ambiguous-old') ORDER BY name`,
+              );
+              assert.deepEqual(result.rows, [
+                { currency: 'EGP', priceMinor: null },
+                { currency: 'SAR', priceMinor: '1999' },
+              ]);
+            } finally {
+              await client.query('ROLLBACK');
+            }
+          }
           await client.query(sql);
         }
       } finally {
@@ -178,6 +209,11 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"PaymentMethodEvent"') IS NOT NULL AS ready`
     )[0].ready;
+    const exactPending = !(
+      await db.$queryRawUnsafe<{ ready: boolean }[]>(
+        'SELECT to_regclass(\'"WalletAccount"\') IS NOT NULL AS ready',
+      )
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
@@ -187,6 +223,7 @@ export async function database(
       entitlementsPending,
       refundPending,
       methodsPending,
+      exactPending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -300,6 +337,20 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          if (exactPending) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261230110000_fin05_exact/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(/;(?=(?:[^$]*\$fin\$[^$]*\$fin\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -345,6 +396,7 @@ export async function database(
         entitlementsPending,
         refundPending,
         methodsPending,
+        exactPending,
       ),
       before,
     );

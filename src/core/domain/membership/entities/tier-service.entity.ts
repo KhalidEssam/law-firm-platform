@@ -1,3 +1,4 @@
+import { discount, major, units } from '../../payments/amount';
 // src/core/domain/membership/entities/tier-service.entity.ts
 
 import crypto from 'crypto';
@@ -90,7 +91,8 @@ export class TierService {
   /** Calculate discounted price */
   calculateDiscountedPrice(basePrice: number): number {
     if (this.discountPercent <= 0) return basePrice;
-    return basePrice * (1 - this.discountPercent / 100);
+    const n = units(basePrice);
+    return major(n - discount(n, this.discountPercent));
   }
 
   /** Update quota settings */

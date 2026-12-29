@@ -113,11 +113,14 @@ export interface IMembershipPaymentRepository {
   ): Promise<MembershipPayment>;
 
   // Analytics
-  getTotalRevenue(options?: {
-    startDate?: Date;
-    endDate?: Date;
-    tierId?: number;
-  }): Promise<number>;
+  getTotalRevenue(options?: { startDate?: Date; endDate?: Date }): Promise<
+    {
+      currency: string;
+      grossMinor: string;
+      refundMinor: string;
+      netMinor: string;
+    }[]
+  >;
   getPaymentStats(options?: { startDate?: Date; endDate?: Date }): Promise<{
     total: number;
     completed: number;

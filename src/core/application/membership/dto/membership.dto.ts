@@ -1,3 +1,4 @@
+import { ExactInput } from '../../payments/exact-input';
 // ============================================
 // MEMBERSHIP DTOs
 // core/application/membership/dto/
@@ -223,6 +224,7 @@ export class ReactivateMembershipRequestDto {
 }
 
 export class BillMembershipUsageDto {
+  @ExactInput()
   @IsNumber()
   @Min(0)
   amount: number;
@@ -248,6 +250,7 @@ export class TierServiceTermsDto {
   rolloverUnused?: boolean;
 
   @IsOptional()
+  @ExactInput()
   @IsNumber()
   @Min(0)
   @Max(100)
@@ -292,6 +295,7 @@ export class CreateMembershipTierDto {
   @IsString()
   descriptionAr?: string;
 
+  @ExactInput()
   @IsNumber()
   @Min(0)
   price: number;
@@ -300,7 +304,7 @@ export class CreateMembershipTierDto {
   @IsOptional()
   @IsString()
   @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
-  currency?: string; // 👈 Make optional with default 'SAR'
+  currency?: string;
 
   @IsString()
   @IsEnum(['monthly', 'quarterly', 'yearly'])
@@ -345,6 +349,7 @@ export class UpdateMembershipTierDto {
   descriptionAr?: string;
 
   @IsOptional()
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   price?: number;
@@ -408,6 +413,7 @@ export class CreateCouponDto {
   @IsString()
   code: string;
 
+  @ExactInput()
   @IsNumber()
   @Min(1)
   @Max(100)
@@ -436,6 +442,7 @@ export class UpdateCouponDto {
   code?: string;
 
   @IsOptional()
+  @ExactInput()
   @IsNumber()
   @Min(1)
   @Max(100)
@@ -469,6 +476,7 @@ export class CreatePaymentDto {
   @IsEnum(['paymob', 'moyasar', 'hyperpay', 'stripe', 'paypal'])
   provider: 'paymob' | 'moyasar' | 'hyperpay' | 'stripe' | 'paypal' = 'paymob';
 
+  @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
@@ -576,6 +584,7 @@ export class MembershipTierResponseDto {
   description?: string;
   descriptionAr?: string;
   price: number;
+  priceMinor?: string;
   currency: string;
   billingCycle: string;
   quota?: Pick<
@@ -604,6 +613,7 @@ export class PaymentResponseDto {
   provider: string;
   providerTxnId?: string;
   amount: number;
+  amountMinor?: string;
   currency: string;
   status: string;
   createdAt: Date;
@@ -622,6 +632,9 @@ export class CouponResponseDto {
 }
 
 export class ApplyCouponResponseDto {
+  redemptionId: string;
+  currency: string;
   discountAmount: number;
+  discountAmountMinor?: string;
   message: string;
 }

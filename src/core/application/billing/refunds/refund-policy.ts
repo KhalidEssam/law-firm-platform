@@ -1,3 +1,4 @@
+import { formatUnits } from '../../../domain/payments/amount';
 import {
   ConflictException,
   ForbiddenException,
@@ -90,7 +91,7 @@ export async function capture(tx: Tx, id: string, userId: string) {
   });
   if (!s) throw new NotFoundException();
   const { intent: i, attempt: a } = s;
-  const amount = Number(s.amountMinor) / 100;
+  const amount = formatUnits(s.amountMinor);
   if (
     !a.orderId ||
     !s.transactionId ||
@@ -117,7 +118,7 @@ export async function capture(tx: Tx, id: string, userId: string) {
       id: s.ledgerId,
       userId,
       reference: i.sourceId,
-      amount,
+      amountMinor: s.amountMinor,
       currency: s.currency,
       type: s.sourceType === 'membership' ? 'subscription' : 'service_payment',
       status: { in: ['paid', 'partially_refunded'] },
@@ -141,13 +142,13 @@ export async function capture(tx: Tx, id: string, userId: string) {
         where: {
           id: i.sourceId,
           invoiceId: s.obligationId,
-          amount,
+          amountMinor: s.amountMinor,
           currency: s.currency,
           provider: s.provider,
           providerTxnId: s.transactionId,
           status: original.status,
           invoice: {
-            amount,
+            amountMinor: s.amountMinor,
             currency: s.currency,
             status: 'paid',
             membership: { userId },

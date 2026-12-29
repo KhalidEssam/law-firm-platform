@@ -39,7 +39,8 @@ export interface LitigationCaseStatistics {
   byStatus: Record<string, number>;
   byType: Record<string, number>;
   byPaymentStatus: Record<string, number>;
-  revenueByCurrency: Record<string, number>;
+  revenueByCurrency: Record<string, number | null>;
+  revenueMinorByCurrency: Record<string, string>;
   totalRevenue: number | null;
   averageRevenue: number | null;
   activeCount: number;

@@ -1,3 +1,4 @@
+import { major } from '../../../core/domain/payments/amount';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { IMembershipCouponRedemptionRepository } from '../../../core/domain/membership/repositories/membership-coupon-redemption.repository';
@@ -12,6 +13,7 @@ export class PrismaMembershipCouponRedemptionRepository
   async create(
     redemption: MembershipCouponRedemption,
   ): Promise<MembershipCouponRedemption> {
+    if (!redemption.terms) throw new Error('Discount evidence required');
     // Get the coupon details first to calculate the discount amount
     const coupon = await this.prisma.membershipCoupon.findUnique({
       where: { id: redemption.couponId },
@@ -26,7 +28,8 @@ export class PrismaMembershipCouponRedemptionRepository
         couponId: redemption.couponId,
         membershipId: redemption.membershipId,
         redeemedAt: redemption.redeemedAt,
-        discountAmount: 0, // This will be updated later when applying to invoice
+        ...redemption.terms,
+        discountAmount: major(redemption.terms.discountAmountMinor),
       },
     });
 
@@ -40,10 +43,7 @@ export class PrismaMembershipCouponRedemptionRepository
       },
     });
 
-    return MembershipCouponRedemption.create({
-      membershipId: created.membershipId,
-      couponId: created.couponId,
-    });
+    return MembershipCouponRedemption.rehydrate(created);
   }
 
   async hasUserRedeemedCoupon(
