@@ -1,0 +1,8 @@
+# Requires Compose 2.24.4+ to replace the local loopback mapping.
+services:
+  gateway:
+    environment:
+      STAGING_ADDRESS: api-staging.rwaq.app
+    ports: !override
+      - "80:80"
+      - "443:443"

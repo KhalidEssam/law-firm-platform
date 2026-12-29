@@ -99,6 +99,7 @@ export class WhatsAppService
   }
 
   private async connectToWhatsApp(): Promise<void> {
+    if (process.env.WHATSAPP_ENABLED === 'false') return;
     if (this.isConnecting) {
       return;
     }

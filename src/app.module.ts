@@ -48,7 +48,11 @@ import { DocumentModule } from './infrastructure/modules/document.module';
       envFilePath: ['.env.local', '.env'],
     }),
     // Scheduling for cron jobs (SLA checks, etc.)
-    ScheduleModule.forRoot(),
+    ScheduleModule.forRoot(
+      process.env.SCHEDULED_JOBS_ENABLED === 'false'
+        ? { cronJobs: false, intervals: false, timeouts: false }
+        : {},
+    ),
     ThrottlerModule.forRoot([
       {
         ttl: 60000,

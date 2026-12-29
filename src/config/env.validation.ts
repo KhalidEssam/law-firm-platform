@@ -1,3 +1,5 @@
+// This module loads before Nest. Record numeric types for string environment values.
+import 'reflect-metadata';
 import { auth0Config } from './auth0';
 import { plainToInstance } from 'class-transformer';
 import {

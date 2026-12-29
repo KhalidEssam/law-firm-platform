@@ -1,0 +1,88 @@
+# Local preview by default. Use the Lightsail override for the public endpoint.
+x-runtime: &runtime
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    <<: *runtime
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: target_staging
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "target_staging", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  migrate:
+    <<: *runtime
+    image: ${STAGING_IMAGE:?required}
+    pull_policy: never
+    command: ["sh", "-ec", "./node_modules/.bin/prisma migrate deploy && node catalog.cjs"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?required}@db:5432/target_staging
+      APP_PASSWORD: ${APP_PASSWORD:?required}
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  api:
+    <<: *runtime
+    image: ${STAGING_IMAGE:?required}
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgresql://preview:${APP_PASSWORD:?required}@db:5432/target_staging
+      AUTH0_DOMAIN: https://rwaq.eu.auth0.com
+      AUTH0_AUDIENCE: urn:target-firm:api
+      AUTH0_ALLOWED_CLIENT_IDS: staging-disabled
+      CORS_ORIGIN: https://target-firm.rwaq.app
+      MAIL_HOST: 127.0.0.1
+      SCHEDULED_JOBS_ENABLED: "false"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    networks: [data, frontend]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  gateway:
+    <<: *runtime
+    image: caddy:2-alpine
+    environment:
+      STAGING_ADDRESS: ":80"
+    ports:
+      - "127.0.0.1:18082:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    networks: [frontend, public]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  data:
+    internal: true
+  frontend:
+    internal: true
+  public: {}
+
+volumes:
+  pgdata:
+  certificates:

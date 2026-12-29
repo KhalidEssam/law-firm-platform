@@ -1,0 +1,22 @@
+{$STAGING_ADDRESS} {
+	header {
+		-Server
+		X-Robots-Tag "noindex, nofollow"
+		Cache-Control "no-store"
+	}
+
+	# Public catalog preview only. Leave login and all mutations disconnected.
+	@preview {
+		method GET HEAD OPTIONS
+		path /health/live /health/ready /memberships/tiers /specializations /specializations/active /specializations/categories /users/me
+	}
+	handle @preview {
+		reverse_proxy api:3000 {
+			header_up -Authorization
+			header_up -Cookie
+		}
+	}
+	handle {
+		respond 404
+	}
+}
