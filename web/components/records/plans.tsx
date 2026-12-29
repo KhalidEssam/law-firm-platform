@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { translate } from '@/lib/content';
-import { api as catalog } from '@/lib/api';
+import { publicCatalog } from '@/lib/api';
 import { size, ensure } from '@/lib/records/api';
 import { allowed } from '@/lib/portal/access';
 import { reference } from '@/lib/portal/records';
@@ -124,7 +124,7 @@ export async function plans({
     );
   }
   const [tier, extra] = await Promise.all([
-    catalog.detail(m.tierId),
+    publicCatalog().detail(m.tierId),
     rights.extended ? api.plan(m, page) : null,
   ]);
   const planName = tier.ok

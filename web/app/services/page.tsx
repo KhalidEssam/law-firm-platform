@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { publicCatalog } from '@/lib/api';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { Intro, Reading, ContactBand } from '@/components/public';
@@ -6,6 +8,43 @@ import { services, translate } from '@/lib/content';
 export async function generateMetadata() {
   return { title: translate(await language())('Services', 'الخدمات') };
 }
+async function PracticeAreas({ lang }: { lang: 'en' | 'ar' }) {
+  const tr = translate(lang);
+  const result = await publicCatalog().specializations();
+  if (!result.ok)
+    return (
+      <p role="status">
+        {tr(
+          'Practice areas are currently unavailable.',
+          'التخصصات غير متاحة حاليًا.',
+        )}{' '}
+        <Link className="text-link" href="/services">
+          {tr('Try again', 'حاول مجددًا')}
+        </Link>
+      </p>
+    );
+  if (!result.data.data.length)
+    return (
+      <p>
+        {tr('No practice areas listed yet.', 'لا توجد تخصصات منشورة حاليًا.')}
+      </p>
+    );
+  return (
+    <ul>
+      {result.data.data.map((area) => {
+        const description =
+          lang === 'ar' ? area.descriptionAr : area.description;
+        return (
+          <li key={area.id}>
+            <h3>{lang === 'ar' ? area.nameAr : area.name}</h3>
+            {description && <p>{description}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default async function Services() {
   const lang = await language(),
     tr = translate(lang);
@@ -41,6 +80,20 @@ export default async function Services() {
             </Link>
           ))}
         </div>
+        {process.env.PUBLIC_CATALOG_PREVIEW === 'true' && (
+          <section className="practice-areas">
+            <h2>{tr('Practice areas', 'التخصصات القانونية')}</h2>
+            <Suspense
+              fallback={
+                <p role="status">
+                  {tr('Loading practice areas…', 'جارٍ تحميل التخصصات…')}
+                </p>
+              }
+            >
+              <PracticeAreas lang={lang} />
+            </Suspense>
+          </section>
+        )}
       </Reading>
       <ContactBand lang={lang} />
     </>

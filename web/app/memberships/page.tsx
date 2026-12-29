@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, BookMarked } from 'lucide-react';
-import { api } from '@/lib/api';
+import { publicCatalog } from '@/lib/api';
 import { Intro, ContactBand, Reading } from '@/components/public';
 import { Price, tierCopy, Unavailable } from '@/components/plans';
 import { translate } from '@/lib/content';
@@ -11,7 +11,7 @@ export async function generateMetadata() {
 export default async function Plans() {
   const lang = await language(),
     tr = translate(lang);
-  const result = await api.list();
+  const result = await publicCatalog().list();
   return (
     <>
       <Intro

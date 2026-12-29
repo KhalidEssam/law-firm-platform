@@ -10,6 +10,7 @@ const tier = {
   name: 'Fixture tier',
   nameAr: 'خطة اختبار',
   price: 21.75,
+  priceMinor: '2175',
   currency: 'EGP',
   billingCycle: 'quarterly',
   quota: { consultationsPerMonth: 0 },

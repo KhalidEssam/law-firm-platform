@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3011",
     "build": "next build",
+    "build:staging": "opennextjs-cloudflare build --config wrangler.staging.jsonc",
+    "deploy:staging": "opennextjs-cloudflare deploy --config wrangler.staging.jsonc",
     "build:worker": "opennextjs-cloudflare build",
     "preview:worker": "opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare deploy",

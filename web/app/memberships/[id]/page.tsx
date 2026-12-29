@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, BookMarked } from 'lucide-react';
-import { api } from '@/lib/api';
+import { publicCatalog } from '@/lib/api';
 import { tierId } from '@/lib/catalog';
 import { Intro, ContactBand, Reading } from '@/components/public';
 import { Price, tierCopy, Unavailable, Limits } from '@/components/plans';
@@ -23,7 +23,7 @@ async function Services({
 }) {
   const tr = translate(lang);
   const href = '/memberships/' + id;
-  const result = await api.services(id);
+  const result = await publicCatalog().services(id);
   if (!result.ok)
     return <Unavailable status={result.status} lang={lang} href={href} />;
   if (!result.data.length)
@@ -33,7 +33,7 @@ async function Services({
       </p>
     );
   const active = result.data.find((row) => row.serviceId === selected);
-  const quota = active ? await api.quota(id, active) : null;
+  const quota = active ? await publicCatalog().quota(id, active) : null;
   return (
     <>
       {result.data.map((item) => {
@@ -45,8 +45,14 @@ async function Services({
         return (
           <div className="service-limit" key={item.serviceId}>
             <p>
-              {tr('Service reference', 'مرجع الخدمة')}{' '}
-              <bdi>{item.serviceId}</bdi>
+              {item.serviceId === 'consultation' ? (
+                tr('Legal consultation', 'استشارة قانونية')
+              ) : (
+                <>
+                  {tr('Service reference', 'مرجع الخدمة')}{' '}
+                  <bdi>{item.serviceId}</bdi>
+                </>
+              )}
             </p>
             {item.discountPercent > 0 && (
               <p>
@@ -126,7 +132,7 @@ export default async function Detail({
   if (!id) notFound();
   const lang = await language(),
     tr = translate(lang);
-  const result = await api.detail(id);
+  const result = await publicCatalog().detail(id);
   const back = (
     <Link className="text-link" href="/memberships">
       <ArrowLeft size={18} />

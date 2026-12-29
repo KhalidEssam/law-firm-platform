@@ -9,6 +9,7 @@ export const plan = z.object({
   description: z.string().optional(),
   descriptionAr: z.string().optional(),
   price: z.number().nonnegative(),
+  priceMinor: z.string().regex(/^(0|[1-9]\d{0,18})$/),
   currency: z.string().regex(/^[A-Z]{3}$/),
   billingCycle: z.enum(['monthly', 'quarterly', 'yearly']),
   quota: z
@@ -42,12 +43,21 @@ export function tierId(raw: string) {
     : null;
 }
 export function formatPrice(tier: Tier, lang: 'en' | 'ar') {
-  return new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en', {
+  const minor = BigInt(tier.priceMinor);
+  const locale = lang === 'ar' ? 'ar-EG' : 'en';
+  const fraction = new Intl.NumberFormat(locale, {
+    minimumIntegerDigits: 2,
+  }).format(minor % 100n);
+  return new Intl.NumberFormat(locale, {
     style: 'currency',
     currencyDisplay: 'code',
     currency: tier.currency,
-    maximumFractionDigits: 10,
-  }).format(tier.price);
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+    .formatToParts(minor / 100n)
+    .map((part) => (part.type === 'fraction' ? fraction : part.value))
+    .join('');
 }
 export function catalog(origin: string, request: typeof fetch = fetch) {
   async function read<T>(
@@ -69,12 +79,14 @@ export function catalog(origin: string, request: typeof fetch = fetch) {
           ))
       )
         return { ok: false, status: 503 };
-      const response = await request(url.origin + '/memberships/tiers' + path, {
+      const response = await request(url.origin + path, {
         cache: 'no-store',
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000),
         headers: { Accept: 'application/json' },
       });
+      if (response.status >= 300 && response.status < 400)
+        return { ok: false, status: 502 };
       if (!response.ok) return { ok: false, status: response.status };
       const parsed = schema.safeParse(await response.json());
       return parsed.success
@@ -85,16 +97,32 @@ export function catalog(origin: string, request: typeof fetch = fetch) {
     }
   }
   return {
+    specializations: () =>
+      read(
+        '/specializations/active',
+        z.object({
+          data: z.array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().trim().min(1),
+              nameAr: z.string().trim().min(1),
+              description: z.string().nullish(),
+              descriptionAr: z.string().nullish(),
+            }),
+          ),
+          total: count,
+        }),
+      ),
     list: () =>
       read(
-        '',
+        '/memberships/tiers',
         z
           .object({ tiers: z.array(plan) })
           .transform(({ tiers }) => tiers.filter((t) => t.isActive)),
       ),
     async detail(n: number): Promise<Result<Tier>> {
       const result = await read(
-        '/' + n,
+        '/memberships/tiers/' + n,
         z.object({ tier: plan }).transform(({ tier }) => tier),
       );
       if (result.ok && (!result.data.isActive || result.data.id !== n))
@@ -103,14 +131,18 @@ export function catalog(origin: string, request: typeof fetch = fetch) {
     },
     services: (n: number) =>
       read(
-        '/' + n + '/services',
+        '/memberships/tiers/' + n + '/services',
         z
           .object({ tierServices: z.array(service) })
           .transform((r) => r.tierServices),
       ),
     quota: (n: number, item: z.infer<typeof service>) =>
       read(
-        '/' + n + '/services/' + encodeURIComponent(item.serviceId) + '/quota',
+        '/memberships/tiers/' +
+          n +
+          '/services/' +
+          encodeURIComponent(item.serviceId) +
+          '/quota',
         z.object({ quota: allowance.nullable() }).transform((r) => r.quota),
       ),
   };

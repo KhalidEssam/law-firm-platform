@@ -36,6 +36,14 @@ export default async function Layout({
         <a href="#main" className="skip">
           {tr('Skip to content', 'تخطّ إلى المحتوى')}
         </a>
+        {process.env.PUBLIC_CATALOG_PREVIEW === 'true' && (
+          <aside className="preview-label">
+            {tr(
+              'Staging preview · Sample plans and prices · Sign-in disabled',
+              'نسخة تجريبية · الخطط والأسعار للتجربة فقط · تسجيل الدخول غير متاح',
+            )}
+          </aside>
+        )}
         <Header
           signedIn={!!current && !current.expired}
           lang={lang}

@@ -9,6 +9,7 @@ const tier: Tier = {
   id: 7,
   name: 'Test tier',
   price: 21.75,
+  priceMinor: '2175',
   currency: 'EGP',
   quota: {},
   billingCycle: 'quarterly',
@@ -76,10 +77,13 @@ test('invalid or missing price never becomes a free plan', async () => {
       status: 502,
     });
   }
-  assert.deepEqual(await mock({ tiers: [{ ...tier, price: 0 }] }).list(), {
-    ok: true,
-    data: [{ ...tier, price: 0 }],
-  });
+  assert.deepEqual(
+    await mock({ tiers: [{ ...tier, price: 0, priceMinor: '0' }] }).list(),
+    {
+      ok: true,
+      data: [{ ...tier, price: 0, priceMinor: '0' }],
+    },
+  );
 });
 test('no redirects, credentials, private fields or fallback caching on the four GETs', async () => {
   const calls: string[] = [];
@@ -99,7 +103,7 @@ test('no redirects, credentials, private fields or fallback caching on the four 
     calls.push(String(url));
     assert.equal(init?.method ?? 'GET', 'GET');
     assert.equal(init?.cache, 'no-store');
-    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.redirect, 'manual');
     assert.deepEqual(init?.headers, { Accept: 'application/json' });
     return Response.json(responses.shift());
   });
@@ -153,4 +157,56 @@ test('API denial, network failure and malformed envelopes do not leak details', 
     assert.equal(called, false);
     assert.equal(result.ok, false);
   }
+});
+test('exact minor units, including fractional zeros and values above Number precision', async () => {
+  for (const priceMinor of [undefined, '000', '-1', '3.4', 33, '1e5']) {
+    assert.deepEqual(await mock({ tiers: [{ ...tier, priceMinor }] }).list(), {
+      ok: false,
+      status: 502,
+    });
+  }
+  assert.match(formatPrice({ ...tier, priceMinor: '5' }, 'en'), /0\.05/);
+  assert.match(
+    formatPrice({ ...tier, priceMinor: '900719925474099301' }, 'en'),
+    /9,007,199,254,740,993\.01/,
+  );
+  assert.match(formatPrice({ ...tier, priceMinor: '12340' }, 'ar'), /١٢٣٫٤٠/);
+});
+test('specializations select public bilingual fields and handle empty and malformed results', async () => {
+  const row = {
+    id: 'a',
+    name: 'Contracts',
+    nameAr: 'العقود',
+    description: null,
+  };
+  const client = catalog(base, async (url, init) => {
+    assert.equal(String(url), base + '/specializations/active');
+    assert.deepEqual(init?.headers, { Accept: 'application/json' });
+    return Response.json({ data: [{ ...row, private: 'ignored' }], total: 1 });
+  });
+  assert.deepEqual(await client.specializations(), {
+    ok: true,
+    data: { data: [row], total: 1 },
+  });
+  assert.deepEqual(await mock({ data: [], total: 0 }).specializations(), {
+    ok: true,
+    data: { data: [], total: 0 },
+  });
+  assert.deepEqual(await mock({ data: [{}], total: 1 }).specializations(), {
+    ok: false,
+    status: 502,
+  });
+});
+test('rejects upstream redirects without following them', async () => {
+  let calls = 0;
+  const client = catalog(base, async (_, init) => {
+    calls++;
+    assert.equal(init?.redirect, 'manual');
+    return new Response(null, {
+      status: 302,
+      headers: { Location: 'https://unrelated.invalid' },
+    });
+  });
+  assert.deepEqual(await client.list(), { ok: false, status: 502 });
+  assert.equal(calls, 1);
 });

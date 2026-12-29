@@ -560,3 +560,30 @@ body:has(.landing, .intro) nav a[aria-current]::after {
     gap: 14px;
   }
 }
+.preview-label {
+  background: #e6bc76;
+  color: #06182a;
+  padding: 0.55rem 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.practice-areas {
+  margin-block-start: 3.5rem;
+  border-block-start: 1px solid var(--gold);
+  padding-block-start: 2rem;
+}
+.practice-areas ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  list-style: none;
+  padding: 0;
+  gap: 1.5rem;
+}
+.practice-areas li {
+  border-inline-start: 2px solid var(--gold);
+  padding-inline-start: 1rem;
+}
+.practice-areas li p {
+  margin: 0.5rem 0 0;
+}
