@@ -14,6 +14,12 @@ export default defineConfig({
     { command: 'node tests/fixture.mjs', url: api + '/ready' },
     {
       command:
+        'node --import ./tests/issuer.mjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3124',
+      url: 'http://127.0.0.1:3124',
+      env: { NEXT_TELEMETRY_DISABLED: '1', AUTH0_MODE: 'identity-only' },
+    },
+    {
+      command:
         'node --import ./tests/issuer.mjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3123',
       url: 'http://127.0.0.1:3123',
       env: { NEXT_TELEMETRY_DISABLED: '1' },

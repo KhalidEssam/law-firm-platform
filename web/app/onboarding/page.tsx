@@ -1,3 +1,6 @@
+import { redirect } from 'next/navigation';
+import { identityOnly, loginSession } from '@/lib/auth/session';
+import { Call } from '@/components/common';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -12,7 +15,12 @@ import { currentAccount } from '@/lib/auth/self';
 import { allowed } from '@/lib/portal/access';
 import { translate, findService } from '@/lib/content';
 import { language } from '@/lib/locale';
-import { Account, AccountError, Badge } from '@/components/account';
+import {
+  Account,
+  AccountError,
+  Badge,
+  ClientFrame,
+} from '@/components/account';
 export async function generateMetadata() {
   return { title: translate(await language())('My account', 'حسابي') };
 }
@@ -24,6 +32,36 @@ export default async function Onboarding({
   const lang = await language(),
     tr = translate(lang);
   const service = findService((await searchParams).service);
+  if (identityOnly) {
+    const current = await loginSession();
+    if (!current) redirect('/sign-in');
+    if (current.expired) redirect('/session-expired');
+    return (
+      <ClientFrame
+        lang={lang}
+        title={tr('You’re signed in', 'أنت مسجّل الدخول')}
+      >
+        <div className="wrap account">
+          <section className="panel">
+            <h2>{tr('Account services', 'خدمات الحساب')}</h2>
+            <p>
+              {tr(
+                'Your sign-in was successful. Online requests and account records are not available yet. No request has been submitted.',
+                'تم تسجيل الدخول بنجاح. الطلبات الإلكترونية وسجلات الحساب غير متاحة بعد. لم يتم إرسال أي طلب.',
+              )}
+            </p>
+            <p>
+              {tr(
+                'For help with a legal matter, call the firm.',
+                'للمساعدة في مسألة قانونية، اتصل بالمكتب.',
+              )}
+            </p>
+            <Call />
+          </section>
+        </div>
+      </ClientFrame>
+    );
+  }
   const result = await currentAccount();
   if (!result.ok) return <AccountError lang={lang} status={result.status} />;
   const { user } = result;

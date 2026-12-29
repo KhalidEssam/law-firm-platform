@@ -4,7 +4,7 @@ import { Call } from '@/components/common';
 import { Intro, Reading } from '@/components/public';
 import { SignOut } from '@/components/account';
 import { findService, translate } from '@/lib/content';
-import { auth, session } from '@/lib/auth/session';
+import { auth, identityOnly, loginSession } from '@/lib/auth/session';
 import { onboardingPath } from '@/lib/auth/config';
 import { language } from '@/lib/locale';
 export async function generateMetadata() {
@@ -18,7 +18,7 @@ export default async function SignIn({
   const lang = await language(),
     tr = translate(lang),
     item = findService((await searchParams).service);
-  const current = await session();
+  const current = await loginSession();
   const suffix = item ? '?service=' + item.slug : '';
   return (
     <>
@@ -28,10 +28,15 @@ export default async function SignIn({
         text={
           item
             ? item[lang].title
-            : tr(
-                'Access your requests, messages and account settings.',
-                'اطّلع على طلباتك ورسائلك وإعدادات حسابك.',
-              )
+            : identityOnly
+              ? tr(
+                  'Sign in to Target firm LLC.',
+                  'سجّل الدخول إلى Target firm LLC.',
+                )
+              : tr(
+                  'Access your requests, messages and account settings.',
+                  'اطّلع على طلباتك ورسائلك وإعدادات حسابك.',
+                )
         }
       />
       <Reading>
@@ -59,10 +64,15 @@ export default async function SignIn({
                 : tr('Continue to your account', 'الدخول إلى حسابك')}
             </h2>
             <p>
-              {tr(
-                'You’ll sign in on a separate page. Your first visit may create a profile with the firm.',
-                'ستسجل الدخول في صفحة منفصلة. قد يتم إنشاء ملف شخصي لك لدى المكتب في زيارتك الأولى.',
-              )}
+              {identityOnly
+                ? tr(
+                    'You can sign in now. Requests and account services are not connected yet.',
+                    'يمكنك تسجيل الدخول الآن. خدمات الحساب والطلبات غير متاحة بعد.',
+                  )
+                : tr(
+                    'You’ll sign in on a separate page. Your first visit may create a profile with the firm.',
+                    'ستسجل الدخول في صفحة منفصلة. قد يتم إنشاء ملف شخصي لك لدى المكتب في زيارتك الأولى.',
+                  )}
             </p>
             {item && (
               <p>

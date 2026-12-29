@@ -15,11 +15,11 @@ import { Intro, Reading } from './public';
 import { Skyline } from './public-motion';
 import '@/app/client.css';
 import { translate, type Language } from '@/lib/content';
-import { session } from '@/lib/auth/session';
+import { loginSession } from '@/lib/auth/session';
 import type { ReactNode } from 'react';
 
 export async function SignOut({ lang }: { lang: Language }) {
-  const current = await session();
+  const current = await loginSession();
   if (!current) return null;
   return (
     <form action="/sign-out" method="post">
@@ -182,7 +182,7 @@ export async function AccessHelp({
   retry?: boolean;
 }) {
   const tr = translate(lang);
-  const current = await session();
+  const current = await loginSession();
   return (
     <>
       <Intro icon={ShieldCheck} title={heading} text={description} />

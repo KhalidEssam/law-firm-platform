@@ -4,7 +4,7 @@ The Next.js App Router site covers the seven frontend milestones in the [page an
 
 ## Public deployment
 
-[Target firm LLC on Cloudflare Workers](undefined/) serves the public site with the catalog fallback and online sign-in disabled. It uses the Next.js server through [OpenNext](https://opennext.js.org/cloudflare/get-started) for language switching, routing and access checks. No backend or credentials are included in this release.
+[Target firm LLC on Cloudflare Workers](https://target-firm-web.khaledesam384.workers.dev/) serves the public site with Auth0 hosted sign-in and the catalog fallback. The signed-in landing screen keeps private records and workspace access disabled until the law-firm API is connected. It uses the Next.js server through [OpenNext](https://opennext.js.org/cloudflare/get-started) for language switching, routing and access checks. The Worker uses encrypted environment bindings for authentication.
 
 Deploy manually from `web/` on the `web/target-firm` branch using Node 22 and a Wrangler account with access to `target-firm-web`. Build from a clean checkout without local environment files. Stop any local Next server using this build directory before rebuilding.
 
@@ -14,9 +14,9 @@ npm run build:worker
 npm run preview:worker
 ```
 
-Check the local Worker URL in a second terminal with `node tests/check-deployment.mjs http://127.0.0.1:8787`. After checking the bundle and stopping the preview, run `npm run deploy` to publish it. Verify the public-only release with `node tests/check-deployment.mjs undefined`. A GitHub push alone does not deploy.
+Check the local Worker URL in a second terminal with `node tests/check-deployment.mjs http://127.0.0.1:8787`. After checking the bundle and stopping the preview, run `npm run deploy` to publish it. Verify the hosted login release with `node tests/check-deployment.mjs https://target-firm-web.khaledesam384.workers.dev https://rwaq.eu.auth0.com`. A GitHub push alone does not deploy.
 
-The Worker disables the loopback API fallback. To integrate a live API later, configure its HTTPS origin and the [identity settings](docs/AUTHENTICATION.md) in Cloudflare. Keep credentials in Worker secrets. Update the public-only smoke checks when enabling those services.
+The Worker disables the loopback API fallback. To integrate a live API later, configure its HTTPS origin and the [identity settings](docs/AUTHENTICATION.md) in Cloudflare. Keep credentials in Worker secrets. Remove the identity-only mode binding only when the API accepts the correct issuer and audience. Update the smoke checks when enabling those services.
 
 ## Local preview
 
@@ -60,7 +60,7 @@ npm run build
 npm run test:e2e
 ```
 
-Playwright starts a disposable HTTP fixture on 127.0.0.1 port 3121 and separate Next servers on 3122 (public) and 3123 (local test issuer). The test-only records in `tests/fixture.mjs` never supply the normal preview. With the normal preview running, `node tests/preview.mjs` captures the homepage at 1440, 820 and 390 pixels, plus full-page services, help and membership previews at 1280 and 390 pixels. Both languages are saved under ignored `test-results/`.
+Playwright starts a disposable HTTP fixture on 127.0.0.1 port 3121 and separate Next servers on 3122 (public), 3123 (local test issuer with API) and 3124 (identity only). The test-only records in `tests/fixture.mjs` never supply the normal preview. With the normal preview running, `node tests/preview.mjs` captures the homepage at 1440, 820 and 390 pixels, plus full-page services, help and membership previews at 1280 and 390 pixels. Both languages are saved under ignored `test-results/`.
 
 The suite covers the original logo digest, phone URI, service selection, public routes, denied private paths, menu keyboard behavior, RTL persistence, all four public envelopes, active and missing plans, null quotas, throttling, outages and retry. The identity tests exercise signed login, incorrect nonce and audience, stale forms after switching sessions, authorization failures, profile writes, mobile checks, recovery, privacy, sign-out and bilingual account layout. The public suite checks six widths from 320 to 1440 pixels. It runs axe in both languages at desktop and phone widths on the homepage, service list, four service pages, about, contact, help, sign-in, recovery, account status screens, catalog, plan details and missing pages. Manual visual checks used desktop, tablet and phone viewports. This is not a full accessibility certification or physical-device test.
 
@@ -70,7 +70,7 @@ The suite covers the original logo digest, phone URI, service selection, public 
 
 The local API returned 401 for anonymous GET /memberships/tiers. The [catalog investigation](docs/CATALOG-401.md) documents the likely older route order, what was checked and how to confirm the fix in a matching environment. The site keeps the catalog anonymous and offers a retry and a call when it is unavailable.
 
-The local preview has no frontend Auth0 credentials. Live sign-in, separate login settings and mobile delivery still need staging verification. The account screenshots use disposable fixtures from the isolated test suite.
+The local preview has no frontend Auth0 credentials. API-backed sign-in, separate login settings and mobile delivery still need staging verification. The account screenshots use disposable fixtures from the isolated test suite.
 
 [Desktop account](docs/preview/account.png) · [Arabic phone account](docs/preview/account-ar.png) · [Desktop profile](docs/preview/profile.png) · [Selected service after sign-in](docs/preview/handoff.png) · [Arabic service selection](docs/preview/handoff-ar.png)
 

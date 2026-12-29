@@ -2,6 +2,12 @@
 
 Milestone 2 supplies the web client for self-service identity. The deployed tenant, real mobile delivery, identity linking and production access still require separate verification. The default preview at [sign-in](http://127.0.0.1:3011/sign-in) has no test account, login shortcut or fallback credentials.
 
+## Hosted sign-in without an API
+
+The live Worker uses `AUTH0_MODE=identity-only` and a dedicated Regular Web Application on `rwaq.eu.auth0.com`. It requires `APP_BASE_URL`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` and `AUTH0_SECRET`. The only registered callback is `https://target-firm-web.khaledesam384.workers.dev/auth/callback` and logout returns to the same origin. The site requests only `openid`. The SDK checks the login transaction and nonce. The server verifies the ID token signature, issuer, client audience, subject and expiry and discards the tokens before saving the encrypted `target_identity` cookie. The signed-in landing page offers contact and sign-out. No account provisioning or API calls run for this identity.
+
+The API-backed flow below requires a separately confirmed API origin, matching trusted issuer and application API audience. Remove `AUTH0_MODE` to enable that configuration. A fresh login is required because its session cookie is distinct. An incomplete API configuration disables login by default.
+
 ## Configuration
 
 Use a dedicated Auth0 **Regular Web Application** with the [Auth0 Next.js SDK](https://github.com/auth0/nextjs-auth0) for this site. The API's login-method settings SPA and confidential identity challenge client have separate registrations. The [backend settings guide](../../docs/AUTH_02_CLIENT_AND_STAGING.md) covers those clients.

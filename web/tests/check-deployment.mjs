@@ -1,6 +1,7 @@
 import { chromium, expect } from '@playwright/test';
 
 const baseURL = new URL(process.argv[2]).origin;
+const issuer = process.argv[3] ? new URL(process.argv[3]).origin : null;
 const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || 'chrome',
 });
@@ -9,7 +10,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
-    if (response.status() >= 500) errors.push(response.url());
+    if (response.status() >= 500) errors.push(new URL(response.url()).pathname);
   });
   for (const [lang, width] of [
     ['en', 1440],
@@ -48,7 +49,34 @@ try {
       await expect(page.locator('.page-copy')).toBeVisible();
       if (path === '/memberships')
         await expect(page.locator('main .notice .call')).toBeVisible();
-      if (path === '/sign-in')
+      if (path === '/sign-in' && issuer) {
+        await expect(page.locator('main a[href="/auth/login"]')).toBeVisible();
+        const start = await page.request.get('/auth/login', {
+          maxRedirects: 0,
+        });
+        expect([302, 307]).toContain(start.status());
+        const url = new URL(start.headers().location, baseURL);
+        expect(url.origin).toBe(issuer);
+        expect(url.pathname).toBe('/authorize');
+        const params = url.searchParams;
+        expect(params.get('redirect_uri')).toBe(baseURL + '/auth/callback');
+        expect(params.get('ui_locales')).toBe(lang);
+        expect(params.get('response_type')).toBe('code');
+        expect(params.get('code_challenge_method')).toBe('S256');
+        expect(params.has('audience')).toBe(false);
+        expect(params.has('state') && params.has('nonce')).toBe(true);
+        const cookies = await page.context().cookies();
+        expect(
+          cookies.some(
+            (c) =>
+              c.name.startsWith('target_identity_login_') &&
+              c.httpOnly &&
+              c.secure &&
+              c.sameSite === 'Lax',
+          ),
+        ).toBe(true);
+      }
+      if (path === '/sign-in' && !issuer)
         await expect(page.locator('main h2').first()).toContainText(
           lang === 'en' ? 'Online sign-in is unavailable' : 'غير متاح',
         );

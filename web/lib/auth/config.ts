@@ -20,9 +20,8 @@ export function origin(value?: string) {
     return null;
   }
 }
-export function authConfig(env: Record<string, string | undefined>) {
-  const app = origin(env.APP_BASE_URL),
-    api = origin(env.API_ORIGIN);
+export function loginConfig(env: Record<string, string | undefined>) {
+  const app = origin(env.APP_BASE_URL);
   const domain = env.AUTH0_DOMAIN?.trim()
     .replace(/^https:\/\//, '')
     .replace(/\/$/, '');
@@ -32,19 +31,32 @@ export function authConfig(env: Record<string, string | undefined>) {
     secret = env.AUTH0_SECRET;
   if (
     !app ||
-    !api ||
-    app === api ||
     !domain ||
     !/^([a-z0-9-]+\.)+[a-z0-9-]+$/i.test(domain) ||
     !clientId ||
     !clientSecret ||
-    !audience ||
     !secret ||
     !/^[a-f0-9]{64}$/i.test(secret)
   )
     return null;
-  if (app.startsWith('https:') && !api.startsWith('https:')) return null;
-  return { app, api, domain, clientId, clientSecret, audience, secret };
+  const credentials = { app, domain, clientId, clientSecret, secret };
+  if (env.AUTH0_MODE === 'identity-only') {
+    return { ...credentials, mode: 'identity-only' as const };
+  }
+  const api = origin(env.API_ORIGIN);
+  if (
+    env.AUTH0_MODE ||
+    !api ||
+    api === app ||
+    !audience ||
+    (app.startsWith('https:') && !api.startsWith('https:'))
+  )
+    return null;
+  return { ...credentials, mode: 'api' as const, api, audience };
+}
+export function authConfig(env: Record<string, string | undefined>) {
+  const settings = loginConfig(env);
+  return settings?.mode === 'api' ? settings : null;
 }
 export function onboardingPath(service: unknown) {
   const item = findService(service);

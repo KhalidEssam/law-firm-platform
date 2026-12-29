@@ -1,4 +1,4 @@
-import { session } from '@/lib/auth/session';
+import { loginSession } from '@/lib/auth/session';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import '@fontsource-variable/dm-sans';
@@ -28,7 +28,7 @@ export default async function Layout({
 }: {
   children: React.ReactNode;
 }) {
-  const [lang, current] = await Promise.all([language(), session()]);
+  const [lang, current] = await Promise.all([language(), loginSession()]);
   const tr = translate(lang);
   return (
     <html lang={lang} dir={tr('ltr', 'rtl')} data-scroll-behavior="smooth">

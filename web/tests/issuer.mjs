@@ -5,15 +5,16 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 const issuer = 'https://issuer.invalid/';
 const client = 'fixture-web';
 const audience = 'fixture-api';
-const app = 'http://127.0.0.1:3123';
+const identityOnly = process.env.AUTH0_MODE === 'identity-only';
+const app = identityOnly ? 'http://127.0.0.1:3124' : 'http://127.0.0.1:3123';
 Object.assign(process.env, {
   AUTH0_DOMAIN: 'issuer.invalid',
   AUTH0_CLIENT_ID: client,
   AUTH0_CLIENT_SECRET: randomBytes(32).toString('hex'),
-  AUTH0_AUDIENCE: audience,
+  AUTH0_AUDIENCE: identityOnly ? '' : audience,
   AUTH0_SECRET: randomBytes(32).toString('hex'),
   APP_BASE_URL: app,
-  API_ORIGIN: 'http://localhost:3121',
+  API_ORIGIN: identityOnly ? '' : 'http://localhost:3121',
   MOBILE_VERIFICATION_ENABLED: 'true',
   LOGIN_METHODS_ENABLED: 'true',
 });
@@ -237,7 +238,7 @@ globalThis.fetch = async (input, init) => {
     scenario === 'audience' ? 'other' : audience,
   );
   return Response.json({
-    access_token,
+    access_token: identityOnly ? 'opaque' : access_token,
     id_token,
     token_type: 'Bearer',
     expires_in: 900,

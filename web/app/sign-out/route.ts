@@ -1,5 +1,9 @@
 import { NextResponse, NextRequest } from 'next/server';
-import { auth, config, session } from '@/lib/auth/session';
+import {
+  auth,
+  loginSettings as config,
+  loginSession,
+} from '@/lib/auth/session';
 
 export async function POST(req: NextRequest) {
   if (!auth || !config) return new NextResponse(null, { status: 503 });
@@ -15,7 +19,7 @@ export async function POST(req: NextRequest) {
       ?.startsWith('application/x-www-form-urlencoded')
   )
     return new NextResponse(null, { status: 403 });
-  const current = await session();
+  const current = await loginSession();
   if (!current || (await req.formData()).get('formKey') !== current.formKey)
     return new NextResponse(null, { status: 403 });
   // Only the SDK receives a GET. Never forward logout parameters from the browser.
@@ -38,7 +42,11 @@ export async function POST(req: NextRequest) {
     return response;
   } catch {
     for (const { name } of req.cookies.getAll())
-      if (/^target_session(?:__\d+)?$|^target_login_/.test(name))
+      if (
+        /^target_(?:session|identity)(?:__\d+)?$|^target_(?:identity_)?login_/.test(
+          name,
+        )
+      )
         local.cookies.delete(name);
     return local;
   }

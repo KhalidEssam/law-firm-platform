@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { auth, config } from '@/lib/auth/session';
+import { auth, loginSettings as config } from '@/lib/auth/session';
 import { onboardingPath } from '@/lib/auth/config';
 import { language } from '@/lib/locale';
 export async function GET(req: NextRequest) {

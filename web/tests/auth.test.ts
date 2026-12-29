@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authConfig, hasUserRole, onboardingPath } from '../lib/auth/config';
+import {
+  authConfig,
+  loginConfig,
+  hasUserRole,
+  onboardingPath,
+} from '../lib/auth/config';
 import { changes, phoneNumber, otpCode } from '../lib/auth/contracts';
 import { accountApi } from '../lib/auth/account';
 
@@ -155,4 +160,14 @@ test('never accepts ambiguous verification or leaks upstream errors', async () =
     ok: false,
     status: 502,
   });
+});
+test('identity-only sign-in is opt-in and never enables an API client', () => {
+  const settings = { ...env, AUTH0_MODE: 'identity-only' };
+  assert.equal(authConfig(settings), null);
+  assert.equal(
+    loginConfig({ ...settings, API_ORIGIN: '', AUTH0_AUDIENCE: '' })?.mode,
+    'identity-only',
+  );
+  assert.equal(loginConfig({ ...settings, AUTH0_MODE: 'unknown' }), null);
+  assert.equal(loginConfig({ ...settings, AUTH0_CLIENT_SECRET: '' }), null);
 });

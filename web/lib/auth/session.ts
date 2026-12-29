@@ -8,11 +8,13 @@ import { rights, type Rights } from '../records/contracts';
 import { professionalGrants } from '../work/access';
 import { supportRights, type SupportRights } from '../support/contracts';
 import { capabilities, available } from '../portal/access';
-import { authConfig, hasUserRole, onboardingPath } from './config';
+import { loginConfig, hasUserRole, onboardingPath } from './config';
 
-export const config = authConfig(process.env);
-function createClient(settings: NonNullable<typeof config>) {
-  const { app, domain, audience, clientId, clientSecret, secret } = settings;
+export const loginSettings = loginConfig(process.env);
+export const config = loginSettings?.mode === 'api' ? loginSettings : null;
+export const identityOnly = loginSettings?.mode === 'identity-only';
+function createClient(settings: NonNullable<typeof loginSettings>) {
+  const { app, domain, clientId, clientSecret, secret } = settings;
   const issuer = 'https://' + domain + '/';
   const keys = createRemoteJWKSet(new URL('.well-known/jwks.json', issuer), {
     timeoutDuration: 5000,
@@ -23,14 +25,24 @@ function createClient(settings: NonNullable<typeof config>) {
     clientSecret,
     secret,
     appBaseUrl: app,
-    authorizationParameters: { audience, scope: 'openid profile email' },
+    authorizationParameters:
+      settings.mode === 'api'
+        ? { audience: settings.audience, scope: 'openid profile email' }
+        : { scope: 'openid' },
     signInReturnToPath: '/onboarding',
     session: {
       rolling: false,
       absoluteDuration: 3600,
-      cookie: { name: 'target_session', sameSite: 'lax' },
+      cookie: {
+        name: identityOnly ? 'target_identity' : 'target_session',
+        sameSite: 'lax',
+        secure: app.startsWith('https:'),
+      },
     },
-    transactionCookie: { prefix: 'target_login_', maxAge: 600 },
+    transactionCookie: {
+      prefix: identityOnly ? 'target_identity_login_' : 'target_login_',
+      maxAge: 600,
+    },
     httpTimeout: 6000,
     enableTelemetry: false,
     enableAccessTokenEndpoint: false,
@@ -46,10 +58,29 @@ function createClient(settings: NonNullable<typeof config>) {
       return NextResponse.redirect(new URL(onboardingPath(service), app));
     },
     async beforeSessionSaved(session) {
+      if (settings.mode === 'identity-only') {
+        // The SDK verifies the transaction and nonce. Keep only an authenticated
+        // subject and session expiry. Never forward a userinfo token to Nest.
+        if (!session.tokenSet.idToken || !session.user.sub)
+          throw new Error('Missing identity');
+        const { payload } = await jwtVerify(session.tokenSet.idToken, keys, {
+          issuer,
+          audience: clientId,
+          algorithms: ['RS256'],
+          subject: session.user.sub,
+          requiredClaims: ['exp', 'sub', 'iat'],
+        });
+        return {
+          user: { sub: session.user.sub },
+          internal: session.internal,
+          tokenSet: { accessToken: '', expiresAt: payload.exp! },
+          formKey: crypto.randomUUID(),
+        };
+      }
       const { accessToken, expiresAt } = session.tokenSet;
       const { payload } = await jwtVerify(accessToken, keys, {
         issuer,
-        audience,
+        audience: settings.audience,
         algorithms: ['RS256'],
         subject: session.user.sub,
         requiredClaims: ['exp', 'sub'],
@@ -81,8 +112,27 @@ function createClient(settings: NonNullable<typeof config>) {
   });
 }
 
-export const auth = config ? createClient(config) : null;
+export const auth = loginSettings ? createClient(loginSettings) : null;
+export const loginSession = cache(async () => {
+  if (!identityOnly) return session();
+  try {
+    const value = await auth?.getSession();
+    if (
+      !value?.user.sub ||
+      typeof value.formKey !== 'string' ||
+      !Number.isFinite(value.tokenSet.expiresAt)
+    )
+      return null;
+    return {
+      formKey: value.formKey,
+      expired: value.tokenSet.expiresAt * 1000 <= Date.now(),
+    };
+  } catch {
+    return null;
+  }
+});
 export const session = cache(async () => {
+  if (!config) return null;
   try {
     const value = await auth?.getSession();
     if (
