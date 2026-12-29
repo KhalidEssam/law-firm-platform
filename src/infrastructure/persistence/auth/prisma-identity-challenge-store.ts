@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import {
   activeIdentity,
   eligibleIdentity,
@@ -60,6 +61,7 @@ function session({
   initiatingSubject,
   sessionHash,
 }: IdentitySession) {
+  if (issuer !== authIssuer()) throw new ForbiddenException();
   return { userId, issuer, initiatingSubject, sessionHash };
 }
 
@@ -101,6 +103,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
     const records = await this.prisma.userIdentity.findMany({
       where: {
         userId,
+        issuer: authIssuer(),
         ...eligibleIdentity,
         deletedAt: { not: null },
         isPrimary: false,
@@ -129,9 +132,11 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
     return this.prisma.$transaction(
       async (tx) => {
         const { userId } = input;
+        if (input.issuer !== authIssuer()) throw new ForbiddenException();
         await lockIdentityOwner(tx, userId);
         const now = new Date();
         const window = {
+          issuer: input.issuer,
           userId,
           createdAt: { gte: new Date(now.getTime() - 15 * 60_000) },
         };
@@ -147,7 +152,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
             HttpStatus.TOO_MANY_REQUESTS,
           );
         }
-        const active = { userId, status: { in: open } };
+        const active = { issuer: input.issuer, userId, status: { in: open } };
         await tx.identityChallenge.updateMany({
           where: {
             ...active,
@@ -168,7 +173,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
             'An identity change is already in progress',
           );
         const links = await tx.userIdentity.findMany({
-          where: { userId, ...activeIdentity },
+          where: { userId, ...activeIdentity() },
           select: { id: true, providerUserId: true, linkedAt: true },
         });
         if (
@@ -192,6 +197,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
               id: input.targetIdentityId,
               userId,
               isPrimary: false,
+              issuer: authIssuer(),
               ...eligibleIdentity,
               deletedAt: { not: null },
             },
@@ -232,6 +238,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
   async claim(stateHash: string, browserHash: string) {
     const result = await this.prisma.identityChallenge.updateManyAndReturn({
       where: {
+        issuer: authIssuer(),
         stateHash,
         browserHash,
         OR: [
@@ -269,6 +276,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
     const result = await this.prisma.identityChallenge.updateMany({
       where: {
         id,
+        issuer: authIssuer(),
         status: 'verifying',
         expiresAt: { gt: now },
         ...(candidate
@@ -456,7 +464,10 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
   @Cron('0 3 * * *')
   async purgeExpired() {
     await this.prisma.identityChallenge.deleteMany({
-      where: { expiresAt: { lt: new Date(Date.now() - 86400000) } },
+      where: {
+        issuer: authIssuer(),
+        expiresAt: { lt: new Date(Date.now() - 86400000) },
+      },
     });
   }
 }

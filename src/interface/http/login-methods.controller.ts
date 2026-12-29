@@ -1,3 +1,4 @@
+import { auth0Config } from '../../config/auth0';
 import {
   Controller,
   Get,
@@ -18,14 +19,14 @@ import { IdentitySessionRevoker } from '../../core/application/auth/ports/identi
 function publicSettings() {
   const clientId = process.env.AUTH0_SETTINGS_CLIENT_ID?.trim();
   if (!clientId) throw new NotFoundException();
-  const domain = process.env.AUTH0_DOMAIN?.trim().replace(/\/+$/, '');
-  const audience = process.env.AUTH0_AUDIENCE?.trim();
+  const { domain, audience, humans } = auth0Config();
   const callback = process.env.AUTH0_REAUTH_CALLBACK_URL?.trim();
   const reauth = process.env.AUTH0_REAUTH_CLIENT_ID?.trim();
   const unavailable = new ServiceUnavailableException(
     'Login settings are unavailable',
   );
   if (
+    !humans.includes(clientId) ||
     !domain ||
     !URL.canParse(domain) ||
     !domain.startsWith('https://') ||

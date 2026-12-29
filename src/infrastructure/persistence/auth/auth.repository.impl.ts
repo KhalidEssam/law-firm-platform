@@ -16,7 +16,7 @@ export class AuthRepository implements IAuthRepository {
         identities: {
           some: {
             providerUserId: externalId,
-            ...activeIdentity,
+            ...activeIdentity(),
             linkedAt: null,
           },
         },

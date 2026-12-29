@@ -13,11 +13,16 @@ export interface JwtPayload {
   'https://exoln.com/session_started_at'?: number;
   iat?: number;
   exp?: number;
+  nbf?: number;
+  azp?: string;
+  scope?: string;
+  gty?: string;
   aud?: string | string[];
 }
 
 export interface VerifiedIdentity {
   readonly sub: string;
+  readonly kind?: 'human' | 'service';
   readonly issuedAt?: number;
   readonly sessionStartedAt?: number;
   readonly loginAt?: number;

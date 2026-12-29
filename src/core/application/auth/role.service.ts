@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import {
   BadRequestException,
   Inject,
@@ -44,7 +45,7 @@ export class AuthRoleService {
   // Compatibility adapter for the historical external-subject endpoint.
   async assignRole(actor: AuthorizationActor, subject: string, value: string) {
     const links = await this.db.userIdentity.findMany({
-      where: { providerUserId: subject },
+      where: { issuer: authIssuer(), providerUserId: subject },
       take: 2,
       select: {
         deletedAt: true,
@@ -119,7 +120,7 @@ export class AuthRoleService {
       async (tx) => {
         await this.authorize(tx, actor, userId, operation);
         const links = await tx.userIdentity.findMany({
-          where: { userId, ...activeIdentity },
+          where: { userId, ...activeIdentity() },
           select: { providerUserId: true },
         });
         if (
@@ -204,7 +205,7 @@ export class AuthRoleService {
         const where = {
           userId,
           providerUserId,
-          ...activeIdentity,
+          ...activeIdentity(),
           user: { deletedAt: null },
         };
         if (!(await this.db.userIdentity.findFirst({ where }))) continue;
@@ -228,7 +229,7 @@ export class AuthRoleService {
     requireOperator(actor, userId, 'sync');
     const where = {
       userId,
-      ...activeIdentity,
+      ...activeIdentity(),
       isPrimary: true,
       linkedAt: null,
       user: { deletedAt: null, profileStatus: 'active' as const },

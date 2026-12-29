@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import {
   Injectable,
   ForbiddenException,
@@ -10,6 +11,7 @@ import { Username } from '../../domain/user/value-objects/username.vo';
 import { providerForSubject } from '../auth/identity-provider';
 
 export interface SyncAuth0UserCommand {
+  issuer: string;
   auth0Id: string;
   email: string;
   username: string;
@@ -39,7 +41,8 @@ export class SyncAuth0UserUseCase {
   async executeWithRoleSync(
     command: SyncAuth0UserCommand,
   ): Promise<SyncAuth0UserResult> {
-    if (!command.auth0Id?.trim()) throw new ForbiddenException();
+    if (command.issuer !== authIssuer() || !command.auth0Id?.trim())
+      throw new ForbiddenException();
     const existing = await this.identities.findSubject(command.auth0Id);
     if (
       existing &&
@@ -61,7 +64,12 @@ export class SyncAuth0UserUseCase {
   private async provision(command: SyncAuth0UserCommand): Promise<User> {
     const providerUserId = command.auth0Id;
     const provider = providerForSubject(providerUserId);
-    if (!provider) throw new ForbiddenException();
+    if (
+      !provider ||
+      !command.roles?.includes('user') ||
+      command.emailVerified !== true
+    )
+      throw new ForbiddenException();
     let user: User;
     try {
       const email = command.email.trim().toLowerCase();

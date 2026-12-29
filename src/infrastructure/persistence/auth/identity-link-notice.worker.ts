@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -21,6 +22,7 @@ export class IdentityLinkNoticeWorker {
   })
   async deliver() {
     const due = {
+      identity: { issuer: authIssuer() },
       sentAt: null,
       cancelledAt: null,
       attempts: { lt: 8 },
@@ -46,6 +48,7 @@ export class IdentityLinkNoticeWorker {
       const identity = await this.prisma.userIdentity.findFirst({
         where: {
           id: identityId,
+          issuer: authIssuer(),
           user: { email: recipient, emailVerified: true, deletedAt: null },
         },
         select: { userId: true, provider: true },

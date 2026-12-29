@@ -1,3 +1,4 @@
+import { validate } from './config/env.validation';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -8,6 +9,7 @@ import { AppModule } from './app.module';
 import { configureHttp } from './configure-http';
 
 async function bootstrap() {
+  validate(process.env);
   const logger = new Logger('Bootstrap');
 
   const app = await NestFactory.create(AppModule, {

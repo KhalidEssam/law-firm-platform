@@ -1,3 +1,4 @@
+import { auth0Config } from './auth0';
 export default () => ({
   // Server
   port: parseInt(process.env.PORT || '3000', 10),
@@ -9,13 +10,7 @@ export default () => ({
   },
 
   // Auth0
-  auth0: {
-    domain: process.env.AUTH0_DOMAIN,
-    audience: process.env.AUTH0_AUDIENCE,
-    clientId: process.env.AUTH0_CLIENT_ID,
-    clientSecret: process.env.AUTH0_CLIENT_SECRET,
-    managementAudience: process.env.AUTH0_MANAGEMENT_AUDIENCE,
-  },
+  auth0: auth0Config(),
 
   // Mail
   mail: {

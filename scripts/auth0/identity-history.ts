@@ -5,6 +5,7 @@ import { Client } from 'pg';
 import type { AuthProvider, IdentityReviewState } from '@prisma/client';
 
 type Link = {
+  issuer: string;
   id: string;
   provider: AuthProvider;
   subject: string;
@@ -19,6 +20,7 @@ type Account = {
   status: string;
   deleted: boolean;
   legacy: string | null;
+  legacyIssuer: string | null;
   roles: string[];
   links: Link[];
   updatedAt: string;
@@ -53,7 +55,7 @@ async function snapshot(db: Client, userId?: string) {
            to_regclass('"LegacyIdentityReservation"') IS NOT NULL AS cutover`);
   const links = schema.links
     ? `(SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'id',i.id,'subject',i."providerUserId",'provider',i.provider,
+      'id',i.id,'issuer',coalesce(to_jsonb(i)->>'issuer',''),'subject',i."providerUserId",'provider',i.provider,
       'state',coalesce(to_jsonb(i)->>'reviewState','historical'),
       'primary',i."isPrimary",'removed',i."deletedAt" IS NOT NULL,
       'linkedAt',to_jsonb(i)->>'linkedAt','updatedAt',i."updatedAt"
@@ -62,9 +64,12 @@ async function snapshot(db: Client, userId?: string) {
   const legacy = schema.cutover
     ? '(SELECT subject FROM "LegacyIdentityReservation" WHERE "userId"=u.id)'
     : 'u."auth0Id"';
+  const legacyIssuer = schema.cutover
+    ? `(SELECT to_jsonb(r)->>'issuer' FROM "LegacyIdentityReservation" r WHERE r."userId"=u.id)`
+    : 'NULL';
   const result = await db.query<Account>(
     `SELECT u.id,u."profileStatus" AS status,
-    u."updatedAt",u."deletedAt" IS NOT NULL AS deleted,${legacy} AS legacy,
+    u."updatedAt",u."deletedAt" IS NOT NULL AS deleted,${legacy} AS legacy, ${legacyIssuer} AS "legacyIssuer",
     ARRAY(SELECT r.name FROM "UserRole" ur JOIN "Role" r ON r.id=ur."roleId"
        WHERE ur."userId"=u.id AND ur."deletedAt" IS NULL AND r."deletedAt" IS NULL ORDER BY r.name) AS roles,
     ${links} AS links FROM "User" u WHERE ($1::text IS NULL OR u.id=$1) ORDER BY u.id`,
@@ -90,7 +95,15 @@ export async function inventory(db: Client, issuer: string) {
   validateIssuer(issuer);
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
-    const { accounts, cutover } = await snapshot(db);
+    const snapshotData = await snapshot(db);
+    const { cutover } = snapshotData;
+    // Unattributed historical rows still block reuse in every tenant.
+    const accounts = snapshotData.accounts.filter(
+      (a) =>
+        (!a.legacyIssuer || a.legacyIssuer === issuer) &&
+        (!a.links.length ||
+          a.links.some((i) => !i.issuer || i.issuer === issuer)),
+    );
     const owners = new Map<string, string>();
     const collisions = new Set<string>();
     const subjects = new Set<string>();
@@ -300,6 +313,10 @@ export async function review(
       cutover && a && d.revision === revision(a, issuer),
       'Migration missing or snapshot stale. Inventory again',
     );
+    ensure(
+      a.links.every((link) => !link.issuer || link.issuer === issuer),
+      'Account belongs to another issuer',
+    );
     const { subject, target, type } = validateDecision(a, d);
     const busy = await db.query(
       `SELECT 1 FROM "IdentityChallenge" WHERE "userId"=$1
@@ -309,17 +326,26 @@ export async function review(
     ensure(!busy.rowCount, 'Finish or expire open identity challenges first');
     if (d.action !== 'hold') {
       const conflicts = await db.query(
-        `SELECT 1 FROM "LegacyIdentityReservation" WHERE subject=$1 AND "userId"<>$2
-        UNION ALL SELECT 1 FROM "UserIdentity" WHERE "providerUserId"=$1 AND "userId"<>$2`,
-        [subject, a.id],
+        `SELECT 1 FROM "LegacyIdentityReservation" WHERE subject=$1 AND issuer IN ('',$3) AND "userId"<>$2
+        UNION ALL SELECT 1 FROM "UserIdentity" WHERE "providerUserId"=$1 AND issuer IN ('',$3) AND "userId"<>$2`,
+        [subject, a.id, issuer],
       );
       ensure(!conflicts.rowCount, 'Subject has conflicting ownership');
     }
+    ensure(
+      !a.legacyIssuer || a.legacyIssuer === issuer,
+      'Reserved by another issuer',
+    );
     const summary = { userId: a.id, action: d.action, applied: apply };
     if (!apply) {
       await db.query('ROLLBACK');
       return summary;
     }
+    if (d.action !== 'hold')
+      await db.query(
+        `UPDATE "LegacyIdentityReservation" SET issuer=$1 WHERE "userId"=$2 AND subject=$3 AND issuer=''`,
+        [issuer, a.id, subject],
+      );
     const id = target?.id ?? randomUUID();
     // Prisma timestamps are UTC without a time zone. Avoid pg converting a Date to the operator host’s local time.
     const now = (
@@ -328,9 +354,9 @@ export async function review(
     if (d.action === 'recover') {
       await db.query(
         `INSERT INTO "UserIdentity"
-        (id,"userId",provider,"providerUserId","isPrimary","reviewState","linkedAt","restoredAt","updatedAt")
-        VALUES ($1,$2,$3,$4,true,'reviewed',$5,$5,$5)`,
-        [id, a.id, type, subject, now],
+        (issuer,id,"userId",provider,"providerUserId","isPrimary","reviewState","linkedAt","restoredAt","updatedAt")
+        VALUES ($6,$1,$2,$3,$4,true,'reviewed',$5,$5,$5)`,
+        [id, a.id, type, subject, now, issuer],
       );
     } else {
       const assignments = {
@@ -339,9 +365,9 @@ export async function review(
         'allow-relink': `"reviewState"='reviewed'`,
       };
       const changed = await db.query(
-        `UPDATE "UserIdentity" SET ${assignments[d.action]},"updatedAt"=$3
+        `UPDATE "UserIdentity" SET ${assignments[d.action]},"updatedAt"=$3${d.action === 'hold' ? '' : ',issuer=$4'}
         WHERE id=$1 AND "userId"=$2`,
-        [id, a.id, now],
+        d.action === 'hold' ? [id, a.id, now] : [id, a.id, now, issuer],
       );
       ensure(changed.rowCount === 1, 'Identity changed');
       if (d.action === 'hold' && target?.primary) {

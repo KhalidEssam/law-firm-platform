@@ -1,3 +1,5 @@
+import { auth0Config } from '../config/auth0';
+import { providerForSubject } from '../core/application/auth/identity-provider';
 import {
   canonicalRoles,
   isPermission,
@@ -49,7 +51,7 @@ function profile(payload: JwtPayload) {
     (verified !== undefined && !address)
   )
     throw new UnauthorizedException();
-  // A legacy email remains usable for onboarding but cannot independently verify it.
+  // Only the paired Action claims can attest to an email for onboarding.
   return {
     email: address ?? legacy,
     emailVerified: !!address && verified === true,
@@ -70,56 +72,96 @@ function timestamp(value: unknown, latest: number) {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
+  private readonly tenant: ReturnType<typeof auth0Config>;
+
   constructor(private readonly resolveUser: ResolveAuthenticatedUserUseCase) {
-    const domain = process.env.AUTH0_DOMAIN?.trim().replace(/\/+$/, '');
-    const audience = process.env.AUTH0_AUDIENCE?.trim();
-    if (!domain || !audience) {
-      throw new Error('AUTH0_DOMAIN and AUTH0_AUDIENCE are required');
-    }
+    const tenant = auth0Config();
     super({
       secretOrKeyProvider: jwksRsa.passportJwtSecret({
         cache: true,
         rateLimit: true,
-        jwksUri: `${domain}/.well-known/jwks.json`,
+        timeout: 5000,
+        jwksUri: tenant.jwksUri,
       }),
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      audience,
-      issuer: `${domain}/`,
+      audience: tenant.audience,
+      issuer: tenant.issuer,
       algorithms: ['RS256'],
     });
+    this.tenant = tenant;
   }
 
   validate(payload: JwtPayload): Promise<RequestPrincipal> {
-    if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
-      throw new UnauthorizedException();
-    }
+    const { sub, iss, aud, azp, exp, scope, gty } = payload;
+    const tenant = this.tenant;
+    const audiences = typeof aud === 'string' ? [aud] : readStrings(aud);
     const now = Math.floor(Date.now() / 1000);
     const issuedAt = timestamp(payload.iat, now + 5);
+    const nbf = timestamp(payload.nbf, now);
+    if (
+      iss !== tenant.issuer ||
+      !audiences.includes(tenant.audience) ||
+      audiences.some((a) => a !== tenant.audience && a !== iss + 'userinfo') ||
+      typeof sub !== 'string' ||
+      !sub ||
+      typeof azp !== 'string' ||
+      !issuedAt ||
+      typeof exp !== 'number' ||
+      !Number.isSafeInteger(exp) ||
+      exp <= now ||
+      exp <= issuedAt ||
+      exp - issuedAt > 86400 ||
+      (nbf && nbf >= exp) ||
+      typeof scope !== 'string' ||
+      !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope)
+    )
+      throw new UnauthorizedException();
+    const delegated = new Set(scope.split(' '));
     const roles = canonicalRoles(
       readStrings(payload['https://exoln.com/roles']),
     );
-    // Phase 4 provisioned human grants only. Keep legacy service tokens separate.
-    const humanCatalog = payload.iss === 'https://rwaq.eu.auth0.com/';
-    const permissions = readStrings(payload.permissions).filter(isPermission);
+    const permissions = readStrings(payload.permissions)
+      .filter(isPermission)
+      .filter((p) => delegated.has(p));
+    if (gty === 'client-credentials') {
+      if (
+        !tenant.services.includes(azp) ||
+        sub !== azp + '@clients' ||
+        roles.some((r) => r !== 'system')
+      )
+        throw new UnauthorizedException();
+      // Auth0 client grants use scope. Only an explicitly mapped service can resolve.
+      return this.resolveUser.execute({
+        kind: 'service',
+        sub,
+        issuer: iss,
+        issuedAt,
+        roles: ['system'],
+        permissions: [...delegated].filter(isPermission),
+      });
+    }
+    if (
+      !tenant.humans.includes(azp) ||
+      !providerForSubject(sub) ||
+      sub.endsWith('@clients') ||
+      (gty !== undefined &&
+        gty !== 'authorization_code' &&
+        gty !== 'refresh_token')
+    )
+      throw new UnauthorizedException();
     return this.resolveUser.execute({
-      sub: payload.sub,
+      kind: 'human',
+      sub,
       issuedAt,
+      issuer: iss,
       sessionStartedAt: timestamp(
         payload['https://exoln.com/session_started_at'],
-        issuedAt ?? now,
+        issuedAt,
       ),
-      loginAt: timestamp(
-        payload['https://exoln.com/login_at'],
-        issuedAt ?? now,
-      ),
-      issuer: payload.iss,
+      loginAt: timestamp(payload['https://exoln.com/login_at'], issuedAt),
       ...profile(payload),
-      roles: humanCatalog
-        ? roles.filter((r) => !localOnlyRoles.includes(r))
-        : roles,
-      permissions: humanCatalog
-        ? permissions.filter((p) => !machinePermissions.includes(p))
-        : permissions,
+      roles: roles.filter((r) => !localOnlyRoles.includes(r)),
+      permissions: permissions.filter((p) => !machinePermissions.includes(p)),
     });
   }
 }

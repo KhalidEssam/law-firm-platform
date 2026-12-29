@@ -45,7 +45,7 @@ export class GetUserRolesUseCase {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
-        ...primaryProjection,
+        ...primaryProjection(),
         roles: {
           include: { role: true },
           where: { deletedAt: null, role: { deletedAt: null } },
@@ -208,7 +208,7 @@ export class GetUsersByRoleUseCase {
           deletedAt: null,
         },
         include: {
-          ...primaryProjection,
+          ...primaryProjection(),
           roles: {
             include: { role: true },
             where: { deletedAt: null, role: { deletedAt: null } },

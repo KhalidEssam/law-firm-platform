@@ -452,8 +452,10 @@ model IdentityChallenge {
 
 // No cascading owner relation. A historical subject cannot be recycled on hard delete.
 model LegacyIdentityReservation {
-  subject String @id
+  issuer String
+  subject String
   userId String @unique
+  @@id([issuer, subject])
 }
 
 enum IdentityReviewState {
@@ -468,7 +470,8 @@ model UserIdentity {
   id             String       @id @default(uuid())
   userId         String
   provider       AuthProvider
-  providerUserId String       @unique // The sub/ID from the auth provider (e.g., "google-oauth2|123456")
+  issuer         String
+  providerUserId String       // The sub/ID from the auth provider (e.g., "google-oauth2|123456")
   email          String?      // Email associated with this identity (if available)
   displayName    String?      // Name from provider
   profileData    Json?        // Additional profile data from provider
@@ -483,7 +486,8 @@ model UserIdentity {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([provider, providerUserId])  // Each provider identity is unique
+  @@unique([issuer, providerUserId])
+  @@index([providerUserId])
   @@index([userId])
   @@index([email])
   // Active primary uniqueness and revocation checks are enforced in SQL.

@@ -79,6 +79,7 @@ function link(
   profileStatus: IdentityRecord['user']['profileStatus'] = 'active',
 ): IdentityRecord {
   return {
+    issuer,
     deletedAt: null,
     linkedAt: null,
     reviewState: 'current',
@@ -104,6 +105,10 @@ describe('AUTH-01 authenticated requests', () => {
       jwt.sign({
         iss: issuer,
         aud: 'test-api',
+        azp: 'web',
+        scope: Array.isArray(overrides.permissions)
+          ? ['openid', ...overrides.permissions.map(String)].join(' ')
+          : 'openid',
         sub,
         [roleClaim]: ['user'],
         exp: Math.floor(Date.now() / 1000) + 120,
@@ -115,6 +120,10 @@ describe('AUTH-01 authenticated requests', () => {
   beforeAll(async () => {
     process.env.AUTH0_DOMAIN = issuer;
     process.env.AUTH0_AUDIENCE = 'test-api';
+    process.env.AUTH0_ALLOWED_CLIENT_IDS = 'web,public-spa';
+    process.env.AUTH0_SERVICE_CLIENT_IDS = 'worker';
+    process.env.AUTH0_MANAGEMENT_AUDIENCE = '';
+    process.env.AUTH0_ROLE_WRITES_ENABLED = 'false';
     process.env.LOG_LEVEL = 'silent';
     jest
       .mocked(jwks.passportJwtSecret)
@@ -242,7 +251,12 @@ describe('AUTH-01 authenticated requests', () => {
   it('strips internal machine grants and unknown values from development human claims after signature validation', async () => {
     links.mockResolvedValue([]);
     const actual = await app.get(JwtStrategy).validate({
-      iss: 'https://rwaq.eu.auth0.com/',
+      iss: issuer,
+      aud: 'test-api',
+      azp: 'web',
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 60,
+      scope: 'read:users notification:dispatch',
       sub,
       'https://exoln.com/roles': ['user', 'system', 'unrecognized', 'user'],
       permissions: ['read:users', 'notification:dispatch', 'unknown'],
@@ -264,7 +278,9 @@ describe('AUTH-01 authenticated requests', () => {
       .send({ userId: 'auth0|removed', role: 'role-id' })
       .expect(404);
     expect(links).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: { providerUserId: 'auth0|removed' } }),
+      expect.objectContaining({
+        where: { issuer, providerUserId: 'auth0|removed' },
+      }),
     );
     expect(assignRole).not.toHaveBeenCalled();
   });
@@ -592,6 +608,20 @@ describe('AUTH-01 authenticated requests', () => {
 
   it.each([
     { exp: 1 },
+    { exp: Math.floor(Date.now() / 1000) + 90000 },
+    { iat: Math.floor(Date.now() / 1000) + 60 },
+    { nbf: Math.floor(Date.now() / 1000) + 60 },
+    { azp: 'management' },
+    { azp: 'worker' },
+    { azp: undefined },
+    { aud: ['test-api', issuer + 'api/v2/'] },
+    { aud: 'web' },
+    { sub: 'unknown|123' },
+    { sub: 'worker@clients' },
+    { gty: 'client-credentials' },
+    { scope: undefined },
+    { scope: ['read:users'] },
+    { scope: 'openid  read:users' },
     { sub: '' },
     { iss: 'https://other.invalid/' },
     { aud: 'other' },
@@ -605,6 +635,50 @@ describe('AUTH-01 authenticated requests', () => {
     expect(links).not.toHaveBeenCalled();
   });
 
+  it('accepts an API plus userinfo audience and denies RBAC grants outside delegated scope', async () => {
+    const auth = token({
+      aud: ['test-api', issuer + 'userinfo'],
+      scope: 'openid',
+      permissions: ['read:users'],
+      [roleClaim]: ['user', 'system_admin'],
+    });
+    await http().get('/users/me').set('Authorization', auth).expect(200);
+    await http().get('/users').set('Authorization', auth).expect(403);
+  });
+  it.each(['iat', 'exp'])('requires signed %s before lookup', async (field) => {
+    const bearer = jwt.sign(
+      {
+        iss: issuer,
+        aud: 'test-api',
+        sub,
+        azp: 'web',
+        scope: 'openid',
+        ...(field === 'iat'
+          ? { exp: Math.floor(Date.now() / 1000) + 120 }
+          : {}),
+      },
+      { noTimestamp: field === 'iat' },
+    );
+    await http()
+      .get('/users/me')
+      .set('Authorization', 'Bearer ' + bearer)
+      .expect(401);
+    expect(links).not.toHaveBeenCalled();
+  });
+  it('checks primary identity grants on role-only routes once per request', async () => {
+    const spy = jest
+      .spyOn(app.get<IdentityResolver>(IDENTITY_RESOLVER), 'activeGrants')
+      .mockResolvedValueOnce([]);
+    try {
+      await http()
+        .get('/users/me/identities')
+        .set('Authorization', token())
+        .expect(403);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
   it('resolves two linked subjects to the same local membership with one lookup per request', async () => {
     for (const subject of [sub, 'apple|another']) {
       await http()
@@ -613,7 +687,7 @@ describe('AUTH-01 authenticated requests', () => {
         .expect(200);
       expect(links).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          where: { providerUserId: subject },
+          where: { issuer: { in: [issuer, ''] }, providerUserId: subject },
         }),
       );
       expect(membership.mock.calls.at(-1)?.[0].where.userId).toBe(userId);
@@ -676,7 +750,11 @@ describe('AUTH-01 authenticated requests', () => {
             'https://exoln.com/email_verified': verified,
           }),
         )
-        .expect(200);
+        .expect(verified ? 200 : 403);
+      if (!verified) {
+        expect(sync).not.toHaveBeenCalled();
+        return;
+      }
       expect(sync).toHaveBeenCalledWith(
         expect.objectContaining({
           email,
@@ -694,13 +772,8 @@ describe('AUTH-01 authenticated requests', () => {
         'Authorization',
         token({ 'https://exoln.com/email': 'client@example.org' }),
       )
-      .expect(200);
-    expect(sync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: 'client@example.org',
-        emailVerified: false,
-      }),
-    );
+      .expect(403);
+    expect(sync).not.toHaveBeenCalled();
   });
   it.each([
     { 'https://exoln.com/email': 'other@example.org' },
@@ -736,7 +809,10 @@ describe('AUTH-01 authenticated requests', () => {
   );
   it('limits first login to the explicitly marked profile endpoint', async () => {
     links.mockResolvedValue([]);
-    const auth = token({ email: 'client@example.org' });
+    const auth = token({
+      'https://exoln.com/email': 'client@example.org',
+      'https://exoln.com/email_verified': true,
+    });
     await http().get('/memberships/me').set('Authorization', auth).expect(403);
     await http()
       .patch('/users/me')
@@ -771,7 +847,13 @@ describe('AUTH-01 authenticated requests', () => {
     });
     await http()
       .get('/users/me')
-      .set('Authorization', token({ email: 'client@example.org' }))
+      .set(
+        'Authorization',
+        token({
+          'https://exoln.com/email': 'client@example.org',
+          'https://exoln.com/email_verified': true,
+        }),
+      )
       .expect(403);
     expect(sync).toHaveBeenCalledTimes(1);
   });

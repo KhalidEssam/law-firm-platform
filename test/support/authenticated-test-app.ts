@@ -29,11 +29,17 @@ import {
 } from '../../src/core/application/document/services/storage';
 import type { Request, Response, NextFunction } from 'express';
 
-export async function startApp(db: PrismaClient) {
+export async function startApp(
+  db: PrismaClient,
+  staging?: { domain: string; clientId: string },
+) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
   });
   const kid = randomUUID();
+  const next = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const nextKid = randomUUID();
+  let rotated = false;
   const issuer = createServer((req, res) => {
     if (req.url !== '/.well-known/jwks.json') {
       res.writeHead(404).end();
@@ -43,6 +49,16 @@ export async function startApp(db: PrismaClient) {
     res.end(
       JSON.stringify({
         keys: [
+          ...(rotated
+            ? [
+                {
+                  ...next.publicKey.export({ format: 'jwk' }),
+                  kid: nextKid,
+                  use: 'sig',
+                  alg: 'RS256',
+                },
+              ]
+            : []),
           {
             ...publicKey.export({ format: 'jwk' }),
             kid,
@@ -59,8 +75,11 @@ export async function startApp(db: PrismaClient) {
   const audience = 'local-ownership';
   Object.assign(process.env, {
     AUTH0_ROLE_WRITES_ENABLED: 'false',
-    AUTH0_DOMAIN: domain,
-    AUTH0_AUDIENCE: audience,
+    AUTH0_DOMAIN: staging?.domain ?? domain,
+    AUTH0_AUDIENCE: staging ? 'urn:target-firm:api' : audience,
+    AUTH0_ALLOWED_CLIENT_IDS: staging?.clientId ?? 'web',
+    AUTH0_SERVICE_CLIENT_IDS: staging ? '' : 'worker',
+    AUTH0_MANAGEMENT_AUDIENCE: '',
     AUTH0_CLIENT_ID: 'local',
     AUTH0_CLIENT_SECRET: 'fixture',
     LOG_LEVEL: 'silent',
@@ -85,7 +104,10 @@ export async function startApp(db: PrismaClient) {
     'Bearer ' +
     jwt.sign({
       sub,
-      'https://exoln.com/roles': roles,
+      ...(sub === 'worker@clients'
+        ? { azp: 'worker', gty: 'client-credentials' }
+        : { azp: 'web', 'https://exoln.com/roles': roles }),
+      scope: ['openid', ...permissions].join(' '),
       permissions,
       'https://exoln.com/login_at': Math.floor(Date.now() / 1000) - 5,
       ...extra,
@@ -236,6 +258,27 @@ export async function startApp(db: PrismaClient) {
     return {
       app,
       sign,
+      rotate(sub: string) {
+        rotated = true;
+        return (
+          'Bearer ' +
+          new JwtService({ privateKey: next.privateKey }).sign(
+            {
+              sub,
+              azp: 'web',
+              scope: 'openid',
+              'https://exoln.com/roles': ['user'],
+            },
+            {
+              algorithm: 'RS256',
+              keyid: nextKid,
+              expiresIn: '5m',
+              audience,
+              issuer: domain + '/',
+            },
+          )
+        );
+      },
       evidence,
       paymob,
       refunds,

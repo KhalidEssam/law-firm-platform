@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import { activeIdentity } from '../../../core/application/auth/identity-policy';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { AuthProvider, Prisma } from '@prisma/client';
@@ -50,7 +51,12 @@ export async function persistExplicitLink(
 ) {
   const { userId } = actor;
   const { candidateSubject: subject, requestedProvider: provider } = proof;
-  if (!subject || !provider || subject === actor.initiatingSubject)
+  if (
+    actor.issuer !== authIssuer() ||
+    !subject ||
+    !provider ||
+    subject === actor.initiatingSubject
+  )
     throw new ForbiddenException();
   await requireLocalUserGrant(tx, userId);
   const source = await tx.userIdentity.findFirst({
@@ -58,17 +64,17 @@ export async function persistExplicitLink(
       id: proof.proofIdentityId,
       providerUserId: actor.initiatingSubject,
       userId,
-      ...activeIdentity,
+      ...activeIdentity(),
     },
     select: { user: { select: { email: true, emailVerified: true } } },
   });
   if (!source) throw new ForbiddenException();
-  const claimed = await tx.userIdentity.findUnique({
-    where: { providerUserId: subject },
+  const claimed = await tx.userIdentity.findFirst({
+    where: { issuer: { in: [authIssuer(), ''] }, providerUserId: subject },
     select: { id: true },
   });
-  const legacy = await tx.legacyIdentityReservation.findUnique({
-    where: { subject },
+  const legacy = await tx.legacyIdentityReservation.findFirst({
+    where: { issuer: { in: ['', authIssuer()] }, subject },
     select: { userId: true },
   });
   if (claimed || legacy) throw identityConflict();
@@ -77,6 +83,7 @@ export async function persistExplicitLink(
     data: {
       userId,
       provider,
+      issuer: actor.issuer,
       providerUserId: subject,
       isPrimary: false,
       linkedAt: new Date(),

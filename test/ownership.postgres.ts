@@ -1,3 +1,4 @@
+import { localTenantContract } from './support/tenant-contract';
 import { requestFlows } from './support/request-flows';
 import {
   verifyHttpContracts,
@@ -51,6 +52,8 @@ test(
         const a = await actors(db, h);
         const c = assertions(db, h, a);
 
+        if (process.argv.includes('--tenant-only'))
+          return await localTenantContract(db, h);
         if (
           !process.argv.includes('--contracts-only') &&
           !process.argv.includes('--money-only') &&
@@ -111,6 +114,7 @@ test(
         await exactMoney(c);
         c.summary();
         await requestFlows(c);
+        await localTenantContract(db, h);
         verifyHttpContracts(h);
       } finally {
         await h.close();
@@ -1099,7 +1103,12 @@ async function revocation(c: Checks) {
   });
   await get('staff', root);
   await db.userIdentity.update({
-    where: { providerUserId: subjects.legacyStaff },
+    where: {
+      issuer_providerUserId: {
+        issuer: process.env.AUTH0_DOMAIN + '/',
+        providerUserId: subjects.legacyStaff,
+      },
+    },
     data: { isPrimary: false, deletedAt: new Date() },
   });
   await get('legacyStaff', root, 403);

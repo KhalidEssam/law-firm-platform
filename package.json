@@ -17,6 +17,7 @@
     "test": "jest",
     "test:auth:browser": "node --test test/login-methods.browser.cjs",
     "review:auth:history": "node --require ts-node/register scripts/auth0/identity-history.ts",
+    "verify:auth:tokens": "node --require ts-node/register test/auth0-staging.ts",
     "verify:auth:staging": "node scripts/auth0/verify-staging.cjs",
     "auth:catalog": "node --require ts-node/register prisma/authorization-catalog.ts",
     "auth:manifest": "node --require ts-node/register scripts/auth0/catalog-manifest.ts",

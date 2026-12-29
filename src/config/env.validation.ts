@@ -1,3 +1,4 @@
+import { auth0Config } from './auth0';
 import { plainToInstance } from 'class-transformer';
 import {
   IsString,
@@ -29,10 +30,12 @@ class EnvironmentVariables {
   AUTH0_AUDIENCE: string;
 
   @IsString()
-  AUTH0_CLIENT_ID: string;
+  @IsOptional()
+  AUTH0_CLIENT_ID?: string;
 
   @IsString()
-  AUTH0_CLIENT_SECRET: string;
+  @IsOptional()
+  AUTH0_CLIENT_SECRET?: string;
 
   @IsString()
   @IsOptional()
@@ -97,5 +100,6 @@ export function validate(config: Record<string, unknown>) {
     throw new Error(`Environment validation failed:\n${errorMessages}`);
   }
 
+  auth0Config(config as NodeJS.ProcessEnv);
   return validatedConfig;
 }

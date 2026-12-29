@@ -217,5 +217,6 @@ jobs:
           DATABASE_URL: postgresql://test:test@127.0.0.1:5432/test_db?schema=public
           AUTH0_DOMAIN: https://test.auth0.com
           AUTH0_AUDIENCE: test-api
+          AUTH0_ALLOWED_CLIENT_IDS: test-web
           AUTH0_CLIENT_ID: test-client-id
           AUTH0_CLIENT_SECRET: test-client-secret

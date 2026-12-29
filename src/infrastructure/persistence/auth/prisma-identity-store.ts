@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import {
   activeIdentity,
   primaryProjection,
@@ -25,7 +26,7 @@ import { PrismaUserRepository } from '../user/prisma-user.repository';
 
 function activeLinks(db: Prisma.TransactionClient, userId: string) {
   return db.userIdentity.findMany({
-    where: { userId, ...activeIdentity },
+    where: { userId, ...activeIdentity() },
     orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
@@ -56,14 +57,15 @@ export class PrismaIdentityStore implements IdentityStore {
 
   async findSubject(subject: string) {
     const links = await this.prisma.userIdentity.findMany({
-      where: { providerUserId: subject },
+      where: { issuer: { in: [authIssuer(), ''] }, providerUserId: subject },
       take: 2,
-      include: { user: { include: primaryProjection } },
+      include: { user: { include: primaryProjection() } },
     });
     if (!links.length) return null;
     if (
       links.length !== 1 ||
-      !activeIdentity.reviewState.in.includes(links[0].reviewState) ||
+      !links[0].issuer ||
+      !activeIdentity().reviewState.in.includes(links[0].reviewState) ||
       links[0].deletedAt ||
       links[0].linkedAt
     )
@@ -74,43 +76,74 @@ export class PrismaIdentityStore implements IdentityStore {
   async createAccount(user: User, provider: AuthProvider, subject: string) {
     const email = user.email.getValue();
     // A matching legacy identifier or email is a conflict, never proof of ownership.
-    const reserved = await this.prisma.legacyIdentityReservation.findUnique({
-      where: { subject },
-      select: { userId: true },
-    });
-    if (
-      reserved ||
-      (await this.prisma.user.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' } },
-        select: { id: true },
-      }))
-    )
-      throw onboardingConflict();
-    try {
-      // A nested write creates both records atomically. Unique indexes arbitrate races.
-      await this.prisma.user.create({
-        data: {
-          ...this.users.mapToPrismaCreate(user),
-          identities: {
-            create: {
-              provider,
-              providerUserId: subject,
-              email,
-              displayName: user.fullName,
-              isPrimary: true,
-              lastLoginAt: new Date(),
-            },
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.prisma.$transaction(
+          async (tx) => {
+            const issuer = authIssuer();
+            const reserved = await tx.legacyIdentityReservation.findFirst({
+              where: { issuer: { in: ['', issuer] }, subject },
+              select: { userId: true },
+            });
+            if (
+              reserved ||
+              (await tx.user.findFirst({
+                where: { email: { equals: email, mode: 'insensitive' } },
+                select: { id: true },
+              }))
+            )
+              throw onboardingConflict();
+            const role = await tx.role.findFirst({
+              where: { name: 'user', deletedAt: null },
+              select: { id: true },
+            });
+            if (!role)
+              throw new ForbiddenException('Onboarding role unavailable');
+            const created = await tx.user.create({
+              data: {
+                ...this.users.mapToPrismaCreate(user),
+                roles: { create: { roleId: role.id } },
+                identities: {
+                  create: {
+                    provider,
+                    issuer,
+                    providerUserId: subject,
+                    email,
+                    displayName: user.fullName,
+                    isPrimary: true,
+                    lastLoginAt: new Date(),
+                  },
+                },
+              },
+              select: { id: true },
+            });
+            await tx.auditLog.create({
+              data: {
+                userId: created.id,
+                entityId: created.id,
+                action: 'IDENTITY_ONBOARDED',
+                details: { issuer, provider, role: 'user' },
+              },
+            });
           },
-        },
-        select: { id: true },
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      )
-        throw onboardingConflict();
-      throw error;
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+        return;
+      } catch (error) {
+        // Prisma exposes serialization failures differently at statement and commit time.
+        const code =
+          error instanceof Prisma.PrismaClientKnownRequestError
+            ? error.code
+            : undefined;
+        const retryable =
+          code === 'P2034' ||
+          (error instanceof Error &&
+            error.name === 'DriverAdapterError' &&
+            error.message === 'TransactionWriteConflict');
+        if (retryable && attempt < 2) continue;
+        if (retryable || code === 'P2002') throw onboardingConflict();
+        throw error;
+      }
     }
   }
 
@@ -168,7 +201,12 @@ export class PrismaIdentityStore implements IdentityStore {
           );
         if (revokeId) {
           const revoked = await tx.userIdentity.update({
-            where: { id: revokeId, userId, deletedAt: null },
+            where: {
+              id: revokeId,
+              userId,
+              issuer: authIssuer(),
+              deletedAt: null,
+            },
             data: { deletedAt: new Date(), isPrimary: false },
             select: { deletedAt: true, provider: true },
           });
@@ -188,11 +226,21 @@ export class PrismaIdentityStore implements IdentityStore {
         }
         if (!primary.isPrimary) {
           await tx.userIdentity.updateMany({
-            where: { userId, deletedAt: null, isPrimary: true },
+            where: {
+              userId,
+              issuer: authIssuer(),
+              deletedAt: null,
+              isPrimary: true,
+            },
             data: { isPrimary: false },
           });
           await tx.userIdentity.update({
-            where: { id: primary.id, userId, deletedAt: null },
+            where: {
+              id: primary.id,
+              userId,
+              issuer: authIssuer(),
+              deletedAt: null,
+            },
             data: { isPrimary: true },
           });
         }

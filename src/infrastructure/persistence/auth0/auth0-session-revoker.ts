@@ -14,7 +14,7 @@ export class Auth0SessionRevoker extends IdentitySessionRevoker {
       issuer !== domain + '/' ||
       !URL.canParse(issuer) ||
       new URL(issuer).origin + '/' !== issuer ||
-      !audience ||
+      audience !== issuer + 'api/v2/' ||
       !clientId ||
       !secret ||
       clientId === process.env.AUTH0_CLIENT_ID?.trim() ||

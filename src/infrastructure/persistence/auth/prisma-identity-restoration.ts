@@ -1,3 +1,4 @@
+import { authIssuer } from '../../../config/auth0';
 import {
   activeIdentity,
   eligibleIdentity,
@@ -23,6 +24,7 @@ export async function claimRestoration(
   phase: 'reserve' | 'complete',
 ) {
   const { userId, initiatingSubject, sessionHash, issuer } = actor;
+  if (issuer !== authIssuer()) throw new ForbiddenException();
   const now = new Date();
   const fresh = { gt: new Date(now.getTime() - PROOF_TTL) };
   const [proof] = await tx.identityChallenge.updateManyAndReturn({
@@ -70,7 +72,7 @@ export async function claimRestoration(
       id: proof.proofIdentityId,
       userId,
       providerUserId: initiatingSubject,
-      ...activeIdentity,
+      ...activeIdentity(),
       OR: [{ linkedAt: null }, { linkedAt: { lte: proof.createdAt } }],
     },
     select: { user: { select: { email: true, emailVerified: true } } },
@@ -78,7 +80,7 @@ export async function claimRestoration(
   if (
     !source ||
     !(await tx.userIdentity.findFirst({
-      where: { userId, ...activeIdentity, isPrimary: true },
+      where: { userId, ...activeIdentity(), isPrimary: true },
       select: { id: true },
     }))
   )
@@ -89,6 +91,7 @@ export async function claimRestoration(
     userId,
     provider: proof.requestedProvider,
     providerUserId: proof.revokedSubject,
+    issuer: authIssuer(),
     ...eligibleIdentity,
     deletedAt: proof.revokedAt,
     isPrimary: false,
@@ -97,8 +100,11 @@ export async function claimRestoration(
     where: target,
     select: { linkedAt: true },
   });
-  const legacy = await tx.legacyIdentityReservation.findUnique({
-    where: { subject: target.providerUserId },
+  const legacy = await tx.legacyIdentityReservation.findFirst({
+    where: {
+      issuer: { in: ['', authIssuer()] },
+      subject: target.providerUserId,
+    },
     select: { userId: true },
   });
   if (!prior || (legacy && legacy.userId !== userId)) throw identityConflict();

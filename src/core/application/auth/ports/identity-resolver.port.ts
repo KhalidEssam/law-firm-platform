@@ -2,6 +2,7 @@ import type { IdentityReviewState } from '@prisma/client';
 export const IDENTITY_RESOLVER = Symbol('IdentityResolver');
 
 export interface IdentityRecord {
+  readonly issuer: string;
   readonly reviewState: IdentityReviewState;
   readonly restoredAt: Date | null;
   readonly linkedAt: Date | null;
@@ -20,5 +21,8 @@ export interface LocalGrant {
 
 export interface IdentityResolver {
   activeGrants(userId: string): Promise<LocalGrant[]>;
-  findBySubject(subject: string): Promise<readonly IdentityRecord[]>;
+  findBySubject(
+    subject: string,
+    issuer: string,
+  ): Promise<readonly IdentityRecord[]>;
 }

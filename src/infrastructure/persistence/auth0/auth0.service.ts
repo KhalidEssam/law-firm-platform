@@ -1,3 +1,4 @@
+import { managementConfig } from '../../../config/auth0';
 import { Injectable } from '@nestjs/common';
 
 export interface Auth0Role {
@@ -16,53 +17,80 @@ export interface Auth0User {
 
 @Injectable()
 export class Auth0Service {
-  private domain = process.env.AUTH0_DOMAIN!;
-  private clientId = process.env.AUTH0_CLIENT_ID!;
-  private clientSecret = process.env.AUTH0_CLIENT_SECRET!;
-  private audience = process.env.AUTH0_MANAGEMENT_AUDIENCE;
+  private cached?: { value: string; until: number };
+  private pending?: Promise<string>;
+  private settings?: ReturnType<typeof managementConfig>;
 
-  private cachedToken: string | null = null;
-  private tokenExpiry: number = 0;
+  private get config() {
+    return (this.settings ??= managementConfig());
+  }
+  private get domain() {
+    return this.config.issuer.slice(0, -1);
+  }
+
+  private async request(url: string, init: RequestInit) {
+    const read = !init.method || init.method === 'GET';
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await fetch(url, {
+          ...init,
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!read || attempt || ![502, 503, 504].includes(response.status))
+          return response;
+        await response.body?.cancel();
+      }
+    } catch {
+      /* Never include upstream bodies, URLs or credentials. */
+    }
+    throw new Error('Management API unavailable');
+  }
+
+  private async json<T>(response: Response): Promise<T> {
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new Error('Invalid Management API response');
+    }
+  }
 
   private async getToken(): Promise<string> {
-    if (
-      !this.domain ||
-      !this.clientId ||
-      !this.clientSecret ||
-      !this.audience ||
-      this.audience !== this.domain + '/api/v2/'
-    )
-      throw new Error('Management API configuration is incomplete');
-    const now = Date.now();
-    if (this.cachedToken && now < this.tokenExpiry) {
-      return this.cachedToken;
-    }
+    if (this.cached && Date.now() < this.cached.until) return this.cached.value;
+    return (this.pending ??= this.renew().finally(() => {
+      this.pending = undefined;
+    }));
+  }
 
-    const response = await fetch(`${this.domain}/oauth/token`, {
+  private async renew() {
+    const { issuer, clientId, clientSecret, audience } = this.config;
+    const start = Date.now();
+    const response = await this.request(issuer + 'oauth/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        client_id: this.clientId,
-        client_secret: this.clientSecret,
-        audience: this.audience,
+        client_id: clientId,
+        client_secret: clientSecret,
+        audience,
         grant_type: 'client_credentials',
       }),
     });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(
-        `Failed to get Auth0 token: ${response.statusText} → ${text}`,
-      );
-    }
-
-    const data = (await response.json()) as {
-      access_token: string;
-      expires_in: number;
+    if (!response.ok) throw new Error('Management API authentication failed');
+    const data = await this.json<{ access_token: string; expires_in: number }>(
+      response,
+    );
+    if (
+      typeof data?.access_token !== 'string' ||
+      !data.access_token.trim() ||
+      !Number.isSafeInteger(data.expires_in) ||
+      data.expires_in <= 0
+    )
+      throw new Error('Invalid Management API token response');
+    this.cached = {
+      value: data.access_token,
+      until: start + (Math.min(data.expires_in, 86400) - 60) * 1000,
     };
-    this.cachedToken = data.access_token;
-    this.tokenExpiry = now + (data.expires_in - 60) * 1000; // 1 minute buffer
-    return this.cachedToken;
+    return data.access_token;
   }
 
   /**
@@ -77,7 +105,7 @@ export class Auth0Service {
    */
   async getRoleById(roleId: string): Promise<Auth0Role | null> {
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/roles/${encodeURIComponent(roleId)}`,
       {
         headers: { Authorization: `Bearer ${token}` },
@@ -88,12 +116,9 @@ export class Auth0Service {
       return null;
     }
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to fetch role: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
 
-    return res.json();
+    return this.json(res);
   }
 
   /**
@@ -119,7 +144,7 @@ export class Auth0Service {
     const seen = new Set<string>();
     let expected: number | undefined;
     for (let page = 0; page < 100; page++) {
-      const response = await fetch(
+      const response = await this.request(
         this.domain +
           '/api/v2' +
           path +
@@ -128,15 +153,14 @@ export class Auth0Service {
           '&per_page=50&include_totals=true',
         {
           headers: { Authorization: 'Bearer ' + token },
-          signal: AbortSignal.timeout(10000),
         },
       );
       if (!response.ok) throw new Error('Failed to read role page');
-      const result = (await response.json()) as {
+      const result = await this.json<{
         roles: Auth0Role[];
         start: number;
         total: number;
-      };
+      }>(response);
       expected ??= result.total;
       if (
         !Array.isArray(result.roles) ||
@@ -166,8 +190,10 @@ export class Auth0Service {
    * Assign a role to a user in Auth0
    */
   async assignRole(auth0UserId: string, roleId: string): Promise<void> {
+    if (process.env.AUTH0_ROLE_WRITES_ENABLED !== 'true')
+      throw new Error('Role delivery disabled');
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/roles`,
       {
         method: 'POST',
@@ -179,18 +205,17 @@ export class Auth0Service {
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to assign role: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
   }
 
   /**
    * Assign multiple roles to a user in Auth0
    */
   async assignRoles(auth0UserId: string, roleIds: string[]): Promise<void> {
+    if (process.env.AUTH0_ROLE_WRITES_ENABLED !== 'true')
+      throw new Error('Role delivery disabled');
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/roles`,
       {
         method: 'POST',
@@ -202,18 +227,17 @@ export class Auth0Service {
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to assign roles: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
   }
 
   /**
    * Remove a role from a user in Auth0
    */
   async removeRole(auth0UserId: string, roleId: string): Promise<void> {
+    if (process.env.AUTH0_ROLE_WRITES_ENABLED !== 'true')
+      throw new Error('Role delivery disabled');
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/roles`,
       {
         method: 'DELETE',
@@ -225,18 +249,17 @@ export class Auth0Service {
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to remove role: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
   }
 
   /**
    * Remove multiple roles from a user in Auth0
    */
   async removeRoles(auth0UserId: string, roleIds: string[]): Promise<void> {
+    if (process.env.AUTH0_ROLE_WRITES_ENABLED !== 'true')
+      throw new Error('Role delivery disabled');
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/roles`,
       {
         method: 'DELETE',
@@ -248,10 +271,7 @@ export class Auth0Service {
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to remove roles: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
   }
 
   /**
@@ -259,7 +279,7 @@ export class Auth0Service {
    */
   async getUser(auth0UserId: string): Promise<Auth0User | null> {
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}`,
       {
         headers: { Authorization: `Bearer ${token}` },
@@ -270,12 +290,9 @@ export class Auth0Service {
       return null;
     }
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to fetch user: ${res.statusText} → ${text}`);
-    }
+    if (!res.ok) throw new Error('Management API request failed');
 
-    return res.json();
+    return this.json(res);
   }
 
   /**
@@ -287,7 +304,7 @@ export class Auth0Service {
     username: string,
   ): Promise<Auth0User> {
     const token = await this.getToken();
-    const res = await fetch(`${this.domain}/api/v2/users`, {
+    const res = await this.request(`${this.domain}/api/v2/users`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -301,9 +318,8 @@ export class Auth0Service {
       }),
     });
 
-    if (!res.ok)
-      throw new Error(`Auth0 user creation failed: ${await res.text()}`);
-    return res.json();
+    if (!res.ok) throw new Error('Management API request failed');
+    return this.json(res);
   }
 
   /**
@@ -313,21 +329,16 @@ export class Auth0Service {
     roleId: string,
   ): Promise<{ permission_name: string; description: string }[]> {
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/roles/${encodeURIComponent(roleId)}/permissions`,
       {
         headers: { Authorization: `Bearer ${token}` },
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(
-        `Failed to fetch role permissions: ${res.statusText} → ${text}`,
-      );
-    }
+    if (!res.ok) throw new Error('Management API request failed');
 
-    return res.json();
+    return this.json(res);
   }
 
   /**
@@ -337,20 +348,15 @@ export class Auth0Service {
     auth0UserId: string,
   ): Promise<{ permission_name: string; description: string }[]> {
     const token = await this.getToken();
-    const res = await fetch(
+    const res = await this.request(
       `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/permissions`,
       {
         headers: { Authorization: `Bearer ${token}` },
       },
     );
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(
-        `Failed to fetch user permissions: ${res.statusText} → ${text}`,
-      );
-    }
+    if (!res.ok) throw new Error('Management API request failed');
 
-    return res.json();
+    return this.json(res);
   }
 }

@@ -46,7 +46,12 @@ export class ResolveAuthenticatedUserUseCase {
   ) {}
 
   async execute(identity: VerifiedIdentity): Promise<RequestPrincipal> {
-    const links = await this.identities.findBySubject(identity.sub);
+    const links = await this.identities.findBySubject(
+      identity.sub,
+      identity.issuer,
+    );
+    if (!links.length && identity.kind === 'service')
+      throw new ForbiddenException();
     if (!links.length) return { ...identity, status: 'unlinked' };
 
     // Never guess between conflicting mappings or fall back to email/auth0Id.
@@ -64,6 +69,8 @@ export class ResolveAuthenticatedUserUseCase {
     }
 
     const { linkedAt, restoredAt } = links[0];
+    if (identity.kind === 'service' && (linkedAt || status !== 'active'))
+      throw new ForbiddenException();
     if (restoredAt) {
       // A newly minted JWT can still originate from a pre-revocation session.
       // Exclude the full five-second clock tolerance used by OIDC verification.
@@ -100,18 +107,14 @@ export class ResolveAuthenticatedUserUseCase {
         throw new ForbiddenException(
           'Sign in again with the connected account',
         );
-      const grants = await this.identities.activeGrants(user.id);
-      const { roles, permissions } = intersectGrants(identity, grants);
-      if (!roles.includes('user'))
-        throw new ForbiddenException('Account permissions require review');
-      return {
-        ...identity,
-        userId: user.id,
-        status,
-        roles,
-        permissions,
-      };
     }
-    return { ...identity, userId: user.id, status };
+    const grants = await this.identities.activeGrants(user.id);
+    const effective = intersectGrants(identity, grants);
+    if (
+      !effective.roles.length ||
+      ((linkedAt || status === 'pending') && !effective.roles.includes('user'))
+    )
+      throw new ForbiddenException('Account permissions require review');
+    return { ...identity, userId: user.id, status, ...effective };
   }
 }

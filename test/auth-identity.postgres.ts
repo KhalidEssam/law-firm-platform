@@ -192,6 +192,9 @@ after(async () => {
 
 function signup(name: string) {
   return {
+    issuer,
+    roles: ['user'],
+    emailVerified: true,
     auth0Id: 'auth0|' + name,
     email: name + '@example.org',
     username: name,
@@ -202,11 +205,12 @@ async function account(name: string, count = 2) {
   const user = await sync.execute(signup(name));
   await prisma.user.update({
     where: { id: user.id },
-    data: { profileStatus: 'active' },
+    data: { profileStatus: 'active', emailVerified: false },
   });
   for (let i = 1; i < count; i++) {
     await prisma.userIdentity.create({
       data: {
+        issuer,
         userId: user.id,
         provider: 'apple',
         providerUserId: 'apple|' + name + i,
@@ -271,6 +275,7 @@ test('schema alignment rolls back unsupported data and preserves valid enums and
     `UPDATE "PaymentMethod" SET type='mada' WHERE id='payment-schema-test'`,
   );
   for (const migration of afterHistory.values()) await client.query(migration);
+  await prisma.role.create({ data: { name: 'user' } });
   const payment = await prisma.paymentMethod.findUniqueOrThrow({
     where: { id: 'payment-schema-test' },
   });
@@ -428,7 +433,9 @@ test('a confirmed recovery uses the original account, never replays, and rejects
     /no identity history/,
   );
   const record = await prisma.userIdentity.findUniqueOrThrow({
-    where: { providerUserId: 'apple|archive' },
+    where: {
+      issuer_providerUserId: { issuer, providerUserId: 'apple|archive' },
+    },
   });
   assert.equal(record.userId, 'archive');
   assert.equal(record.isPrimary, true);
@@ -582,6 +589,107 @@ test('first login creates a pending account with one primary and a repeat sign-i
   assert.deepEqual(await store.listActive(result.user.id), original);
 });
 
+test('subject collisions across issuers do not confer access or change ownership', async () => {
+  const input = signup('tenanta');
+  const first = await sync.execute(input);
+  const other = 'https://other.invalid/';
+  const claims = {
+    issuer: other,
+    sub: input.auth0Id,
+    roles: ['user'],
+    permissions: [],
+  };
+  assert.equal((await resolver.execute(claims)).status, 'unlinked');
+  await assert.rejects(
+    sync.execute({ ...input, issuer: other }),
+    ForbiddenException,
+  );
+  const second = await prisma.user.create({
+    data: {
+      email: 'tenantb@example.org',
+      username: 'tenantb',
+      profileStatus: 'active',
+      identities: {
+        create: {
+          issuer: other,
+          provider: 'auth0',
+          providerUserId: input.auth0Id,
+          isPrimary: true,
+        },
+      },
+      roles: { create: { role: { connect: { name: 'user' } } } },
+    },
+  });
+  assert.equal((await store.findSubject(input.auth0Id))?.id, first.id);
+  assert.deepEqual(await store.listActive(second.id), []);
+  const report = await inventory(client, issuer);
+  assert.ok(!report.details.some((row) => row.userId === second.id));
+  assert.ok(
+    !report.details
+      .find((row) => row.userId === first.id)
+      ?.flags.includes('conflict'),
+  );
+  await assert.rejects(
+    prisma.userIdentity.create({
+      data: {
+        issuer: other,
+        provider: 'apple',
+        providerUserId: 'apple|cross',
+        userId: first.id,
+      },
+    }),
+    /conflicting issuer/,
+  );
+  await assert.rejects(
+    prisma.userIdentity.update({
+      where: {
+        issuer_providerUserId: { issuer, providerUserId: input.auth0Id },
+      },
+      data: { issuer: other },
+    }),
+    /changed identity issuer/,
+  );
+});
+test('fresh onboarding assigns only user and cannot restore a revoked role', async () => {
+  const input = signup('leastprivileged');
+  await assert.rejects(
+    sync.execute({ ...input, roles: ['system_admin'] }),
+    ForbiddenException,
+  );
+  await assert.rejects(
+    sync.execute({ ...input, emailVerified: false }),
+    ForbiddenException,
+  );
+  const user = await sync.execute({
+    ...input,
+    roles: ['user', 'system_admin'],
+  });
+  const where = { userId: user.id, deletedAt: null };
+  assert.deepEqual(
+    (await prisma.userRole.findMany({ where, include: { role: true } })).map(
+      (x) => x.role.name,
+    ),
+    ['user'],
+  );
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { userId: user.id, action: 'IDENTITY_ONBOARDED' },
+    }),
+    1,
+  );
+  await prisma.userRole.updateMany({ where, data: { deletedAt: new Date() } });
+  await sync.execute(input);
+  assert.equal(await prisma.userRole.count({ where }), 0);
+  await assert.rejects(
+    resolver.execute({
+      issuer,
+      sub: input.auth0Id,
+      roles: ['user'],
+      permissions: [],
+    }),
+    ForbiddenException,
+  );
+});
 test('matching email never links, including verified and case variants', async () => {
   const { id } = await account('collision', 1);
   for (const verified of [true, false]) {
@@ -591,7 +699,7 @@ test('matching email never links, including verified and case variants', async (
         email: verified ? 'COLLISION@example.org' : 'collision@example.org',
         emailVerified: verified,
       }),
-      ConflictException,
+      verified ? ConflictException : ForbiddenException,
     );
   }
   assert.equal((await store.listActive(id)).length, 1);
@@ -608,7 +716,7 @@ test('legacy-only accounts require recovery even if email and subject both match
     },
   });
   await prisma.legacyIdentityReservation.create({
-    data: { userId: user.id, subject: input.auth0Id },
+    data: { issuer, userId: user.id, subject: input.auth0Id },
   });
   for (const email of [input.email, 'other@example.org']) {
     await assert.rejects(sync.execute({ ...input, email }), ConflictException);
@@ -679,7 +787,7 @@ test('revocation survives sync, legacy lookup and another authenticated request'
   );
   const claims = {
     issuer: 'https://tenant.invalid/',
-    roles: [],
+    roles: ['user'],
     permissions: [],
   };
   await assert.rejects(
@@ -774,6 +882,7 @@ test('database rejects duplicate subjects, revoked primaries and multiple primar
   await assert.rejects(
     prisma.userIdentity.create({
       data: {
+        issuer,
         userId: id,
         provider: 'facebook',
         providerUserId: links[0].providerUserId,
@@ -900,7 +1009,7 @@ test('role import, assignment and removal ignore stale legacy and revoked subjec
   const { id, links } = await account('roles');
   await remove(id, links[0].id);
   await prisma.legacyIdentityReservation.create({
-    data: { userId: id, subject: links[0].providerUserId },
+    data: { issuer, userId: id, subject: links[0].providerUserId },
   });
   const service = new LocalRoles();
   const roleName = 'subscriber';
@@ -1182,7 +1291,11 @@ async function linkingAccount(name: string, verifyEmail = false) {
     create: { name: 'user' },
     update: {},
   });
-  await prisma.userRole.create({ data: { userId: user.id, roleId: role.id } });
+  assert.ok(
+    await prisma.userRole.findFirst({
+      where: { userId: user.id, roleId: role.id, deletedAt: null },
+    }),
+  );
   if (verifyEmail)
     await prisma.user.update({
       where: { id: user.id },
@@ -1387,7 +1500,7 @@ test('active, legacy and revoked identities cannot be claimed or restored by lin
   const removed = await account('revoked');
   await remove(removed.id, removed.links[1].id);
   await prisma.legacyIdentityReservation.create({
-    data: { userId: 'reserved', subject: 'apple|legacy' },
+    data: { issuer, userId: 'reserved', subject: 'apple|legacy' },
   });
   for (const subject of [
     existing.links[1].providerUserId,
@@ -1456,7 +1569,13 @@ test('expired first proof, missing local grant and failed notification write can
     );
   }
   assert.equal((await challenges.status(owner.actor, a.id)).status, 'verified');
-  assert.equal(await prisma.auditLog.count({ where: { userId: owner.id } }), 0);
+  assert.deepEqual(
+    await prisma.auditLog.findMany({
+      where: { userId: owner.id },
+      select: { action: true },
+    }),
+    [{ action: 'IDENTITY_ONBOARDED' }],
+  );
   await prisma.userRole.updateMany({
     where: { userId: owner.id },
     data: { deletedAt: new Date() },
@@ -1549,6 +1668,7 @@ test('a login removed by this same owner stays revoked even after two valid proo
   const owner = await linkingAccount('reconnect');
   await prisma.userIdentity.create({
     data: {
+      issuer,
       userId: owner.id,
       provider: 'apple',
       providerUserId: 'apple|removed-here',
@@ -1571,6 +1691,7 @@ test('changing owners or losing the initiating login during the flow prevents a 
   );
   await prisma.userIdentity.create({
     data: {
+      issuer,
       userId: owner.id,
       provider: 'apple',
       providerUserId: 'apple|replacement',
@@ -1581,7 +1702,9 @@ test('changing owners or losing the initiating login during the flow prevents a 
     data: { deletedAt: new Date(), isPrimary: false },
   });
   await prisma.userIdentity.update({
-    where: { providerUserId: 'apple|replacement' },
+    where: {
+      issuer_providerUserId: { issuer, providerUserId: 'apple|replacement' },
+    },
     data: { isPrimary: true },
   });
   await assert.rejects(a.confirm(), ForbiddenException);
@@ -1597,6 +1720,7 @@ async function removedLogin(name: string) {
   const owner = await linkingAccount(name, true);
   const target = await prisma.userIdentity.create({
     data: {
+      issuer,
       userId: owner.id,
       provider: 'apple',
       providerUserId: 'apple|' + name + '1234',
@@ -1858,7 +1982,7 @@ test('a legacy reservation on another account prevents even the external logout'
   const a = await request();
   await a.verifyBoth(target.providerUserId);
   await prisma.legacyIdentityReservation.create({
-    data: { userId: other.id, subject: target.providerUserId },
+    data: { issuer, userId: other.id, subject: target.providerUserId },
   });
   await assert.rejects(a.confirm(), ConflictException);
   assert.ok(!invalidations.includes(target.providerUserId));
@@ -1913,7 +2037,12 @@ test('legacy owner reservations and reviewed boundaries are enforced even on dir
   const { id } = await account('nooverwrite', 1);
   await assert.rejects(
     prisma.userIdentity.create({
-      data: { userId: id, provider: 'apple', providerUserId: 'apple|dormant' },
+      data: {
+        issuer,
+        userId: id,
+        provider: 'apple',
+        providerUserId: 'apple|dormant',
+      },
     }),
     /Conflicting historical/,
   );
@@ -1982,6 +2111,7 @@ test('review refuses open challenges, requires a verified survivor and keeps the
   await challenges.cancel(actor, a.response.id);
   const third = await prisma.userIdentity.create({
     data: {
+      issuer,
       userId: 'preflight',
       provider: 'apple',
       providerUserId: 'apple|trusted',
@@ -2039,6 +2169,7 @@ test('quarantining a previously removed association preserves the original revoc
   const removed = new Date(Date.now() - 1200000);
   const old = await prisma.userIdentity.create({
     data: {
+      issuer,
       userId: id,
       provider: 'apple',
       providerUserId: 'apple|old-removed',

@@ -44,6 +44,41 @@ describe('Management API role snapshots', () => {
       '/users/auth0%7Cfixture/roles?page=1&per_page=50&include_totals=true',
     );
   });
+  it('coalesces simultaneous renewals and bounds read retries', async () => {
+    const page = () => Response.json({ roles: [], start: 0, total: 0 });
+    const fetch = fixture()
+      .mockResolvedValueOnce(new Response('temporary', { status: 503 }))
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(page());
+    const service = new Auth0Service();
+    await Promise.all([service.getRoles(), service.getRoles()]);
+    expect(
+      fetch.mock.calls.filter(([, options]) => options?.method === 'POST'),
+    ).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    for (const [, init] of fetch.mock.calls) {
+      expect(init?.redirect).toBe('error');
+      expect(init?.signal).toBeDefined();
+    }
+  });
+  it('does not expose upstream errors or retry writes', async () => {
+    process.env.AUTH0_ROLE_WRITES_ENABLED = 'true';
+    const fetch = fixture().mockResolvedValueOnce(
+      new Response('sensitive body', { status: 503 }),
+    );
+    await expect(
+      new Auth0Service().assignRole('auth0|one', 'r'),
+    ).rejects.toThrow(/^Management API request failed$/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('keeps writes disabled by default', async () => {
+    const fetch = fixture();
+    delete process.env.AUTH0_ROLE_WRITES_ENABLED;
+    await expect(
+      new Auth0Service().removeRole('auth0|one', 'r'),
+    ).rejects.toThrow('disabled');
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it.each([
     { roles: [], start: 0, total: 1 },
     {

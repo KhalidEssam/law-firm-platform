@@ -109,7 +109,9 @@ export class PrismaUserRepository implements IUserRepository {
    * Map Prisma data to Domain Entity
    */
   mapToDomain(
-    data: Prisma.UserGetPayload<{ include: typeof primaryProjection }>,
+    data: Prisma.UserGetPayload<{
+      include: ReturnType<typeof primaryProjection>;
+    }>,
   ): User {
     const props: UserProps = {
       id: data.id,
@@ -188,7 +190,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findById(id: string): Promise<User | null> {
     const user = await this.prisma.user.findUnique({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id, deletedAt: null },
     });
     return user ? this.mapToDomain(user) : null;
@@ -196,10 +198,10 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findByAuth0Id(auth0Id: string): Promise<User | null> {
     const user = await this.prisma.user.findFirst({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: {
         deletedAt: null,
-        identities: { some: { providerUserId: auth0Id, ...activeIdentity } },
+        identities: { some: { providerUserId: auth0Id, ...activeIdentity() } },
       },
     });
     return user ? this.mapToDomain(user) : null;
@@ -207,7 +209,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findByEmail(email: string): Promise<User | null> {
     const user = await this.prisma.user.findUnique({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { email, deletedAt: null },
     });
     return user ? this.mapToDomain(user) : null;
@@ -215,7 +217,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async findByUsername(username: string): Promise<User | null> {
     const user = await this.prisma.user.findFirst({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { username, deletedAt: null },
     });
     return user ? this.mapToDomain(user) : null;
@@ -278,7 +280,7 @@ export class PrismaUserRepository implements IUserRepository {
     }
 
     const users = await this.prisma.user.findMany({
-      include: primaryProjection,
+      include: primaryProjection(),
       where,
       take: options?.limit || 10,
       skip: options?.offset || 0,
@@ -343,7 +345,7 @@ export class PrismaUserRepository implements IUserRepository {
     try {
       const updated = await this.prisma.user.update({
         where: { id: userId, deletedAt: null },
-        include: primaryProjection,
+        include: primaryProjection(),
         data: {
           fullName: changes.fullName,
           gender: GenderMapper.toPrisma(changes.gender),
@@ -369,7 +371,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async verifyEmail(userId: string): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         emailVerified: true,
@@ -381,7 +383,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async verifyMobile(userId: string): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         mobileVerified: true,
@@ -396,7 +398,7 @@ export class PrismaUserRepository implements IUserRepository {
     status: ProfileStatus,
   ): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         profileStatus: ProfileStatusMapper.toPrisma(status),
@@ -412,7 +414,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async updatePointsBalance(userId: string, points: number): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         pointsBalance: points,
@@ -428,7 +430,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async incrementPoints(userId: string, points: number): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         pointsBalance: { increment: points },
@@ -440,7 +442,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async decrementPoints(userId: string, points: number): Promise<User> {
     const updated = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         pointsBalance: { decrement: points },
@@ -464,7 +466,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async softDelete(userId: string): Promise<User> {
     const deleted = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         deletedAt: new Date(),
@@ -482,7 +484,7 @@ export class PrismaUserRepository implements IUserRepository {
 
   async restore(userId: string): Promise<User> {
     const restored = await this.prisma.user.update({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: { id: userId },
       data: {
         deletedAt: null,
@@ -535,7 +537,7 @@ export class PrismaUserRepository implements IUserRepository {
     }
 
     const users = await this.prisma.user.findMany({
-      include: primaryProjection,
+      include: primaryProjection(),
       where: {
         AND: [{ deletedAt: null }, { OR: searchConditions }],
       },

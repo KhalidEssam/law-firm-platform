@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { IdentityResolver } from '../../../core/application/auth/ports/identity-resolver.port';
 import { PrismaService } from '../../../prisma/prisma.service';
 
@@ -6,13 +6,14 @@ import { PrismaService } from '../../../prisma/prisma.service';
 export class PrismaIdentityResolver implements IdentityResolver {
   constructor(private readonly prisma: PrismaService) {}
 
-  findBySubject(subject: string) {
+  async findBySubject(subject: string, issuer: string) {
     // The JWT strategy accepts one issuer. providerUserId stores its full sub.
     // Include revoked links so they cannot be mistaken for first-time logins.
-    return this.prisma.userIdentity.findMany({
-      where: { providerUserId: subject },
+    const links = await this.prisma.userIdentity.findMany({
+      where: { issuer: { in: [issuer, ''] }, providerUserId: subject },
       take: 2,
       select: {
+        issuer: true,
         reviewState: true,
         linkedAt: true,
         restoredAt: true,
@@ -20,6 +21,9 @@ export class PrismaIdentityResolver implements IdentityResolver {
         user: { select: { id: true, profileStatus: true, deletedAt: true } },
       },
     });
+    if (links.some((link) => link.issuer !== issuer))
+      throw new ForbiddenException();
+    return links;
   }
   async activeGrants(userId: string) {
     const assignments = await this.prisma.userRole.findMany({

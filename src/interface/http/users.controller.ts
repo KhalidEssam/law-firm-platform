@@ -166,10 +166,18 @@ export class UserController {
     }
 
     // Keep the existing first-login sync isolated from normal authentication.
-    if (!principal.email) {
-      throw new ForbiddenException('An email claim is required for onboarding');
+    if (
+      !principal.email ||
+      !principal.emailVerified ||
+      !principal.roles.includes(Role.USER) ||
+      principal.kind === 'service'
+    ) {
+      throw new ForbiddenException(
+        'A verified user is required for onboarding',
+      );
     }
     const user = await this.syncAuth0User.execute({
+      issuer: principal.issuer,
       auth0Id: principal.sub,
       email: principal.email,
       emailVerified: principal.emailVerified === true,

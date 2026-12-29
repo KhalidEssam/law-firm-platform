@@ -1,3 +1,4 @@
+import { authIssuer } from '../../src/config/auth0';
 import { applyCatalog } from '../../prisma/authorization-catalog';
 import { additions } from '../../prisma/reconcile-access';
 import { accessGrants } from '../../prisma/access-permissions';
@@ -352,6 +353,24 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          const issuerColumn = await tx.$queryRaw<
+            { ready: boolean }[]
+          >`SELECT EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='UserIdentity' AND column_name='issuer') AS ready`;
+          if (!issuerColumn[0].ready) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261230120000_identity_issuer/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(/;(?=(?:[^$]*\$\$[^$]*\$\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter((s) => s && s !== 'BEGIN' && s !== 'COMMIT')) {
+              await tx.$executeRawUnsafe(statement);
+            }
+          }
           await applyCatalog(tx, true);
           const scoped = new Proxy(tx, {
             get(target, key) {
@@ -492,9 +511,9 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     legacyContract: ['system_admin'],
   };
   for (const [name, extra] of Object.entries(profiles)) {
-    const names = ['user', ...extra],
+    const names = name === 'operator' ? extra : ['user', ...extra],
       id = randomUUID(),
-      sub = 'auth0|' + id;
+      sub = name === 'operator' ? 'worker@clients' : 'auth0|' + id;
     ids[name] = id;
     subjects[name] = sub;
     await db.user.create({
@@ -512,11 +531,13 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
         identities: {
           create: {
             provider: 'auth0',
+            issuer: authIssuer(),
             providerUserId: sub,
             isPrimary: name !== 'revoked',
-            linkedAt: name.startsWith('legacy')
-              ? null
-              : new Date(Date.now() - 60000),
+            linkedAt:
+              name === 'operator' || name.startsWith('legacy')
+                ? null
+                : new Date(Date.now() - 60000),
             deletedAt: name === 'revoked' ? new Date() : null,
           },
         },

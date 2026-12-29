@@ -37,6 +37,7 @@ export async function requestFlows(c: Checks) {
   try {
     Object.assign(process.env, {
       AUTH0_DOMAIN: 'https://fixture.invalid',
+      AUTH0_ALLOWED_CLIENT_IDS: 'web,settings',
       AUTH0_SETTINGS_CLIENT_ID: 'settings',
       AUTH0_REAUTH_CLIENT_ID: 'reauth',
       AUTH0_REAUTH_CLIENT_SECRET: 'fixture',
@@ -56,6 +57,7 @@ export async function requestFlows(c: Checks) {
     for (const key of [
       'AUTH0_DOMAIN',
       'AUTH0_SETTINGS_CLIENT_ID',
+      'AUTH0_ALLOWED_CLIENT_IDS',
       'AUTH0_REAUTH_CLIENT_ID',
       'AUTH0_REAUTH_CLIENT_SECRET',
       'AUTH0_REAUTH_CALLBACK_URL',
