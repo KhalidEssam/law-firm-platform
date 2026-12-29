@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { DocumentAccessPolicy as DocumentPolicy } from '../document/document-access.policy';
 import type { ChangeContext } from '../../domain/document/ports/document.repository';
 import { documentAudit } from '../document/document-access.policy';
@@ -35,10 +36,10 @@ import {
 } from '../../domain/support-ticket/ports';
 import * as dto from './dto/support-ticket.dto';
 
-const staff = ['platform', 'admin', 'system admin'];
-const read = 'read:support-tickets',
-  update = 'update:support-tickets',
-  manage = 'manage:support-tickets';
+const staff = ['platform', 'admin', Role.SYSTEM_ADMIN];
+const read = Permission.READ_SUPPORT_TICKETS,
+  update = Permission.UPDATE_SUPPORT_TICKETS,
+  manage = Permission.MANAGE_SUPPORT_TICKETS;
 type Change =
   | { action: 'assign'; input: dto.AssignTicketDto }
   | { action: 'priority'; input: dto.UpdateTicketPriorityDto }
@@ -48,7 +49,7 @@ type Grants = Awaited<ReturnType<Tx['grants']>>;
 function eligible(grants: Grants) {
   return grants.some(
     (g) =>
-      g.role === 'support agent' &&
+      g.role === Role.SUPPORT_AGENT &&
       g.permissions.includes(read) &&
       g.permissions.includes(update),
   );
@@ -65,7 +66,7 @@ function rights(actor: Actor, grants: Grants) {
     );
   return {
     owner: (p: string) => can(['user'], p),
-    agent: (p: string) => eligible(grants) && can(['support agent'], p),
+    agent: (p: string) => eligible(grants) && can([Role.SUPPORT_AGENT], p),
     supervisor: (p: string) => can(staff, p),
     can,
   };
@@ -108,10 +109,12 @@ function scope(
   const supervisor = { kind: 'supervisor' } as const;
   switch (action) {
     case 'assign':
-      requireAccess(r.supervisor('assign:support-tickets'));
+      requireAccess(r.supervisor(Permission.ASSIGN_SUPPORT_TICKETS));
       return supervisor;
     case 'delete':
-      requireAccess(r.can(['system admin'], 'delete:support-tickets'));
+      requireAccess(
+        r.can([Role.SYSTEM_ADMIN], Permission.DELETE_SUPPORT_TICKETS),
+      );
       return supervisor;
     case 'manage-file':
     case 'close':
@@ -210,7 +213,7 @@ export class SupportTicketAccessPolicy {
   }
   create(actor: Actor, input: dto.CreateSupportTicketDto) {
     return this.run(actor, async (tx, r) => {
-      requireAccess(r.owner('create:support-tickets'));
+      requireAccess(r.owner(Permission.CREATE_SUPPORT_TICKETS));
       const q = validate(dto.CreateSupportTicketDto, input);
       const saved = await tx.create(
         SupportTicket.create({
@@ -232,7 +235,7 @@ export class SupportTicketAccessPolicy {
   private report<T>(actor: Actor, work: (tx: Tx) => Promise<T>) {
     return this.run(actor, (tx, r) => {
       requireAccess(
-        r.supervisor('report:support-tickets') && r.supervisor(read),
+        r.supervisor(Permission.REPORT_SUPPORT_TICKETS) && r.supervisor(read),
       );
       return work(tx);
     });

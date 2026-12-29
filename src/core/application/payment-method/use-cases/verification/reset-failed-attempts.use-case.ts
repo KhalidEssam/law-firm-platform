@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../../authorization/catalog';
 import {
   requirePermission,
   type AuthorizationActor,
@@ -26,8 +27,8 @@ export class ResetFailedAttemptsUseCase {
   async execute(command: ResetFailedAttemptsCommand): Promise<any> {
     requirePermission(
       command.actor,
-      ['system admin'],
-      'recover:payment-methods',
+      [Role.SYSTEM_ADMIN],
+      Permission.RECOVER_PAYMENT_METHODS,
     );
     const paymentMethod = await this.repository.findById(
       PaymentMethodId.create(command.paymentMethodId),

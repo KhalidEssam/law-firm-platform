@@ -144,6 +144,11 @@ describe('AUTH-01 authenticated requests', () => {
                 admin: ['read:payment-methods'],
                 platform: ['read:memberships', 'create:service-usage'],
                 system_admin: [
+                  'roles:assign',
+                  'create:service-usage',
+                  'update:users',
+                  'read:users',
+                  'delete:users',
                   'create:tier-services',
                   'read:memberships',
                   'complete:membership-payments',
@@ -251,16 +256,16 @@ describe('AUTH-01 authenticated requests', () => {
     expect(assignRole).not.toHaveBeenCalled();
   });
 
-  it('keeps direct role assignment available for a linked subject', async () => {
+  it('forbids self assignment through a linked subject', async () => {
     await http()
       .post('/roles/assign')
       .set(
         'Authorization',
         token({ [roleClaim]: ['system admin'], permissions: ['roles:assign'] }),
       )
-      .send({ userId: 'auth0|linked', role: 'role-id' })
-      .expect(201);
-    expect(assignRole).toHaveBeenCalledWith('auth0|linked', 'role-id');
+      .send({ userId: 'auth0|linked', role: 'admin' })
+      .expect(403);
+    expect(assignRole).not.toHaveBeenCalled();
   });
 
   it('binds the browser callback to a secure cookie and keeps confirmation separate', async () => {
@@ -910,6 +915,18 @@ describe('AUTH-01 authenticated requests', () => {
           'Authorization',
           token({
             [roleClaim]: ['platform'],
+            permissions: ['create:service-usage'],
+          }),
+        )
+        .send({ membershipId: 'other', serviceId: 's' })
+        .expect(403);
+      // The platform fixture carries a non-catalog grant. Only a real grant reaches DTO validation.
+      await http()
+        .post(route + '/service-usage')
+        .set(
+          'Authorization',
+          token({
+            [roleClaim]: ['system_admin'],
             permissions: ['create:service-usage'],
           }),
         )

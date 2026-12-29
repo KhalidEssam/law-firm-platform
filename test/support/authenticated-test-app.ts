@@ -1,4 +1,3 @@
-import { ROLE_PROVIDER } from '../../src/auth/role.provider';
 import { Auth0Service } from '../../src/infrastructure/persistence/auth0/auth0.service';
 import {
   IdentityProofVerifier,
@@ -59,6 +58,7 @@ export async function startApp(db: PrismaClient) {
   const domain = 'http://127.0.0.1:' + (issuer.address() as AddressInfo).port;
   const audience = 'local-ownership';
   Object.assign(process.env, {
+    AUTH0_ROLE_WRITES_ENABLED: 'false',
     AUTH0_DOMAIN: domain,
     AUTH0_AUDIENCE: audience,
     AUTH0_CLIENT_ID: 'local',
@@ -187,14 +187,9 @@ export async function startApp(db: PrismaClient) {
           return true;
         },
       })
-      .overrideProvider(ROLE_PROVIDER)
-      .useValue({
-        getRoles: async () => ['user'],
-        assignRole: async () => undefined,
-      })
       .overrideProvider(Auth0Service)
       .useValue({
-        getUserRoles: async () => [{ name: 'user' }],
+        getUserRoles: async () => [{ id: 'rol_local', name: 'user' }],
         getRoleByName: async () => null,
       })
       .overrideProvider(IdentityProofVerifier)

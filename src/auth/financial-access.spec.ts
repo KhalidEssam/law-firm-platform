@@ -69,7 +69,7 @@ describe('ACCESS-01 route boundaries', () => {
           { name: 'system', permissions: ['verify:payment-methods'] },
         ],
       ),
-    ).toEqual({ roles: ['system admin'], permissions: ['read:reports'] });
+    ).toEqual({ roles: ['system_admin'], permissions: ['read:reports'] });
   });
   it('rejects every price-only grant without evidence', () => {
     const policy = new FinancialEvidencePolicy();
@@ -81,7 +81,7 @@ describe('ACCESS-01 route boundaries', () => {
   const actor = {
     userId: 'operator',
     status: 'active' as const,
-    roles: ['system admin'],
+    roles: ['system_admin'],
     permissions: ['update:refunds', 'update:invoices', 'update:transactions'],
   };
   it.each(['invoice.pay', 'transaction.pay', 'transaction.refund'] as const)(

@@ -71,9 +71,7 @@ export class OrganizationTransaction {
     audit = true,
   ): Promise<T> {
     Policy.require(actor, roles, permission);
-    const claimed = roles
-      .filter((r) => actor.roles.includes(r))
-      .map((r) => r.replaceAll(' ', '_'));
+    const claimed = roles.filter((r) => actor.roles.includes(r));
     try {
       return await this.db.$transaction(
         async (tx) => {
@@ -91,7 +89,7 @@ export class OrganizationTransaction {
           // A dual-role actor cannot borrow an owner's grant to exercise a revoked manager grant.
           const result = await work(tx, {
             ...actor,
-            roles: active.map((r) => r.name.replaceAll('_', ' ')),
+            roles: active.map((r) => r.name),
           });
           if (audit) {
             const target = result as { id: string; providerId?: string };

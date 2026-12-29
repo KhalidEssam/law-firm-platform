@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../../authorization/catalog';
 import { BadRequestException, Injectable, Inject } from '@nestjs/common';
 import {
   requirePermission,
@@ -20,7 +21,7 @@ export class DeleteOldMetricsUseCase {
   ) {}
 
   async execute(actor: AuthorizationActor, days: number, preview = false) {
-    requirePermission(actor, ['system admin'], 'delete:analytics');
+    requirePermission(actor, [Role.SYSTEM_ADMIN], Permission.DELETE_ANALYTICS);
     if (!Number.isInteger(days) || days < 1 || days > 3650)
       throw new BadRequestException('Invalid retention period');
     return this.metricRepo.retain(actor.userId, days, preview);

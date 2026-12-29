@@ -58,7 +58,7 @@ describe('Litigation case authority', () => {
       actor(['admin']),
       actor(['partner'], 'read'),
       actor(['manager'], 'read'),
-      actor(['provider manager'], 'read'),
+      actor(['provider_manager'], 'read'),
       { ...actor(['admin'], 'read'), status: 'pending' as const },
       { ...actor(['subscriber'], 'read'), userId: ' ' },
     ]) {

@@ -1,3 +1,4 @@
+import { PERMISSIONS_KEY } from './permissions.decorator';
 import { publicRoute } from './public-routes';
 import { LocalGrants } from './decorators/local-grants.decorator';
 import {
@@ -38,7 +39,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     const { user } = request;
     if (
       user.status === 'active' &&
-      this.reflector.get(LocalGrants, context.getClass())
+      (this.reflector.get(LocalGrants, context.getClass()) ||
+        this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
+          handler,
+          context.getClass(),
+        ])?.length)
     ) {
       const local = intersectGrants(
         user,

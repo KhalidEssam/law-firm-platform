@@ -1,3 +1,4 @@
+import { Permission } from '../../../authorization/catalog';
 import {
   Injectable,
   Inject,
@@ -70,12 +71,12 @@ const grants: Record<Operation, [string[], string]> = {
   revision: [admin, 'manage'],
   complete: [admin, 'manage'],
   reject: [admin, 'manage'],
-  delete: [['admin', 'system admin'], 'delete'],
+  delete: [['admin', 'system_admin'], 'delete'],
   file: [[...client, ...professionals], 'update'],
   'manage-file': [admin, 'manage'],
 };
 export function requireClient(actor: AuthorizationActor) {
-  requirePermission(actor, client, 'opinion:create');
+  requirePermission(actor, client, Permission.OPINION_CREATE);
 }
 function scope(actor: AuthorizationActor, action: Operation): OpinionScope {
   const [roles, permission] = grants[action];

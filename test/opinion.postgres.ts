@@ -1,3 +1,4 @@
+import { requestPipe } from '../src/common/request-pipe';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID, randomInt } from 'node:crypto';
@@ -9,7 +10,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
-import { UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import { temporaryPostgres } from './support/temporary-postgres';
 import { DocumentModule } from '../src/infrastructure/modules/document.module';
 import {
@@ -45,7 +46,7 @@ async function verify(db: PrismaClient) {
     admin: 'admin',
     manager: 'manager',
     analytics: 'analytics',
-    system: 'system admin',
+    system: 'system_admin',
     limited: 'admin',
   })) {
     const userId = randomUUID();
@@ -144,14 +145,7 @@ async function verify(db: PrismaClient) {
     new RolesGuard(reflector),
     new PermissionsGuard(reflector),
   );
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
+  app.useGlobalPipes(requestPipe());
   await app.init();
   try {
     let checks = 0;
@@ -528,6 +522,7 @@ async function verify(db: PrismaClient) {
       409,
     );
     assert.equal((await get('admin', '/statistics?isPaid=false')).total, 2);
+    assert.equal((await get('admin', '/statistics?isPaid=true')).total, 1);
     const reject = await create();
     await post('owner', '/' + reject.id + '/submit');
     await post('admin', '/' + reject.id + '/reject', reason);

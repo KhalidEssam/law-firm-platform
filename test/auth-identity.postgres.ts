@@ -49,11 +49,8 @@ import {
   SetPrimaryIdentityUseCase,
   UnlinkIdentityUseCase,
 } from '../src/core/application/use-cases/user-identities.use-case';
-import {
-  AssignUserRoleUseCase,
-  RemoveUserRoleUseCase,
-  SyncUserRolesFromAuth0UseCase,
-} from '../src/core/application/use-cases/user-role-management.use-case';
+import { AuthRoleService } from '../src/core/application/auth/role.service';
+import { applyCatalog } from '../prisma/authorization-catalog';
 import { Auth0Service } from '../src/infrastructure/persistence/auth0/auth0.service';
 import { AuthDomainService } from '../src/auth/auth.service';
 import { AuthRepository } from '../src/infrastructure/persistence/auth/auth.repository.impl';
@@ -364,7 +361,10 @@ test('migration freezes every legacy reservation without activating or automatic
   await assert.rejects(sync.execute(signup('preflight')), ForbiddenException);
   const external = new LocalRoles();
   await assert.rejects(
-    new SyncUserRolesFromAuth0UseCase(prisma, external).execute('preflight'),
+    new AuthRoleService(prisma, external).compare(
+      await roleOperator(),
+      'preflight',
+    ),
     BadRequestException,
   );
   assert.deepEqual(external.calls, []);
@@ -797,12 +797,34 @@ test('database rejects duplicate subjects, revoked primaries and multiple primar
   );
 });
 
+let catalogReady = false;
+async function roleOperator() {
+  const { id } = await account(
+    'role-admin-' + Math.random().toString(36).slice(2),
+    1,
+  );
+  if (!catalogReady) {
+    await prisma.$transaction((tx) => applyCatalog(tx));
+    catalogReady = true;
+  }
+  const role = await prisma.role.findUniqueOrThrow({
+    where: { name: 'system_admin' },
+  });
+  await prisma.userRole.create({ data: { userId: id, roleId: role.id } });
+  return {
+    userId: id,
+    status: 'active' as const,
+    roles: ['system_admin'],
+    permissions: ['roles:sync', 'roles:assign', 'roles:remove'],
+  };
+}
+
 class LocalRoles extends Auth0Service {
   calls: string[] = [];
   async getRoleByName(name: string) {
     return { name, id: 'fixture' };
   }
-  async getUserRoles(subject: string) {
+  async getUserRoles(subject: string): Promise<{ name: string; id: string }[]> {
     this.calls.push('read ' + subject);
     return [];
   }
@@ -814,6 +836,66 @@ class LocalRoles extends Auth0Service {
   }
 }
 
+test('catalog reapplication preserves user assignments and stops on disabled grants', async () => {
+  const operator = await roleOperator();
+  const assigned = await prisma.userRole.findMany({
+    where: { userId: operator.userId },
+  });
+  const check = await prisma.$transaction((tx) => applyCatalog(tx));
+  assert.deepEqual(check.before, check.after);
+  assert.deepEqual(
+    await prisma.userRole.findMany({ where: { userId: operator.userId } }),
+    assigned,
+  );
+  await assert.rejects(
+    prisma.$transaction(async (tx) => {
+      await tx.rolePermission.updateMany({
+        where: { permission: { name: 'roles:sync' } },
+        data: { deletedAt: new Date() },
+      });
+      await applyCatalog(tx);
+    }),
+    /archived/,
+  );
+  assert.equal(
+    await prisma.rolePermission.count({
+      where: { deletedAt: null, permission: { name: 'roles:sync' } },
+    }),
+    1,
+  );
+});
+test('role comparison rejects ambiguous names without replacing local grants', async () => {
+  const actor = await roleOperator();
+  const { id } = await account('role-compare', 1);
+  const service = new LocalRoles();
+  const administration = new AuthRoleService(prisma, service);
+  const before = await prisma.userRole.findMany({ where: { userId: id } });
+  service.getUserRoles = async () => [
+    { name: 'system_admin', id: 'one' },
+    { name: 'system admin', id: 'two' },
+  ];
+  await assert.rejects(administration.compare(actor, id), BadRequestException);
+  service.getUserRoles = async () => [{ name: 'unknown', id: 'one' }];
+  await assert.rejects(administration.compare(actor, id), BadRequestException);
+  assert.deepEqual(
+    await prisma.userRole.findMany({ where: { userId: id } }),
+    before,
+  );
+  assert.equal(
+    await prisma.auditLog.count({
+      where: { entityId: id, action: 'roles:sync-failed' },
+    }),
+    2,
+  );
+  await prisma.userRole.updateMany({
+    where: { userId: actor.userId },
+    data: { deletedAt: new Date() },
+  });
+  await assert.rejects(
+    administration.change(actor, id, 'provider', 'assign'),
+    ForbiddenException,
+  );
+});
 test('role import, assignment and removal ignore stale legacy and revoked subjects', async () => {
   const { id, links } = await account('roles');
   await remove(id, links[0].id);
@@ -821,17 +903,23 @@ test('role import, assignment and removal ignore stale legacy and revoked subjec
     data: { userId: id, subject: links[0].providerUserId },
   });
   const service = new LocalRoles();
-  const roleName = 'identity-test';
-  await prisma.role.create({ data: { name: roleName } });
-  await new AssignUserRoleUseCase(prisma, service).execute({
-    userId: id,
+  const roleName = 'subscriber';
+  const operator = await roleOperator();
+  process.env.AUTH0_ROLE_WRITES_ENABLED = 'true';
+  await new AuthRoleService(prisma, service).change(
+    operator,
+    id,
     roleName,
-  });
-  await new RemoveUserRoleUseCase(prisma, service).execute({
-    userId: id,
+    'assign',
+  );
+  await new AuthRoleService(prisma, service).change(
+    operator,
+    id,
     roleName,
-  });
-  await new SyncUserRolesFromAuth0UseCase(prisma, service).execute(id);
+    'remove',
+  );
+  await new AuthRoleService(prisma, service).compare(await roleOperator(), id);
+  delete process.env.AUTH0_ROLE_WRITES_ENABLED;
   assert.deepEqual(
     service.calls,
     ['assign', 'remove', 'read'].map(
@@ -848,7 +936,7 @@ test('an in-flight role import is discarded if its primary is removed', async ()
     return [];
   };
   await assert.rejects(
-    new SyncUserRolesFromAuth0UseCase(prisma, service).execute(id),
+    new AuthRoleService(prisma, service).compare(await roleOperator(), id),
     BadRequestException,
   );
 });
@@ -860,12 +948,16 @@ test('outbound role sync skips an identity removed while fetching the remote rol
     await remove(id, links[0].id);
     return { id: 'fixture', name };
   };
-  const roleName = 'outbound-test';
-  await prisma.role.create({ data: { name: roleName } });
-  await new AssignUserRoleUseCase(prisma, service).execute({
-    userId: id,
+  const roleName = 'subscriber';
+  const operator = await roleOperator();
+  process.env.AUTH0_ROLE_WRITES_ENABLED = 'true';
+  await new AuthRoleService(prisma, service).change(
+    operator,
+    id,
     roleName,
-  });
+    'assign',
+  );
+  delete process.env.AUTH0_ROLE_WRITES_ENABLED;
   assert.deepEqual(service.calls, ['assign ' + links[1].providerUserId]);
 });
 
@@ -1375,11 +1467,15 @@ test('expired first proof, missing local grant and failed notification write can
 
 test('new login uses only intersecting live grants, cannot import roles or use older sessions', async () => {
   const owner = await linkingAccount('limitedroles');
-  const permission = await prisma.permission.create({
-    data: { name: 'read:own-example' },
+  const permission = await prisma.permission.findUniqueOrThrow({
+    where: { name: 'documents:delete-own' },
   });
-  const assignment = await prisma.rolePermission.create({
-    data: { roleId: owner.role.id, permissionId: permission.id },
+  const assignment = await prisma.rolePermission.findFirstOrThrow({
+    where: {
+      roleId: owner.role.id,
+      permissionId: permission.id,
+      deletedAt: null,
+    },
   });
   const a = await linkRequest(owner);
   const sub = 'apple|limitedroles';
@@ -1388,7 +1484,7 @@ test('new login uses only intersecting live grants, cannot import roles or use o
   const claims = {
     issuer,
     sub,
-    roles: ['user', 'system admin'],
+    roles: ['user', 'system_admin'],
     permissions: ['delete:all', permission.name],
   };
   await assert.rejects(resolver.execute(claims), ForbiddenException);
@@ -1398,7 +1494,7 @@ test('new login uses only intersecting live grants, cannot import roles or use o
   );
   const fresh = { ...claims, loginAt: Math.floor(Date.now() / 1000) + 1 };
   await assert.rejects(
-    resolver.execute({ ...fresh, roles: ['system admin'] }),
+    resolver.execute({ ...fresh, roles: ['system_admin'] }),
     ForbiddenException,
   );
   const user = await resolver.execute(fresh);
@@ -1435,7 +1531,10 @@ test('new login uses only intersecting live grants, cannot import roles or use o
   await setPrimary.execute(actor, linked.id, promotion.response.id);
   const service = new LocalRoles();
   await assert.rejects(
-    new SyncUserRolesFromAuth0UseCase(prisma, service).execute(owner.id),
+    new AuthRoleService(prisma, service).compare(
+      await roleOperator(),
+      owner.id,
+    ),
     BadRequestException,
   );
   assert.deepEqual(service.calls, []);
@@ -1622,7 +1721,7 @@ test('two proofs and original-session restoration consume once and preserve owne
   const claims = {
     sub: target.providerUserId,
     issuer,
-    roles: ['user', 'system admin'],
+    roles: ['user', 'system_admin'],
     permissions: ['admin'],
   };
   await new Promise((resolve) => setTimeout(resolve, 6050));
@@ -2126,7 +2225,7 @@ test('AUTH-04 limits membership creation, reads, changes, usage and cancellation
     ['read:memberships', 'update:memberships'],
   );
   const admin = membershipActor((await account('membershipadmin')).id, [
-    'system admin',
+    'system_admin',
   ]);
   const tier = await prisma.membershipTier.create({
     data: { name: 'Scope', price: 100 },

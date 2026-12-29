@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // CONSULTATION REQUEST CONTROLLER
@@ -97,8 +98,8 @@ export class ConsultationRequestController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('subscriber')
-  @Permissions('consultation:create')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CONSULTATION_CREATE)
   @ApiOperation({
     summary: 'Create a new consultation request',
     description: 'Allows subscribers to create a new consultation request',
@@ -129,8 +130,8 @@ export class ConsultationRequestController {
   }
 
   @Get()
-  @Roles('subscriber', 'provider', 'admin')
-  @Permissions('consultation:read')
+  @Roles(Role.SUBSCRIBER, Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_READ)
   @ApiOperation({
     summary: 'List consultation requests with filters and pagination',
     description:
@@ -159,8 +160,8 @@ export class ConsultationRequestController {
   // ============================================
 
   @Get('my/consultations')
-  @Roles('subscriber')
-  @Permissions('consultation:read')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CONSULTATION_READ)
   @ApiOperation({
     summary: 'Get my consultation requests',
     description:
@@ -191,8 +192,8 @@ export class ConsultationRequestController {
   }
 
   @Get('assigned/me')
-  @Roles('provider')
-  @Permissions('consultation:read')
+  @Roles(Role.PROVIDER)
+  @Permissions(Permission.CONSULTATION_READ)
   @ApiOperation({
     summary: 'Get consultations assigned to me',
     description:
@@ -223,8 +224,8 @@ export class ConsultationRequestController {
   }
 
   @Get('statistics/overview')
-  @Roles('admin', 'analytics')
-  @Permissions('consultation:view-statistics')
+  @Roles(Role.ADMIN, Role.ANALYTICS)
+  @Permissions(Permission.CONSULTATION_VIEW_STATISTICS)
   @ApiOperation({
     summary: 'Get consultation statistics',
     description: 'Get comprehensive statistics about consultations',
@@ -245,8 +246,8 @@ export class ConsultationRequestController {
   }
 
   @Post('sla/update')
-  @Roles('admin', 'system')
-  @Permissions('consultation:update-sla')
+  @Roles(Role.ADMIN, Role.SYSTEM)
+  @Permissions(Permission.CONSULTATION_UPDATE_SLA)
   @ApiOperation({
     summary: 'Update SLA statuses (Background job)',
     description:
@@ -269,8 +270,8 @@ export class ConsultationRequestController {
   // ============================================
 
   @Get(':id')
-  @Roles('subscriber', 'provider', 'admin')
-  @Permissions('consultation:read')
+  @Roles(Role.SUBSCRIBER, Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_READ)
   @ApiOperation({
     summary: 'Get consultation request by ID',
     description: 'Retrieve a specific consultation request',
@@ -298,8 +299,8 @@ export class ConsultationRequestController {
   }
 
   @Put(':id/assign')
-  @Roles('admin')
-  @Permissions('consultation:assign')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_ASSIGN)
   @ApiOperation({
     summary: 'Assign consultation to a provider',
     description: 'Assign a pending consultation request to a legal provider',
@@ -327,8 +328,8 @@ export class ConsultationRequestController {
   }
 
   @Put(':id/in-progress')
-  @Roles('provider', 'admin')
-  @Permissions('consultation:update')
+  @Roles(Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_UPDATE)
   @ApiOperation({
     summary: 'Mark consultation as in progress',
     description: 'Provider marks the consultation as in progress',
@@ -347,8 +348,8 @@ export class ConsultationRequestController {
   }
 
   @Put(':id/complete')
-  @Roles('provider', 'admin')
-  @Permissions('consultation:complete')
+  @Roles(Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_COMPLETE)
   @ApiOperation({
     summary: 'Mark consultation as completed',
     description: 'Provider marks the consultation as completed',
@@ -371,8 +372,8 @@ export class ConsultationRequestController {
   }
 
   @Put(':id/cancel')
-  @Roles('subscriber', 'admin')
-  @Permissions('consultation:cancel')
+  @Roles(Role.SUBSCRIBER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_CANCEL)
   @ApiOperation({
     summary: 'Cancel consultation request',
     description: 'Subscriber or admin can cancel a consultation',
@@ -396,8 +397,8 @@ export class ConsultationRequestController {
   }
 
   @Post(':id/dispute')
-  @Roles('subscriber', 'admin')
-  @Permissions('consultation:dispute')
+  @Roles(Role.SUBSCRIBER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_DISPUTE)
   @ApiOperation({
     summary: 'Dispute a completed consultation',
     description:
@@ -422,8 +423,8 @@ export class ConsultationRequestController {
   }
 
   @Post(':id/documents')
-  @Roles('subscriber', 'provider', 'admin')
-  @Permissions('consultation:upload-document')
+  @Roles(Role.SUBSCRIBER, Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_UPLOAD_DOCUMENT)
   @ApiOperation({
     summary: 'Attach an existing upload to a consultation',
     description:
@@ -444,8 +445,8 @@ export class ConsultationRequestController {
   }
 
   @Post(':id/messages')
-  @Roles('subscriber', 'provider', 'admin')
-  @Permissions('consultation:send-message')
+  @Roles(Role.SUBSCRIBER, Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.CONSULTATION_SEND_MESSAGE)
   @ApiOperation({
     summary: 'Send message in consultation',
     description: 'Send a message in the consultation conversation',
@@ -465,8 +466,8 @@ export class ConsultationRequestController {
   }
 
   @Post(':id/rating')
-  @Roles('subscriber')
-  @Permissions('consultation:rate')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CONSULTATION_RATE)
   @ApiOperation({
     summary: 'Add rating to completed consultation',
     description: 'Subscriber can rate a completed consultation',

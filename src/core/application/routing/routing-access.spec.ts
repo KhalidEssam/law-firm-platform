@@ -56,7 +56,7 @@ describe('ACCESS-02 routing policy', () => {
       expect(() =>
         requireRouting(actor('admin', 'routing:' + action), action),
       ).toThrow(ForbiddenException);
-      requireRouting(actor('system admin', 'routing:' + action), action);
+      requireRouting(actor('system_admin', 'routing:' + action), action);
     },
   );
   it.each(workloadReads)('denies combined workloads without %s', (grant) => {
@@ -82,7 +82,7 @@ describe('ACCESS-02 routing policy', () => {
     );
     expect(() =>
       requireAutomation(
-        actor('system admin', ...worker.permissions),
+        actor('system_admin', ...worker.permissions),
         RequestType.SERVICE,
       ),
     ).toThrow(ForbiddenException);

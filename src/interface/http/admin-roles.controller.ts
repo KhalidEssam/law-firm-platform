@@ -1,3 +1,8 @@
+import { Role, Permission } from '../../authorization/catalog';
+import { AuthRoleService } from '../../core/application/auth/role.service';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 import { QueryInteger, OptionalField } from '../../common/request-validation';
 import {
   Controller,
@@ -23,13 +28,10 @@ import { IsString, IsNotEmpty } from 'class-validator';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 import {
-  AssignUserRoleUseCase,
-  RemoveUserRoleUseCase,
   GetUserRolesUseCase,
   ListRolesUseCase,
   ListPermissionsUseCase,
   GetRolePermissionsUseCase,
-  SyncUserRolesFromAuth0UseCase,
   GetUsersByRoleUseCase,
   UserWithRolesDto,
   RoleDto,
@@ -64,6 +66,7 @@ export class ListUsersByRoleQueryDto {
 }
 
 export class UserRolesResponseDto {
+  differences?: { missingInAuth0: string[]; onlyInAuth0: string[] };
   user: UserWithRolesDto;
   message: string;
 }
@@ -95,16 +98,15 @@ export class UsersByRoleResponseDto {
 
 @ApiTags('Admin - Role Management')
 @ApiBearerAuth()
+@LocalGrants(true)
 @Controller('admin/roles')
 export class AdminRolesController {
   constructor(
-    private readonly assignUserRole: AssignUserRoleUseCase,
-    private readonly removeUserRole: RemoveUserRoleUseCase,
+    private readonly administration: AuthRoleService,
     private readonly getUserRoles: GetUserRolesUseCase,
     private readonly listRoles: ListRolesUseCase,
     private readonly listPermissions: ListPermissionsUseCase,
     private readonly getRolePermissions: GetRolePermissionsUseCase,
-    private readonly syncUserRolesFromAuth0: SyncUserRolesFromAuth0UseCase,
     private readonly getUsersByRole: GetUsersByRoleUseCase,
     private readonly notificationService: NotificationIntegrationService,
   ) {}
@@ -114,8 +116,8 @@ export class AdminRolesController {
   // ============================================
 
   @Get()
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('read:users')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_READ)
   @ApiOperation({ summary: 'List all available roles' })
   @ApiResponse({ status: 200, description: 'List of roles' })
   async listAllRoles(): Promise<RolesListResponseDto> {
@@ -127,8 +129,8 @@ export class AdminRolesController {
   }
 
   @Get('permissions')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('read:users')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_READ)
   @ApiOperation({ summary: 'List all available permissions' })
   @ApiQuery({
     name: 'category',
@@ -147,8 +149,8 @@ export class AdminRolesController {
   }
 
   @Get(':roleName/permissions')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('read:users')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_READ)
   @ApiOperation({ summary: 'Get permissions for a specific role' })
   @ApiParam({ name: 'roleName', description: 'Role name' })
   @ApiResponse({ status: 200, description: 'Role with its permissions' })
@@ -159,8 +161,8 @@ export class AdminRolesController {
   }
 
   @Get(':roleName/users')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('read:users')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_READ)
   @ApiOperation({ summary: 'Get users who have a specific role' })
   @ApiParam({ name: 'roleName', description: 'Role name' })
   @ApiResponse({ status: 200, description: 'List of users with the role' })
@@ -183,8 +185,8 @@ export class AdminRolesController {
   // ============================================
 
   @Get('users/:userId')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('read:users')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_READ)
   @ApiOperation({ summary: 'Get roles for a specific user' })
   @ApiParam({ name: 'userId', description: 'User ID' })
   @ApiResponse({ status: 200, description: 'User with their roles' })
@@ -199,8 +201,8 @@ export class AdminRolesController {
   }
 
   @Post('users/:userId/assign')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_ASSIGN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Assign a role to a user (local DB only)' })
   @ApiParam({ name: 'userId', description: 'User ID' })
@@ -208,30 +210,32 @@ export class AdminRolesController {
   @ApiResponse({ status: 400, description: 'User already has role' })
   @ApiResponse({ status: 404, description: 'User or role not found' })
   async assignRoleToUser(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
     @Body() dto: AssignRoleDto,
   ): Promise<UserRolesResponseDto> {
-    const user = await this.assignUserRole.execute({
-      userId,
-      roleName: dto.roleName,
-    });
+    const {
+      user,
+      sync,
+      roleName: canonical,
+    } = await this.administration.change(actor, userId, dto.roleName, 'assign');
 
     // Send notification to user about the new role assignment
     await this.notificationService.notifyRoleAssigned({
       userId: user.id,
       userEmail: user.email,
-      roleName: dto.roleName,
+      roleName: canonical,
     });
 
     return {
       user,
-      message: `Role '${dto.roleName}' assigned successfully (local DB only)`,
+      message: `Role '${canonical}' assigned locally. Auth0 delivery ${sync}`,
     };
   }
 
   @Delete('users/:userId/roles/:roleName')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_REMOVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remove a role from a user (local DB only)' })
   @ApiParam({ name: 'userId', description: 'User ID' })
@@ -240,46 +244,49 @@ export class AdminRolesController {
   @ApiResponse({ status: 400, description: 'User does not have role' })
   @ApiResponse({ status: 404, description: 'User or role not found' })
   async removeRoleFromUser(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
     @Param('roleName') roleName: string,
   ): Promise<UserRolesResponseDto> {
-    const user = await this.removeUserRole.execute({
-      userId,
-      roleName,
-    });
+    const {
+      user,
+      sync,
+      roleName: canonical,
+    } = await this.administration.change(actor, userId, roleName, 'remove');
 
     // Send notification to user about the role removal
     await this.notificationService.notifyRoleRemoved({
       userId: user.id,
       userEmail: user.email,
-      roleName,
+      roleName: canonical,
     });
 
     return {
       user,
-      message: `Role '${roleName}' removed successfully (local DB only)`,
+      message: `Role '${canonical}' removed locally. Auth0 delivery ${sync}`,
     };
   }
 
   @Post('users/:userId/sync')
-  @Roles('admin', 'system_admin', 'platform_admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROLES_SYNC)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Sync user roles from Auth0 to local database' })
+  @ApiOperation({ summary: 'Compare Auth0 roles with local assignments' })
   @ApiParam({ name: 'userId', description: 'User ID' })
-  @ApiResponse({ status: 200, description: 'Roles synced successfully' })
+  @ApiResponse({ status: 200, description: 'Role comparison complete' })
   @ApiResponse({
     status: 400,
     description: 'User does not have Auth0 account linked',
   })
   @ApiResponse({ status: 404, description: 'User not found' })
   async syncUserRoles(
+    @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
   ): Promise<UserRolesResponseDto> {
-    const user = await this.syncUserRolesFromAuth0.execute(userId);
+    const result = await this.administration.compare(actor, userId);
     return {
-      user,
-      message: `Roles synced from Auth0. User now has ${user.roles.length} role(s)`,
+      ...result,
+      message: 'Compared role assignments. Local roles unchanged',
     };
   }
 }

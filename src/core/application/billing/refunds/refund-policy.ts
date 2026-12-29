@@ -1,3 +1,4 @@
+import { Role } from '../../../../authorization/catalog';
 import { formatUnits } from '../../../domain/payments/amount';
 import {
   ConflictException,
@@ -62,7 +63,7 @@ export async function staffGrant(tx: Tx, userId: string, permission: string) {
       deletedAt: null,
       user: { deletedAt: null, profileStatus: 'active' },
       role: {
-        name: { in: ['platform', 'system_admin'] },
+        name: { in: ['platform', Role.SYSTEM_ADMIN] },
         deletedAt: null,
         permissions: {
           some: {

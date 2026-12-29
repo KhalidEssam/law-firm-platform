@@ -1,3 +1,4 @@
+import { validateHandler } from '../../src/authorization/catalog/validate';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { SlaBatchPipe } from '../../src/interface/http/sla.requests';
 import { RequestMethod, type Type } from '@nestjs/common';
@@ -53,6 +54,15 @@ export function verifyHttpContracts({ app, matches }: Harness) {
             .join('/');
         assert.ok(!inventory.has(route), route);
         inventory.add(route);
+        validateHandler(
+          route,
+          Reflect.getMetadata('roles', fn) ??
+            Reflect.getMetadata('roles', C) ??
+            [],
+          Reflect.getMetadata('permissions', fn) ??
+            Reflect.getMetadata('permissions', C) ??
+            [],
+        );
         const args: Record<
           string,
           {

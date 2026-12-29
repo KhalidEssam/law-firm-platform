@@ -1,3 +1,4 @@
+import { Permission, Role } from '../../authorization/catalog';
 import {
   requireRouting,
   routingRoles,
@@ -78,7 +79,7 @@ export class RoutingController {
    */
   @Post('rules')
   @Roles(...routingRoles)
-  @Permissions('routing:create')
+  @Permissions(Permission.ROUTING_CREATE)
   async createRule(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: CreateRoutingRuleDto,
@@ -95,7 +96,7 @@ export class RoutingController {
    */
   @Get('rules')
   @Roles(...routingRoles)
-  @Permissions('routing:read')
+  @Permissions(Permission.ROUTING_READ)
   async getRules(
     @CurrentUser() actor: AuthorizationActor,
     @Query() filters: FilterRoutingRulesDto,
@@ -114,7 +115,7 @@ export class RoutingController {
    */
   @Get('rules/:id')
   @Roles(...routingRoles)
-  @Permissions('routing:read')
+  @Permissions(Permission.ROUTING_READ)
   async getRuleById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -130,7 +131,7 @@ export class RoutingController {
    */
   @Put('rules/:id')
   @Roles(...routingRoles)
-  @Permissions('routing:update')
+  @Permissions(Permission.ROUTING_UPDATE)
   async updateRule(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -147,8 +148,8 @@ export class RoutingController {
    * Delete a routing rule
    */
   @Delete('rules/:id')
-  @Roles('system admin')
-  @Permissions('routing:delete')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROUTING_DELETE)
   @HttpCode(HttpStatus.OK)
   async deleteRule(
     @CurrentUser() actor: AuthorizationActor,
@@ -165,8 +166,8 @@ export class RoutingController {
    * Activate a routing rule
    */
   @Patch('rules/:id/activate')
-  @Roles('system admin')
-  @Permissions('routing:activate')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROUTING_ACTIVATE)
   async activateRule(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -188,8 +189,8 @@ export class RoutingController {
    * Deactivate a routing rule
    */
   @Patch('rules/:id/deactivate')
-  @Roles('system admin')
-  @Permissions('routing:activate')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ROUTING_ACTIVATE)
   async deactivateRule(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -212,7 +213,7 @@ export class RoutingController {
    */
   @Post('rules/test')
   @Roles(...routingRoles)
-  @Permissions('routing:test')
+  @Permissions(Permission.ROUTING_TEST)
   async testRule(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: TestRoutingRuleDto,
@@ -242,7 +243,7 @@ export class RoutingController {
    */
   @Post('auto-assign')
   @Roles(...routingRoles)
-  @Permissions('routing:assign')
+  @Permissions(Permission.ROUTING_ASSIGN)
   async autoAssign(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: AutoAssignRequestDto,
@@ -256,7 +257,7 @@ export class RoutingController {
    */
   @Post('reassign')
   @Roles(...routingRoles)
-  @Permissions('routing:reassign')
+  @Permissions(Permission.ROUTING_REASSIGN)
   async reassign(
     @CurrentUser() actor: AuthorizationActor,
     @Body() dto: ReassignRequestDto,
@@ -270,7 +271,7 @@ export class RoutingController {
    */
   @Get('providers/workload')
   @Roles(...routingRoles)
-  @Permissions('routing:workload', ...workloadReads)
+  @Permissions(Permission.ROUTING_WORKLOAD, ...workloadReads)
   async getWorkload(@CurrentUser() actor: AuthorizationActor) {
     const workload = await this.getProviderWorkload.execute(actor);
     return {
@@ -284,7 +285,7 @@ export class RoutingController {
    */
   @Get('stats')
   @Roles(...routingRoles)
-  @Permissions('routing:statistics')
+  @Permissions(Permission.ROUTING_STATISTICS)
   async getStats(@CurrentUser() actor: AuthorizationActor) {
     const stats = await this.getRoutingStats.execute(actor);
     return {
@@ -297,7 +298,7 @@ export class RoutingController {
    */
   @Get('reference/request-types')
   @Roles(...routingRoles)
-  @Permissions('routing:read')
+  @Permissions(Permission.ROUTING_READ)
   getRequestTypes(@CurrentUser() actor: AuthorizationActor) {
     requireRouting(actor, 'read');
     return {
@@ -313,7 +314,7 @@ export class RoutingController {
    */
   @Get('reference/strategies')
   @Roles(...routingRoles)
-  @Permissions('routing:read')
+  @Permissions(Permission.ROUTING_READ)
   getStrategies(@CurrentUser() actor: AuthorizationActor) {
     requireRouting(actor, 'read');
     return {

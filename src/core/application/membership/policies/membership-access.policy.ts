@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../authorization/catalog';
 import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import {
   ForbiddenException,
@@ -18,10 +19,10 @@ import {
   requirePermission,
 } from '../../auth/authorization-actor';
 
-export const membershipStaff = ['system admin', 'platform'] as const;
-const admins = ['system admin'];
+export const membershipStaff = [Role.SYSTEM_ADMIN, 'platform'] as const;
+const admins = [Role.SYSTEM_ADMIN];
 const management = {
-  permission: 'update:memberships',
+  permission: Permission.UPDATE_MEMBERSHIPS,
   roles: admins,
   self: true,
   write: true,

@@ -1,3 +1,4 @@
+import type { RoleName } from '../authorization/catalog';
 // src/core/auth/roles.guard.ts
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import type { RequestPrincipal } from './types/authenticated-user.types';
@@ -15,7 +16,7 @@ export class RolesGuard implements CanActivate {
       context.getClass(),
     ]);
     if (isPublic) return true;
-    const requiredRoles = this.reflector.getAllAndOverride<string[]>(
+    const requiredRoles = this.reflector.getAllAndOverride<RoleName[]>(
       ROLES_KEY,
       [context.getHandler(), context.getClass()],
     );

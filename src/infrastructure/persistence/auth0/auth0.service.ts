@@ -19,12 +19,20 @@ export class Auth0Service {
   private domain = process.env.AUTH0_DOMAIN!;
   private clientId = process.env.AUTH0_CLIENT_ID!;
   private clientSecret = process.env.AUTH0_CLIENT_SECRET!;
-  private audience = `${process.env.AUTH0_MANAGEMENT_AUDIENCE}`;
+  private audience = process.env.AUTH0_MANAGEMENT_AUDIENCE;
 
   private cachedToken: string | null = null;
   private tokenExpiry: number = 0;
 
   private async getToken(): Promise<string> {
+    if (
+      !this.domain ||
+      !this.clientId ||
+      !this.clientSecret ||
+      !this.audience ||
+      this.audience !== this.domain + '/api/v2/'
+    )
+      throw new Error('Management API configuration is incomplete');
     const now = Date.now();
     if (this.cachedToken && now < this.tokenExpiry) {
       return this.cachedToken;
@@ -61,17 +69,7 @@ export class Auth0Service {
    * Get all roles from Auth0
    */
   async getRoles(): Promise<Auth0Role[]> {
-    const token = await this.getToken();
-    const res = await fetch(`${this.domain}/api/v2/roles`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Failed to fetch roles: ${res.statusText} → ${text}`);
-    }
-
-    return res.json();
+    return this.rolePages('/roles');
   }
 
   /**
@@ -110,22 +108,58 @@ export class Auth0Service {
    * Get all roles assigned to a user in Auth0
    */
   async getUserRoles(auth0UserId: string): Promise<Auth0Role[]> {
-    const token = await this.getToken();
-    const res = await fetch(
-      `${this.domain}/api/v2/users/${encodeURIComponent(auth0UserId)}/roles`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
+    return this.rolePages(
+      '/users/' + encodeURIComponent(auth0UserId) + '/roles',
     );
+  }
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(
-        `Failed to fetch user roles: ${res.statusText} → ${text}`,
+  private async rolePages(path: string): Promise<Auth0Role[]> {
+    const token = await this.getToken();
+    const rows: Auth0Role[] = [];
+    const seen = new Set<string>();
+    let expected: number | undefined;
+    for (let page = 0; page < 100; page++) {
+      const response = await fetch(
+        this.domain +
+          '/api/v2' +
+          path +
+          '?page=' +
+          page +
+          '&per_page=50&include_totals=true',
+        {
+          headers: { Authorization: 'Bearer ' + token },
+          signal: AbortSignal.timeout(10000),
+        },
       );
+      if (!response.ok) throw new Error('Failed to read role page');
+      const result = (await response.json()) as {
+        roles: Auth0Role[];
+        start: number;
+        total: number;
+      };
+      expected ??= result.total;
+      if (
+        !Array.isArray(result.roles) ||
+        !Number.isSafeInteger(result.total) ||
+        result.start !== rows.length ||
+        result.total !== expected
+      )
+        throw new Error('Incomplete role page');
+      for (const role of result.roles) {
+        if (
+          typeof role?.id !== 'string' ||
+          !role.id ||
+          typeof role.name !== 'string' ||
+          seen.has(role.id)
+        )
+          throw new Error('Invalid role page');
+        seen.add(role.id);
+        rows.push(role);
+      }
+      if (rows.length === result.total) return rows;
+      if (!result.roles.length || rows.length > result.total) break;
     }
-
-    return res.json();
+    throw new Error('Incomplete role list');
   }
 
   /**

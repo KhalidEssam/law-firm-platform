@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../authorization/catalog';
 import { FinancialEvidencePolicy } from '../../auth/financial-evidence.policy';
 import {
   ForbiddenException,
@@ -18,26 +19,26 @@ import {
 } from '../../../domain/billing/ports/billing.uow';
 
 type Resource = 'invoices' | 'transactions' | 'refunds' | 'disputes';
-const staff = ['system admin', 'platform'];
-const admins = ['system admin'];
+const staff = [Role.SYSTEM_ADMIN, 'platform'];
+const admins = [Role.SYSTEM_ADMIN];
 const writes = {
-  'invoice.create': 'create:invoices',
-  'invoice.pay': 'settle:invoices',
-  'invoice.overdue': 'update:invoices',
-  'invoice.cancel': 'delete:invoices',
-  'invoice.delete': 'delete:invoices',
-  'transaction.subscription': 'create:transactions',
+  'invoice.create': Permission.CREATE_INVOICES,
+  'invoice.pay': Permission.SETTLE_INVOICES,
+  'invoice.overdue': Permission.UPDATE_INVOICES,
+  'invoice.cancel': Permission.DELETE_INVOICES,
+  'invoice.delete': Permission.DELETE_INVOICES,
+  'transaction.subscription': Permission.CREATE_TRANSACTIONS,
   'transaction.topup': 'self',
   'transaction.service': 'self',
-  'transaction.pay': 'settle:transactions',
-  'transaction.fail': 'update:transactions',
-  'transaction.refund': 'refund:transactions',
+  'transaction.pay': Permission.SETTLE_TRANSACTIONS,
+  'transaction.fail': Permission.UPDATE_TRANSACTIONS,
+  'transaction.refund': Permission.REFUND_TRANSACTIONS,
   'dispute.create': 'self',
-  'dispute.review': 'update:disputes',
-  'dispute.escalate': 'update:disputes',
-  'dispute.resolve': 'update:disputes',
-  'dispute.close': 'update:disputes',
-  'dispute.priority': 'update:disputes',
+  'dispute.review': Permission.UPDATE_DISPUTES,
+  'dispute.escalate': Permission.UPDATE_DISPUTES,
+  'dispute.resolve': Permission.UPDATE_DISPUTES,
+  'dispute.close': Permission.UPDATE_DISPUTES,
+  'dispute.priority': Permission.UPDATE_DISPUTES,
   'dispute.evidence': 'ownerOrStaff',
   'dispute.delete': 'delete:disputes',
 } as const;
@@ -84,8 +85,8 @@ export class BillingAccessPolicy {
   }
 
   requireUsageIssuer(actor: AuthorizationActor) {
-    requirePermission(actor, staff, 'create:invoices');
-    requirePermission(actor, staff, 'update:service-usage');
+    requirePermission(actor, staff, Permission.CREATE_INVOICES);
+    requirePermission(actor, staff, Permission.UPDATE_SERVICE_USAGE);
   }
 
   async write<T extends { id: string } | null>(
@@ -98,7 +99,7 @@ export class BillingAccessPolicy {
     let ownerId: string | undefined;
     if (permission === 'self') ownerId = actor.userId;
     else if (permission === 'ownerOrStaff') {
-      if (!hasPermission(actor, staff, 'update:disputes'))
+      if (!hasPermission(actor, staff, Permission.UPDATE_DISPUTES))
         ownerId = actor.userId;
     } else
       requirePermission(

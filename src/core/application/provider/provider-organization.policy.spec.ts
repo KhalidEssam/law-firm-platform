@@ -18,7 +18,7 @@ describe('ACCESS-04 organization boundaries', () => {
     roles: ['provider'],
     permissions: [permission],
   };
-  const manager = { ...owner, userId: 'manager', roles: ['provider admin'] };
+  const manager = { ...owner, userId: 'manager', roles: ['provider_admin'] };
   const member = { role: 'account_manager', isActive: true, deletedAt: null };
   const org: Organization = {
     userId: owner.userId,

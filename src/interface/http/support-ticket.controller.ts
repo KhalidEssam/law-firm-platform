@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
@@ -48,8 +49,8 @@ export class SupportTicketController {
   ) {}
 
   @Post()
-  @Roles('user')
-  @Permissions('create:support-tickets')
+  @Roles(Role.USER)
+  @Permissions(Permission.CREATE_SUPPORT_TICKETS)
   async createSupportTicket(
     @CurrentUser() actor: AuthorizationActor,
     @Body() input: dto.CreateSupportTicketDto,
@@ -60,8 +61,11 @@ export class SupportTicketController {
   }
 
   @Get()
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async listSupportTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.ListSupportTicketsQueryDto,
@@ -70,8 +74,11 @@ export class SupportTicketController {
   }
 
   @Get('open')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getOpenTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -80,8 +87,11 @@ export class SupportTicketController {
   }
 
   @Get('active')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getActiveTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -92,8 +102,11 @@ export class SupportTicketController {
   }
 
   @Get('unassigned')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getUnassignedTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -104,8 +117,11 @@ export class SupportTicketController {
   }
 
   @Get('high-priority')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getHighPriorityTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -116,8 +132,11 @@ export class SupportTicketController {
   }
 
   @Get('overdue')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getOverdueTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.OverdueDto,
@@ -128,8 +147,11 @@ export class SupportTicketController {
   }
 
   @Get('requiring-attention')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getTicketsRequiringAttention(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -143,8 +165,11 @@ export class SupportTicketController {
   }
 
   @Get('statistics')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getSupportTicketStatistics(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PeriodDto,
@@ -158,8 +183,11 @@ export class SupportTicketController {
   }
 
   @Get('category/:category')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('report:support-tickets', 'read:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(
+    Permission.REPORT_SUPPORT_TICKETS,
+    Permission.READ_SUPPORT_TICKETS,
+  )
   async getTicketsByCategory(
     @CurrentUser() actor: AuthorizationActor,
     @Param('category') category: string,
@@ -175,8 +203,14 @@ export class SupportTicketController {
   }
 
   @Get('number/:ticketNumber')
-  @Roles('user', 'support agent', 'platform', 'admin', 'system admin')
-  @Permissions('read:support-tickets')
+  @Roles(
+    Role.USER,
+    Role.SUPPORT_AGENT,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
   async getSupportTicketByNumber(
     @CurrentUser() actor: AuthorizationActor,
     @Param('ticketNumber') ticketNumber: string,
@@ -190,8 +224,8 @@ export class SupportTicketController {
   }
 
   @Get('user/:userId')
-  @Roles('user', 'platform', 'admin', 'system admin')
-  @Permissions('read:support-tickets')
+  @Roles(Role.USER, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
   async getUserSupportTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -207,8 +241,8 @@ export class SupportTicketController {
   }
 
   @Get('assigned/:agentId')
-  @Roles('support agent', 'platform', 'admin', 'system admin')
-  @Permissions('read:support-tickets')
+  @Roles(Role.SUPPORT_AGENT, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
   async getAssignedTickets(
     @CurrentUser() actor: AuthorizationActor,
     @Param('agentId') agentId: string,
@@ -224,8 +258,8 @@ export class SupportTicketController {
   }
 
   @Get('agent/:agentId/workload')
-  @Roles('support agent', 'platform', 'admin', 'system admin')
-  @Permissions('read:support-tickets')
+  @Roles(Role.SUPPORT_AGENT, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
   async getAgentWorkload(
     @CurrentUser() actor: AuthorizationActor,
     @Param('agentId') agentId: string,
@@ -236,8 +270,14 @@ export class SupportTicketController {
   }
 
   @Get(':id')
-  @Roles('user', 'support agent', 'platform', 'admin', 'system admin')
-  @Permissions('read:support-tickets')
+  @Roles(
+    Role.USER,
+    Role.SUPPORT_AGENT,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
   async getSupportTicketById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -248,8 +288,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id/assign')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('assign:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.ASSIGN_SUPPORT_TICKETS)
   async assignTicket(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -259,8 +299,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id/start-progress')
-  @Roles('support agent')
-  @Permissions('update:support-tickets')
+  @Roles(Role.SUPPORT_AGENT)
+  @Permissions(Permission.UPDATE_SUPPORT_TICKETS)
   async startTicketProgress(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -269,8 +309,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id/resolve')
-  @Roles('support agent')
-  @Permissions('update:support-tickets')
+  @Roles(Role.SUPPORT_AGENT)
+  @Permissions(Permission.UPDATE_SUPPORT_TICKETS)
   async resolveTicket(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -279,8 +319,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id/close')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('manage:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SUPPORT_TICKETS)
   async closeTicket(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -289,7 +329,7 @@ export class SupportTicketController {
   }
 
   @Patch(':id/reopen')
-  @Roles('user', 'platform', 'admin', 'system admin')
+  @Roles(Role.USER, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
   async reopenTicket(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -298,8 +338,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id/priority')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('manage:support-tickets')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SUPPORT_TICKETS)
   async updateTicketPriority(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -311,8 +351,8 @@ export class SupportTicketController {
   }
 
   @Patch(':id')
-  @Roles('user')
-  @Permissions('update:support-tickets')
+  @Roles(Role.USER)
+  @Permissions(Permission.UPDATE_SUPPORT_TICKETS)
   async updateTicketDetails(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -324,8 +364,8 @@ export class SupportTicketController {
   }
 
   @Delete(':id')
-  @Roles('system admin')
-  @Permissions('delete:support-tickets')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_SUPPORT_TICKETS)
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteSupportTicket(
     @CurrentUser() actor: AuthorizationActor,

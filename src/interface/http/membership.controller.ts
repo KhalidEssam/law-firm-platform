@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   DateRangeQuery,
@@ -225,7 +226,7 @@ export class MembershipController {
    * Accessible by: user, partner, platform, system admin
    */
   @Post()
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentUser() actor: AuthorizationActor,
@@ -242,7 +243,7 @@ export class MembershipController {
    * Accessible by: user, partner, platform, system admin
    */
   @Get('me')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getMyMembership(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ membership: MembershipResponseDto | null }> {
@@ -257,8 +258,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('user/:userId')
-  @Roles('system admin', 'platform')
-  @Permissions('read:memberships')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_MEMBERSHIPS)
   async getByUserId(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -277,7 +278,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Delete(':id')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async cancel(
     @CurrentUser() actor: AuthorizationActor,
@@ -295,7 +296,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/renew')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async renew(
     @CurrentUser() actor: AuthorizationActor,
@@ -316,7 +317,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Patch(':id/auto-renew')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   async toggleAutoRenewStatus(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -379,8 +380,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get(':id')
-  @Roles('system admin', 'platform')
-  @Permissions('read:memberships')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_MEMBERSHIPS)
   async getById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -396,8 +397,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Post('tiers')
-  @Roles('system admin')
-  @Permissions('create:tiers')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CREATE_TIERS)
   @HttpCode(HttpStatus.CREATED)
   async createNewTier(
     @CurrentUser() actor: AuthorizationActor,
@@ -414,8 +415,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Put('tiers/:id')
-  @Roles('system admin')
-  @Permissions('update:tiers')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_TIERS)
   @HttpCode(HttpStatus.OK)
   async updateExistingTier(
     @CurrentUser() actor: AuthorizationActor,
@@ -433,8 +434,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Delete('tiers/:id')
-  @Roles('system admin')
-  @Permissions('delete:tiers')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_TIERS)
   @HttpCode(HttpStatus.OK)
   async deleteTierById(
     @CurrentUser() actor: AuthorizationActor,
@@ -455,7 +456,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/coupons/apply')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async applyCouponCode(
     @CurrentUser() actor: AuthorizationActor,
@@ -481,7 +482,7 @@ export class MembershipController {
    * Accessible by: owner, system admin, platform
    */
   @Get(':id/quota/:resource')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async checkResourceQuota(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -496,8 +497,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Put(':id/quota/:resource/consume')
-  @Roles('platform', 'system admin')
-  @Permissions('update:quotas')
+  @Roles(Role.PLATFORM, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_QUOTAS)
   @HttpCode(HttpStatus.OK)
   async consumeResourceQuota(
     @CurrentUser() actor: AuthorizationActor,
@@ -520,7 +521,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/payments')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async createMembershipPayment(
     @CurrentUser() actor: AuthorizationActor,
@@ -544,8 +545,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Post('payments/:paymentId/complete')
-  @Roles('platform', 'system admin')
-  @Permissions('complete:membership-payments')
+  @Roles(Role.PLATFORM, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.COMPLETE_MEMBERSHIP_PAYMENTS)
   @HttpCode(HttpStatus.OK)
   async completePaymentTransaction(
     @CurrentUser() actor: AuthorizationActor,
@@ -571,8 +572,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Post('tiers/:tierId/services')
-  @Roles('system admin')
-  @Permissions('create:tier-services')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CREATE_TIER_SERVICES)
   @HttpCode(HttpStatus.CREATED)
   async createNewTierService(
     @CurrentUser() actor: AuthorizationActor,
@@ -621,8 +622,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Put('tier-services/:id')
-  @Roles('system admin')
-  @Permissions('update:tier-services')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_TIER_SERVICES)
   async updateTierServiceById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -637,8 +638,8 @@ export class MembershipController {
    * Accessible by: system admin only
    */
   @Delete('tier-services/:id')
-  @Roles('system admin')
-  @Permissions('delete:tier-services')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_TIER_SERVICES)
   @HttpCode(HttpStatus.OK)
   async deleteTierServiceById(
     @CurrentUser() actor: AuthorizationActor,
@@ -679,8 +680,8 @@ export class MembershipController {
    * Accessible by: platform, system admin
    */
   @Post(':id/service-usage')
-  @Roles('platform', 'system admin')
-  @Permissions('create:service-usage')
+  @Roles(Role.PLATFORM, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CREATE_SERVICE_USAGE)
   @HttpCode(HttpStatus.CREATED)
   async recordUsage(
     @CurrentUser() actor: AuthorizationActor,
@@ -699,7 +700,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Get(':id/service-usage')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   async getUsageHistory(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -718,7 +719,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Get(':id/service-usage/summary')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   async getUsageSummary(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -735,7 +736,7 @@ export class MembershipController {
    * Accessible by: owner, system admin, platform
    */
   @Get(':id/service-usage/:serviceId/remaining')
-  @Roles('user', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async checkRemainingQuota(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -754,8 +755,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get(':id/service-usage/unbilled')
-  @Roles('platform', 'system admin')
-  @Permissions('read:memberships')
+  @Roles(Role.PLATFORM, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_MEMBERSHIPS)
   async getUnbilledServiceUsage(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -769,8 +770,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Patch('service-usage/:usageId/bill')
-  @Roles('platform', 'system admin')
-  @Permissions('update:service-usage')
+  @Roles(Role.PLATFORM, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_SERVICE_USAGE)
   async markAsBilled(
     @CurrentUser() actor: AuthorizationActor,
     @Param('usageId') usageId: string,
@@ -794,7 +795,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/change-tier')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async changeTier(
     @CurrentUser() actor: AuthorizationActor,
@@ -814,7 +815,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/upgrade')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async upgrade(
     @CurrentUser() actor: AuthorizationActor,
@@ -834,7 +835,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/downgrade')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async downgrade(
     @CurrentUser() actor: AuthorizationActor,
@@ -854,7 +855,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Get(':id/change-history')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   async getChangeHistory(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -877,7 +878,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/pause')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async pause(
     @CurrentUser() actor: AuthorizationActor,
@@ -897,7 +898,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/resume')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async resume(
     @CurrentUser() actor: AuthorizationActor,
@@ -916,7 +917,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Post(':id/reactivate')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.OK)
   async reactivate(
     @CurrentUser() actor: AuthorizationActor,
@@ -936,7 +937,7 @@ export class MembershipController {
    * Accessible by: owner, system admin
    */
   @Get(':id/status')
-  @Roles('user', 'system admin')
+  @Roles(Role.USER, Role.SYSTEM_ADMIN)
   async getMembershipStatus(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
@@ -957,8 +958,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('admin/list')
-  @Roles('system admin', 'platform')
-  @Permissions('read:memberships')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_MEMBERSHIPS)
   async listAllMemberships(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListMembershipsQueryDto,
@@ -977,8 +978,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('admin/statistics')
-  @Roles('system admin', 'platform')
-  @Permissions('read:statistics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_STATISTICS)
   async getStatistics(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ statistics: any }> {
@@ -991,8 +992,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('admin/tier-distribution')
-  @Roles('system admin', 'platform')
-  @Permissions('read:statistics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_STATISTICS)
   async tierDistribution(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ distribution: any[] }> {
@@ -1005,8 +1006,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('admin/tier-change-stats')
-  @Roles('system admin', 'platform')
-  @Permissions('read:statistics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_STATISTICS)
   async tierChangeStats(
     @CurrentUser() actor: AuthorizationActor,
     @Query() { startDate, endDate }: DateRangeQuery,
@@ -1024,8 +1025,8 @@ export class MembershipController {
    * Accessible by: system admin, platform
    */
   @Get('admin/expiring')
-  @Roles('system admin', 'platform')
-  @Permissions('read:memberships')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_MEMBERSHIPS)
   async getExpiring(
     @CurrentUser() actor: AuthorizationActor,
     @Query() { days, includeAutoRenew }: ExpiringQuery,

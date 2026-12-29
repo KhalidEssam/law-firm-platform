@@ -64,8 +64,8 @@ async function boundaries(c: Checks, itemId: string) {
             assert.deepEqual(
               Reflect.getMetadata(ROLES_KEY, method),
               ['template:activate', 'template:delete'].includes(grant)
-                ? ['system admin']
-                : ['admin', 'system admin'],
+                ? ['system_admin']
+                : ['admin', 'system_admin'],
               route,
             );
           }

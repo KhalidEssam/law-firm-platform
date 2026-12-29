@@ -1,0 +1,1101 @@
+{
+  "catalogVersion": 1,
+  "tenant": "rwaq.eu.auth0.com",
+  "audience": "urn:target-firm:api",
+  "permissions": [
+    {
+      "value": "call:create",
+      "description": "Create an owned call request"
+    },
+    {
+      "value": "call:read",
+      "description": "Read authorized calls and summaries"
+    },
+    {
+      "value": "call:update",
+      "description": "Reschedule or cancel owned calls"
+    },
+    {
+      "value": "call:assign",
+      "description": "Assign and reassign calls"
+    },
+    {
+      "value": "call:schedule",
+      "description": "Schedule calls and maintain meeting links"
+    },
+    {
+      "value": "call:conduct",
+      "description": "Start, end and mark attendance on assigned calls"
+    },
+    {
+      "value": "call:manage",
+      "description": "Cancel calls as operational staff"
+    },
+    {
+      "value": "call:recording:read",
+      "description": "View verified recording availability for a participant"
+    },
+    {
+      "value": "call:recording:write",
+      "description": "Associate verified recording evidence during completion"
+    },
+    {
+      "value": "read:users",
+      "description": "View user profiles and lists"
+    },
+    {
+      "value": "update:users",
+      "description": "Modify user profiles"
+    },
+    {
+      "value": "delete:users",
+      "description": "Delete user accounts"
+    },
+    {
+      "value": "read:payment-methods",
+      "description": "View payment methods"
+    },
+    {
+      "value": "write:payment-methods",
+      "description": "Add/update payment methods"
+    },
+    {
+      "value": "delete:payment-methods",
+      "description": "Remove payment methods"
+    },
+    {
+      "value": "create:provider-profile",
+      "description": "Create provider profile"
+    },
+    {
+      "value": "update:provider-profile",
+      "description": "Update provider profile"
+    },
+    {
+      "value": "delete:provider-profile",
+      "description": "Delete provider profile"
+    },
+    {
+      "value": "approve:provider-profile",
+      "description": "Approve provider profile"
+    },
+    {
+      "value": "reject:provider-profile",
+      "description": "Reject provider profile"
+    },
+    {
+      "value": "create:provider-user",
+      "description": "Add staff to provider organization"
+    },
+    {
+      "value": "update:provider-user",
+      "description": "Update provider staff"
+    },
+    {
+      "value": "delete:provider-user",
+      "description": "Remove provider staff"
+    },
+    {
+      "value": "create:provider-service",
+      "description": "Add service offering"
+    },
+    {
+      "value": "update:provider-service",
+      "description": "Update service offering"
+    },
+    {
+      "value": "delete:provider-service",
+      "description": "Remove service offering"
+    },
+    {
+      "value": "create:provider-schedule",
+      "description": "Create availability schedule"
+    },
+    {
+      "value": "update:provider-schedule",
+      "description": "Update availability schedule"
+    },
+    {
+      "value": "delete:provider-schedule",
+      "description": "Remove availability schedule"
+    },
+    {
+      "value": "consultation:create",
+      "description": "Create consultation request"
+    },
+    {
+      "value": "consultation:read",
+      "description": "View consultations"
+    },
+    {
+      "value": "consultation:update",
+      "description": "Update consultation"
+    },
+    {
+      "value": "consultation:assign",
+      "description": "Assign consultation to provider"
+    },
+    {
+      "value": "consultation:complete",
+      "description": "Mark consultation as completed"
+    },
+    {
+      "value": "consultation:cancel",
+      "description": "Cancel consultation"
+    },
+    {
+      "value": "consultation:dispute",
+      "description": "Dispute consultation"
+    },
+    {
+      "value": "consultation:upload-document",
+      "description": "Upload documents to consultation"
+    },
+    {
+      "value": "consultation:send-message",
+      "description": "Send messages in consultation"
+    },
+    {
+      "value": "consultation:rate",
+      "description": "Add rating to consultation"
+    },
+    {
+      "value": "consultation:view-statistics",
+      "description": "View consultation analytics"
+    },
+    {
+      "value": "consultation:update-sla",
+      "description": "Update SLA statuses"
+    },
+    {
+      "value": "opinion:create",
+      "description": "Create legal opinion request"
+    },
+    {
+      "value": "opinion:read",
+      "description": "View legal opinions"
+    },
+    {
+      "value": "opinion:update",
+      "description": "Update legal opinion"
+    },
+    {
+      "value": "opinion:assign",
+      "description": "Assign opinion to lawyer"
+    },
+    {
+      "value": "opinion:manage",
+      "description": "Full management (cost, payment, revision)"
+    },
+    {
+      "value": "opinion:delete",
+      "description": "Delete legal opinion request"
+    },
+    {
+      "value": "case:create",
+      "description": "Create litigation case"
+    },
+    {
+      "value": "case:read",
+      "description": "View litigation cases"
+    },
+    {
+      "value": "case:update",
+      "description": "Update case details"
+    },
+    {
+      "value": "case:assign",
+      "description": "Assign case to provider"
+    },
+    {
+      "value": "case:manage",
+      "description": "Full management (payment, refund, status)"
+    },
+    {
+      "value": "case:delete",
+      "description": "Delete litigation case"
+    },
+    {
+      "value": "update:memberships",
+      "description": "Manage memberships for other users"
+    },
+    {
+      "value": "create:membership-payments",
+      "description": "Start payments for other memberships"
+    },
+    {
+      "value": "complete:membership-payments",
+      "description": "Record membership payment completion"
+    },
+    {
+      "value": "create:service-usage",
+      "description": "Record membership service usage"
+    },
+    {
+      "value": "update:service-usage",
+      "description": "Mark membership usage as billed"
+    },
+    {
+      "value": "create:tier-services",
+      "description": "Create tier services"
+    },
+    {
+      "value": "update:tier-services",
+      "description": "Update tier services"
+    },
+    {
+      "value": "delete:tier-services",
+      "description": "Delete tier services"
+    },
+    {
+      "value": "read:statistics",
+      "description": "Read membership statistics"
+    },
+    {
+      "value": "read:memberships",
+      "description": "View memberships"
+    },
+    {
+      "value": "create:tiers",
+      "description": "Create membership tiers"
+    },
+    {
+      "value": "update:tiers",
+      "description": "Update membership tiers"
+    },
+    {
+      "value": "delete:tiers",
+      "description": "Delete membership tiers"
+    },
+    {
+      "value": "update:quotas",
+      "description": "Consume/manage quotas"
+    },
+    {
+      "value": "create:invoices",
+      "description": "Create invoices"
+    },
+    {
+      "value": "read:invoices",
+      "description": "View invoices"
+    },
+    {
+      "value": "update:invoices",
+      "description": "Update invoices"
+    },
+    {
+      "value": "delete:invoices",
+      "description": "Delete invoices"
+    },
+    {
+      "value": "create:transactions",
+      "description": "Create transactions"
+    },
+    {
+      "value": "read:transactions",
+      "description": "View transactions"
+    },
+    {
+      "value": "update:transactions",
+      "description": "Update transactions"
+    },
+    {
+      "value": "read:refunds",
+      "description": "View refunds"
+    },
+    {
+      "value": "update:refunds",
+      "description": "Process refunds"
+    },
+    {
+      "value": "read:disputes",
+      "description": "View disputes"
+    },
+    {
+      "value": "update:disputes",
+      "description": "Manage disputes"
+    },
+    {
+      "value": "create:support-tickets",
+      "description": "Submit an owned support ticket"
+    },
+    {
+      "value": "read:support-tickets",
+      "description": "Read support tickets within the granted role scope"
+    },
+    {
+      "value": "update:support-tickets",
+      "description": "Edit owned or process assigned tickets"
+    },
+    {
+      "value": "assign:support-tickets",
+      "description": "Assign or reassign tickets to eligible support agents"
+    },
+    {
+      "value": "manage:support-tickets",
+      "description": "Prioritize, close and reopen support tickets"
+    },
+    {
+      "value": "report:support-tickets",
+      "description": "View global support queues and statistics"
+    },
+    {
+      "value": "delete:support-tickets",
+      "description": "Soft delete closed support tickets"
+    },
+    {
+      "value": "documents:delete-own",
+      "description": "documents delete own"
+    },
+    {
+      "value": "documents:restore-own",
+      "description": "documents restore own"
+    },
+    {
+      "value": "routing:read",
+      "description": "routing read"
+    },
+    {
+      "value": "routing:create",
+      "description": "routing create"
+    },
+    {
+      "value": "routing:update",
+      "description": "routing update"
+    },
+    {
+      "value": "routing:test",
+      "description": "routing test"
+    },
+    {
+      "value": "routing:assign",
+      "description": "routing assign"
+    },
+    {
+      "value": "routing:reassign",
+      "description": "routing reassign"
+    },
+    {
+      "value": "routing:statistics",
+      "description": "routing statistics"
+    },
+    {
+      "value": "routing:workload",
+      "description": "routing workload"
+    },
+    {
+      "value": "service:read",
+      "description": "service read"
+    },
+    {
+      "value": "service:assign",
+      "description": "service assign"
+    },
+    {
+      "value": "notification:send",
+      "description": "notification send"
+    },
+    {
+      "value": "notification:send-templated",
+      "description": "notification send templated"
+    },
+    {
+      "value": "template:read",
+      "description": "template read"
+    },
+    {
+      "value": "template:create",
+      "description": "template create"
+    },
+    {
+      "value": "template:update",
+      "description": "template update"
+    },
+    {
+      "value": "template:render",
+      "description": "template render"
+    },
+    {
+      "value": "specializations:create",
+      "description": "specializations create"
+    },
+    {
+      "value": "specializations:update",
+      "description": "specializations update"
+    },
+    {
+      "value": "specializations:delete",
+      "description": "specializations delete"
+    },
+    {
+      "value": "documents:delete",
+      "description": "documents delete"
+    },
+    {
+      "value": "documents:restore",
+      "description": "documents restore"
+    },
+    {
+      "value": "documents:delete-bulk",
+      "description": "documents delete bulk"
+    },
+    {
+      "value": "consultation:manage-documents",
+      "description": "consultation manage documents"
+    },
+    {
+      "value": "service:manage-documents",
+      "description": "service manage documents"
+    },
+    {
+      "value": "provider-specializations:verify",
+      "description": "provider specializations verify"
+    },
+    {
+      "value": "template:activate",
+      "description": "template activate"
+    },
+    {
+      "value": "template:delete",
+      "description": "template delete"
+    },
+    {
+      "value": "routing:activate",
+      "description": "routing activate"
+    },
+    {
+      "value": "routing:delete",
+      "description": "routing delete"
+    },
+    {
+      "value": "settle:invoices",
+      "description": "settle invoices"
+    },
+    {
+      "value": "settle:transactions",
+      "description": "settle transactions"
+    },
+    {
+      "value": "refund:transactions",
+      "description": "refund transactions"
+    },
+    {
+      "value": "approve:refunds",
+      "description": "approve refunds"
+    },
+    {
+      "value": "process:refunds",
+      "description": "process refunds"
+    },
+    {
+      "value": "recover:payment-methods",
+      "description": "recover payment methods"
+    },
+    {
+      "value": "read:reports",
+      "description": "read reports"
+    },
+    {
+      "value": "read:financial-reports",
+      "description": "read financial reports"
+    },
+    {
+      "value": "create:reports",
+      "description": "create reports"
+    },
+    {
+      "value": "create:financial-reports",
+      "description": "create financial reports"
+    },
+    {
+      "value": "delete:reports",
+      "description": "delete reports"
+    },
+    {
+      "value": "create:analytics",
+      "description": "create analytics"
+    },
+    {
+      "value": "read:analytics",
+      "description": "read analytics"
+    },
+    {
+      "value": "delete:analytics",
+      "description": "delete analytics"
+    },
+    {
+      "value": "read:dashboard",
+      "description": "read dashboard"
+    },
+    {
+      "value": "service:read-documents",
+      "description": "service read documents"
+    },
+    {
+      "value": "service:upload-documents",
+      "description": "service upload documents"
+    },
+    {
+      "value": "provider-specializations:create",
+      "description": "provider specializations create"
+    },
+    {
+      "value": "provider-specializations:update",
+      "description": "provider specializations update"
+    },
+    {
+      "value": "provider-specializations:delete",
+      "description": "provider specializations delete"
+    },
+    {
+      "value": "read:provider-user",
+      "description": "read provider user"
+    },
+    {
+      "value": "roles:read",
+      "description": "Read role and permission assignments"
+    },
+    {
+      "value": "roles:assign",
+      "description": "Assign approved human roles"
+    },
+    {
+      "value": "roles:remove",
+      "description": "Remove human roles"
+    },
+    {
+      "value": "roles:sync",
+      "description": "Compare local and external role assignments"
+    },
+    {
+      "value": "documents:verify",
+      "description": "Review eligible documents"
+    },
+    {
+      "value": "manage:sla",
+      "description": "Manage SLA policies and manual checks"
+    },
+    {
+      "value": "read:compliance-reports",
+      "description": "View compliance reports"
+    },
+    {
+      "value": "create:compliance-reports",
+      "description": "Generate compliance reports"
+    }
+  ],
+  "roles": [
+    {
+      "name": "user",
+      "description": "Basic authenticated user with minimal access",
+      "permissions": [
+        "documents:delete-own",
+        "documents:restore-own",
+        "create:provider-profile",
+        "update:provider-profile",
+        "delete:provider-profile",
+        "create:support-tickets",
+        "read:support-tickets",
+        "update:support-tickets"
+      ]
+    },
+    {
+      "name": "subscriber",
+      "description": "Paying customer who uses legal services",
+      "permissions": [
+        "read:payment-methods",
+        "write:payment-methods",
+        "delete:payment-methods",
+        "consultation:create",
+        "consultation:read",
+        "consultation:cancel",
+        "consultation:dispute",
+        "consultation:upload-document",
+        "consultation:send-message",
+        "consultation:rate",
+        "opinion:create",
+        "opinion:read",
+        "opinion:update",
+        "case:create",
+        "case:read",
+        "case:update",
+        "call:create",
+        "call:read",
+        "call:update",
+        "call:recording:read"
+      ]
+    },
+    {
+      "name": "client",
+      "description": "Legal opinion requester",
+      "permissions": [
+        "opinion:create",
+        "opinion:read",
+        "opinion:update"
+      ]
+    },
+    {
+      "name": "provider",
+      "description": "Legal service provider (lawyer/firm)",
+      "permissions": [
+        "consultation:read",
+        "consultation:update",
+        "consultation:complete",
+        "consultation:upload-document",
+        "consultation:send-message",
+        "opinion:read",
+        "opinion:update",
+        "case:read",
+        "case:update",
+        "create:provider-service",
+        "update:provider-service",
+        "delete:provider-service",
+        "create:provider-schedule",
+        "update:provider-schedule",
+        "delete:provider-schedule",
+        "service:read-documents",
+        "service:upload-documents",
+        "create:provider-profile",
+        "update:provider-profile",
+        "delete:provider-profile",
+        "provider-specializations:create",
+        "provider-specializations:update",
+        "provider-specializations:delete",
+        "read:provider-user",
+        "create:provider-user",
+        "update:provider-user",
+        "delete:provider-user",
+        "read:dashboard",
+        "call:read",
+        "call:schedule",
+        "call:conduct",
+        "call:recording:read",
+        "call:recording:write"
+      ]
+    },
+    {
+      "name": "provider_admin",
+      "description": "Administrator within a provider organization",
+      "permissions": [
+        "consultation:read",
+        "consultation:update",
+        "consultation:complete",
+        "consultation:upload-document",
+        "consultation:send-message",
+        "opinion:read",
+        "opinion:update",
+        "case:read",
+        "case:update",
+        "create:provider-profile",
+        "update:provider-profile",
+        "delete:provider-profile",
+        "create:provider-user",
+        "update:provider-user",
+        "delete:provider-user",
+        "create:provider-service",
+        "update:provider-service",
+        "delete:provider-service",
+        "create:provider-schedule",
+        "update:provider-schedule",
+        "delete:provider-schedule",
+        "provider-specializations:create",
+        "provider-specializations:update",
+        "provider-specializations:delete",
+        "read:provider-user",
+        "read:dashboard"
+      ]
+    },
+    {
+      "name": "partner",
+      "description": "Business partner with platform access",
+      "permissions": [
+        "read:payment-methods",
+        "write:payment-methods",
+        "read:invoices",
+        "read:transactions"
+      ]
+    },
+    {
+      "name": "lawyer",
+      "description": "Attorney handling legal opinions and cases",
+      "permissions": [
+        "opinion:read",
+        "opinion:update",
+        "case:read",
+        "case:update",
+        "call:read",
+        "call:schedule",
+        "call:conduct",
+        "call:recording:read",
+        "call:recording:write"
+      ]
+    },
+    {
+      "name": "provider_manager",
+      "description": "Manages provider assignments and operations",
+      "permissions": [
+        "consultation:read",
+        "consultation:assign",
+        "consultation:view-statistics",
+        "opinion:read",
+        "opinion:assign",
+        "case:read",
+        "case:assign"
+      ]
+    },
+    {
+      "name": "analytics",
+      "description": "Read-only access to analytics and reports",
+      "permissions": [
+        "consultation:view-statistics",
+        "read:invoices",
+        "read:transactions",
+        "read:refunds",
+        "read:disputes"
+      ]
+    },
+    {
+      "name": "manager",
+      "description": "Department manager with elevated permissions",
+      "permissions": [
+        "consultation:read",
+        "consultation:assign",
+        "consultation:view-statistics",
+        "opinion:read",
+        "opinion:assign",
+        "opinion:manage",
+        "case:read",
+        "case:assign",
+        "read:invoices",
+        "read:transactions",
+        "read:refunds",
+        "read:disputes"
+      ]
+    },
+    {
+      "name": "platform",
+      "description": "Platform-level operations access",
+      "permissions": [
+        "read:users",
+        "read:payment-methods",
+        "consultation:read",
+        "consultation:assign",
+        "consultation:view-statistics",
+        "opinion:read",
+        "opinion:assign",
+        "opinion:manage",
+        "case:read",
+        "case:assign",
+        "case:manage",
+        "read:memberships",
+        "update:quotas",
+        "read:invoices",
+        "update:invoices",
+        "create:transactions",
+        "read:transactions",
+        "update:transactions",
+        "read:refunds",
+        "update:refunds",
+        "read:disputes",
+        "update:disputes",
+        "read:support-tickets",
+        "assign:support-tickets",
+        "manage:support-tickets",
+        "report:support-tickets",
+        "call:read",
+        "call:assign",
+        "call:schedule",
+        "call:manage"
+      ]
+    },
+    {
+      "name": "platform_admin",
+      "description": "Platform administrator with high-level access",
+      "permissions": [
+        "read:users",
+        "update:users",
+        "read:payment-methods",
+        "approve:provider-profile",
+        "reject:provider-profile",
+        "consultation:read",
+        "consultation:assign",
+        "consultation:view-statistics",
+        "opinion:read",
+        "opinion:assign",
+        "opinion:manage",
+        "case:read",
+        "case:assign",
+        "case:manage",
+        "read:memberships",
+        "update:quotas",
+        "read:invoices",
+        "update:invoices",
+        "create:transactions",
+        "read:transactions",
+        "update:transactions",
+        "read:refunds",
+        "update:refunds",
+        "read:disputes",
+        "update:disputes",
+        "provider-specializations:verify"
+      ]
+    },
+    {
+      "name": "admin",
+      "description": "General administrator with broad access",
+      "permissions": [
+        "read:users",
+        "update:users",
+        "read:payment-methods",
+        "write:payment-methods",
+        "delete:payment-methods",
+        "approve:provider-profile",
+        "reject:provider-profile",
+        "consultation:create",
+        "consultation:read",
+        "consultation:update",
+        "consultation:assign",
+        "consultation:complete",
+        "consultation:cancel",
+        "consultation:dispute",
+        "consultation:upload-document",
+        "consultation:send-message",
+        "consultation:rate",
+        "consultation:view-statistics",
+        "opinion:create",
+        "opinion:read",
+        "opinion:update",
+        "opinion:assign",
+        "opinion:manage",
+        "case:create",
+        "case:read",
+        "case:update",
+        "case:assign",
+        "case:manage",
+        "read:memberships",
+        "create:tiers",
+        "update:tiers",
+        "update:quotas",
+        "create:invoices",
+        "read:invoices",
+        "update:invoices",
+        "create:transactions",
+        "read:transactions",
+        "update:transactions",
+        "read:refunds",
+        "update:refunds",
+        "read:disputes",
+        "update:disputes",
+        "routing:read",
+        "routing:create",
+        "routing:update",
+        "routing:test",
+        "routing:assign",
+        "routing:reassign",
+        "routing:statistics",
+        "routing:workload",
+        "service:read",
+        "service:assign",
+        "notification:send",
+        "notification:send-templated",
+        "template:read",
+        "template:create",
+        "template:update",
+        "template:render",
+        "specializations:create",
+        "specializations:update",
+        "specializations:delete",
+        "documents:delete",
+        "documents:restore",
+        "documents:delete-bulk",
+        "consultation:manage-documents",
+        "service:manage-documents",
+        "read:support-tickets",
+        "assign:support-tickets",
+        "manage:support-tickets",
+        "report:support-tickets",
+        "call:read",
+        "call:assign",
+        "call:schedule",
+        "call:manage",
+        "roles:read",
+        "documents:verify"
+      ]
+    },
+    {
+      "name": "system_admin",
+      "description": "Full system administrator with unrestricted access",
+      "permissions": [
+        "read:users",
+        "update:users",
+        "delete:users",
+        "read:payment-methods",
+        "write:payment-methods",
+        "delete:payment-methods",
+        "create:provider-profile",
+        "update:provider-profile",
+        "delete:provider-profile",
+        "approve:provider-profile",
+        "reject:provider-profile",
+        "create:provider-user",
+        "update:provider-user",
+        "delete:provider-user",
+        "create:provider-service",
+        "update:provider-service",
+        "delete:provider-service",
+        "create:provider-schedule",
+        "update:provider-schedule",
+        "delete:provider-schedule",
+        "consultation:create",
+        "consultation:read",
+        "consultation:update",
+        "consultation:assign",
+        "consultation:complete",
+        "consultation:cancel",
+        "consultation:dispute",
+        "consultation:upload-document",
+        "consultation:send-message",
+        "consultation:rate",
+        "consultation:view-statistics",
+        "consultation:update-sla",
+        "opinion:create",
+        "opinion:read",
+        "opinion:update",
+        "opinion:assign",
+        "opinion:manage",
+        "opinion:delete",
+        "case:create",
+        "case:read",
+        "case:update",
+        "case:assign",
+        "case:manage",
+        "case:delete",
+        "update:memberships",
+        "create:membership-payments",
+        "complete:membership-payments",
+        "create:service-usage",
+        "update:service-usage",
+        "create:tier-services",
+        "update:tier-services",
+        "delete:tier-services",
+        "read:statistics",
+        "read:memberships",
+        "create:tiers",
+        "update:tiers",
+        "delete:tiers",
+        "update:quotas",
+        "create:invoices",
+        "read:invoices",
+        "update:invoices",
+        "delete:invoices",
+        "create:transactions",
+        "read:transactions",
+        "update:transactions",
+        "read:refunds",
+        "update:refunds",
+        "read:disputes",
+        "update:disputes",
+        "provider-specializations:verify",
+        "specializations:create",
+        "specializations:update",
+        "specializations:delete",
+        "notification:send",
+        "notification:send-templated",
+        "template:read",
+        "template:create",
+        "template:update",
+        "template:render",
+        "template:activate",
+        "template:delete",
+        "routing:read",
+        "routing:create",
+        "routing:update",
+        "routing:test",
+        "routing:assign",
+        "routing:reassign",
+        "routing:statistics",
+        "routing:workload",
+        "service:read",
+        "service:assign",
+        "routing:activate",
+        "routing:delete",
+        "settle:invoices",
+        "settle:transactions",
+        "refund:transactions",
+        "approve:refunds",
+        "process:refunds",
+        "recover:payment-methods",
+        "read:reports",
+        "read:financial-reports",
+        "create:reports",
+        "create:financial-reports",
+        "delete:reports",
+        "create:analytics",
+        "read:analytics",
+        "delete:analytics",
+        "read:dashboard",
+        "read:support-tickets",
+        "assign:support-tickets",
+        "manage:support-tickets",
+        "report:support-tickets",
+        "delete:support-tickets",
+        "call:read",
+        "call:assign",
+        "call:schedule",
+        "call:manage",
+        "roles:read",
+        "roles:assign",
+        "roles:remove",
+        "roles:sync",
+        "manage:sla",
+        "read:compliance-reports",
+        "create:compliance-reports"
+      ]
+    },
+    {
+      "name": "support_agent",
+      "description": "Processes assigned support tickets",
+      "permissions": [
+        "read:support-tickets",
+        "update:support-tickets"
+      ]
+    },
+    {
+      "name": "verifier",
+      "description": "Reviews eligible documents within the permitted scope",
+      "permissions": [
+        "documents:verify"
+      ]
+    },
+    {
+      "name": "finance_admin",
+      "description": "Financial report reader and exporter",
+      "permissions": [
+        "read:reports",
+        "read:financial-reports",
+        "create:financial-reports"
+      ]
+    },
+    {
+      "name": "compliance_officer",
+      "description": "Compliance report reader and exporter",
+      "permissions": [
+        "read:compliance-reports",
+        "create:compliance-reports",
+        "read:reports"
+      ]
+    }
+  ],
+  "excluded": {
+    "localOnlyRoles": [
+      "system"
+    ],
+    "machinePermissions": [
+      "provider-specializations:record-case",
+      "notification:dispatch",
+      "routing:automate",
+      "verify:payment-methods",
+      "record:payment-methods"
+    ]
+  }
+}

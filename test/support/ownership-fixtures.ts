@@ -1,3 +1,4 @@
+import { applyCatalog } from '../../prisma/authorization-catalog';
 import { additions } from '../../prisma/reconcile-access';
 import { accessGrants } from '../../prisma/access-permissions';
 import { randomUUID } from 'node:crypto';
@@ -351,6 +352,7 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          await applyCatalog(tx, true);
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -459,6 +461,9 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     owner: ['subscriber', 'client'],
     other: ['subscriber', 'client'],
     staff: ['system_admin'],
+    financeReader: ['finance_admin'],
+    complianceReader: ['compliance_officer'],
+    documentReviewer: ['verifier'],
     processor: ['system_admin'],
     platform: ['platform'],
     admin: ['admin'],
@@ -523,11 +528,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     for (const role of names) claims.push(...(accessGrants[role] ?? []));
     if (name === 'staff' || name === 'legacyStaff')
       claims.push(...missingMembershipGrants);
-    tokens[name] = sign(
-      sub,
-      names.map((n) => n.replaceAll('_', ' ')),
-      [...new Set(claims)],
-    );
+    tokens[name] = sign(sub, names, [...new Set(claims)]);
   }
   tokens.general = sign(
     subjects.staff,
@@ -546,7 +547,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
   tokens.unlinked = sign('auth0|unlinked', ['user'], []);
   tokens.noGrants = sign(
     subjects.noGrants,
-    catalog.map((r) => r.name.replaceAll('_', ' ')),
+    catalog.map((r) => r.name),
     [],
   );
   tokens.expired = sign(subjects.owner, ['user'], [], {

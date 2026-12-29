@@ -1,3 +1,9 @@
+import {
+  canonicalRoles,
+  canonicalRole,
+  rolePermissions,
+  isPermission,
+} from '../../../../authorization/catalog';
 import { eligibleIdentity } from '../identity-policy';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type {
@@ -14,17 +20,23 @@ export function intersectGrants(
   identity: VerifiedIdentity,
   grants: LocalGrant[],
 ) {
-  const claimed = new Set(
-    identity.roles.map((name) => name.replaceAll('_', ' ')),
+  const claimed = new Set<string>(canonicalRoles(identity.roles));
+  const effective = grants.filter((g) => claimed.has(g.name));
+  const roles = effective.map((g) => g.name);
+  const allowed = new Set(
+    effective.flatMap((g) => {
+      const role = canonicalRole(g.name);
+      if (!role) return [];
+      return g.permissions.filter(
+        (p) => isPermission(p) && rolePermissions[role].includes(p),
+      );
+    }),
   );
-  const effective = grants.filter((g) =>
-    claimed.has(g.name.replaceAll('_', ' ')),
-  );
-  const roles = effective.map((g) => g.name.replaceAll('_', ' '));
-  const allowed = new Set(effective.flatMap((g) => g.permissions));
   return {
     roles,
-    permissions: identity.permissions.filter((p) => allowed.has(p)),
+    permissions: identity.permissions.filter(
+      (p) => isPermission(p) && allowed.has(p),
+    ),
   };
 }
 @Injectable()

@@ -1,3 +1,4 @@
+import { Permission } from '../../../authorization/catalog';
 import { afterCommit } from '../after-commit';
 import {
   BadRequestException,
@@ -74,12 +75,15 @@ const grants: Record<Operation, [string[], string]> = {
   close: [staff, 'manage'],
   refund: [staff, 'manage'],
   cancel: [owner, 'update'],
-  delete: [['admin', 'system admin'], 'delete'],
+  delete: [['admin', 'system_admin'], 'delete'],
   file: [[...owner, ...professional], 'update'],
   'manage-file': [staff, 'manage'],
 };
 function scope(actor: AuthorizationActor, action: Operation): LitigationScope {
-  if (action === 'cancel' && hasPermission(actor, staff, 'case:manage'))
+  if (
+    action === 'cancel' &&
+    hasPermission(actor, staff, Permission.CASE_MANAGE)
+  )
     return { kind: 'staff' };
   const [roles, permission] = grants[action];
   requirePermission(actor, roles, 'case:' + permission);
@@ -187,7 +191,7 @@ export class LitigationAccessPolicy {
     private readonly notifications: LitigationNotifications,
   ) {}
   async create(actor: AuthorizationActor, input: CreateCaseDto) {
-    requirePermission(actor, owner, 'case:create');
+    requirePermission(actor, owner, Permission.CASE_CREATE);
     validate(CreateCaseDto, input);
     const c = await this.uow.transaction(async (tx) => {
       const record = await tx.create({

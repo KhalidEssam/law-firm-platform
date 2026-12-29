@@ -1,3 +1,5 @@
+import { Role, Permission } from '../../authorization/catalog';
+import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // src/interface/http/sla.controller.ts
 
 import {
@@ -62,6 +64,7 @@ import {
 } from './sla.requests';
 import { RequestType } from '../../core/domain/sla/value-objects/request-type.vo';
 import { ApiBody } from '@nestjs/swagger';
+@LocalGrants(true)
 @Controller('sla')
 export class SLAController {
   constructor(
@@ -90,8 +93,8 @@ export class SLAController {
    * Create a new SLA policy
    */
   @Post('policies')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async create(
     @Body() dto: CreatePolicyRequestDto,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
@@ -103,7 +106,7 @@ export class SLAController {
    * List all SLA policies
    */
   @Get('policies')
-  @Roles('system admin', 'platform')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
   async list(
     @Query() query: ListPoliciesQueryDto,
   ): Promise<{ policies: SLAPolicyResponseDto[]; total: number }> {
@@ -114,7 +117,7 @@ export class SLAController {
    * Get SLA policy by ID
    */
   @Get('policies/:id')
-  @Roles('system admin', 'platform')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
   async getById(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
@@ -126,7 +129,7 @@ export class SLAController {
    * Get SLA policy by request type and priority
    */
   @Get('policies/by-type/:requestType')
-  @Roles('system admin', 'platform', 'provider')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM, Role.PROVIDER)
   async getByType(
     @Param('requestType', new ParseEnumPipe(RequestType))
     requestType: RequestType,
@@ -140,8 +143,8 @@ export class SLAController {
    * Update SLA policy
    */
   @Patch('policies/:id')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePolicyRequestDto,
@@ -154,8 +157,8 @@ export class SLAController {
    * Delete SLA policy
    */
   @Delete('policies/:id')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   @HttpCode(HttpStatus.NO_CONTENT)
   async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.deletePolicy.execute(id);
@@ -165,8 +168,8 @@ export class SLAController {
    * Activate SLA policy
    */
   @Post('policies/:id/activate')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async activate(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
@@ -178,8 +181,8 @@ export class SLAController {
    * Deactivate SLA policy
    */
   @Post('policies/:id/deactivate')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async deactivate(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
@@ -191,8 +194,8 @@ export class SLAController {
    * Seed default SLA policies
    */
   @Post('policies/seed-defaults')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async seedDefaultPolicies(): Promise<{ created: number; skipped: number }> {
     return this.seedDefaults.execute();
   }
@@ -205,7 +208,7 @@ export class SLAController {
    * Calculate SLA deadlines for a new request
    */
   @Get('calculate')
-  @Roles('system admin', 'platform', 'provider')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM, Role.PROVIDER)
   async calculateSLADeadlines(
     @Query() query: CalculateDeadlinesQueryDto,
   ): Promise<{
@@ -228,7 +231,7 @@ export class SLAController {
    * Check SLA status for a request
    */
   @Post('check-status')
-  @Roles('system admin', 'platform', 'provider')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM, Role.PROVIDER)
   async checkSLAStatus(
     @Body() dto: CheckStatusRequestDto,
   ): Promise<SLAStatusResponseDto> {
@@ -251,7 +254,7 @@ export class SLAController {
    * Check for SLA breaches
    */
   @Post('check-breaches')
-  @Roles('system admin', 'platform', 'provider')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM, Role.PROVIDER)
   async checkSLABreaches(@Body() dto: CheckStatusRequestDto): Promise<{
     breaches: Array<{
       requestId: string;
@@ -282,7 +285,7 @@ export class SLAController {
    * Batch check SLA status for multiple requests
    */
   @Post('batch-check')
-  @Roles('system admin', 'platform')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
   @ApiBody({ type: [CheckStatusRequestDto] })
   async batchCheck(
     @Body(SlaBatchPipe) items: CheckStatusRequestDto[],
@@ -322,8 +325,8 @@ export class SLAController {
    * This runs the same logic as the scheduled cron job
    */
   @Post('run-status-check')
-  @Roles('system admin')
-  @Permissions('manage:sla')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.MANAGE_SLA)
   async runManualStatusCheck(): Promise<{
     executedAt: Date;
     totalChecked: number;
@@ -345,7 +348,7 @@ export class SLAController {
    * Get daily SLA report
    */
   @Get('daily-report')
-  @Roles('system admin', 'platform')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
   async getDailyReport(): Promise<{
     date: Date;
     consultations: {

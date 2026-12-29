@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import {
   ApiPropertyOptional,
   ApiProperty,
@@ -105,8 +106,8 @@ export class PaymentMethodController {
   // ============================================
 
   @Post()
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add payment method' })
   @ApiResponse({
@@ -129,8 +130,8 @@ export class PaymentMethodController {
   }
 
   @Put(':id')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Update payment method' })
   @ApiResponse({ status: 200, description: 'Payment method updated' })
   @ApiResponse({ status: 404, description: 'Payment method not found' })
@@ -149,8 +150,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/set-default')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set payment method as default' })
   @ApiResponse({ status: 200, description: 'Payment method set as default' })
@@ -170,8 +171,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/verify')
-  @Roles('system')
-  @Permissions('verify:payment-methods')
+  @Roles(Role.SYSTEM)
+  @Permissions(Permission.VERIFY_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Recheck saved card evidence (system only)',
@@ -193,8 +194,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/activate')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate payment method' })
   @ApiResponse({ status: 200, description: 'Payment method activated' })
@@ -209,8 +210,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/deactivate')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Deactivate payment method' })
   @ApiResponse({ status: 200, description: 'Payment method deactivated' })
@@ -225,8 +226,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/reset-failed-attempts')
-  @Roles('system admin')
-  @Permissions('recover:payment-methods')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.RECOVER_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset failed payment attempts' })
   @ApiResponse({ status: 200, description: 'Failed attempts reset' })
@@ -241,8 +242,8 @@ export class PaymentMethodController {
   }
 
   @Delete(':id')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('delete:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.DELETE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete payment method (soft delete)' })
   @ApiResponse({ status: 204, description: 'Payment method deleted' })
@@ -262,8 +263,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/restore')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('write:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.WRITE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Restore deleted payment method' })
   @ApiResponse({ status: 200, description: 'Payment method restored' })
@@ -278,8 +279,8 @@ export class PaymentMethodController {
   }
 
   @Get('my-methods')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Get my payment methods' })
   @ApiResponse({ status: 200, description: 'Payment methods retrieved' })
   async getMyPaymentMethods(
@@ -299,8 +300,8 @@ export class PaymentMethodController {
   }
 
   @Get('my-default')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Get my default payment method' })
   @ApiResponse({ status: 200, description: 'Default payment method retrieved' })
   @ApiResponse({ status: 404, description: 'No default payment method found' })
@@ -313,8 +314,8 @@ export class PaymentMethodController {
   }
 
   @Get(':id')
-  @Roles('subscriber', 'partner', 'platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.SUBSCRIBER, Role.PARTNER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Get payment method by ID' })
   @ApiResponse({ status: 200, description: 'Payment method retrieved' })
   @ApiResponse({ status: 404, description: 'Payment method not found' })
@@ -335,8 +336,8 @@ export class PaymentMethodController {
   // ============================================
 
   @Get()
-  @Roles('platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'List all payment methods (Admin)' })
   @ApiResponse({ status: 200, description: 'Payment methods listed' })
   async listPaymentMethods(
@@ -365,8 +366,8 @@ export class PaymentMethodController {
   }
 
   @Get('expiring/soon')
-  @Roles('platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Get expiring payment methods (Admin)' })
   @ApiResponse({
     status: 200,
@@ -387,8 +388,8 @@ export class PaymentMethodController {
   }
 
   @Get('statistics/overview')
-  @Roles('platform', 'admin')
-  @Permissions('read:payment-methods')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.READ_PAYMENT_METHODS)
   @ApiOperation({ summary: 'Get payment method statistics (Admin)' })
   @ApiResponse({ status: 200, description: 'Statistics retrieved' })
   async getStatistics(@Query() { userId }: MethodStats): Promise<any> {
@@ -398,8 +399,8 @@ export class PaymentMethodController {
   }
 
   @Delete(':id/permanent')
-  @Roles('admin')
-  @Permissions('delete:payment-methods')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.DELETE_PAYMENT_METHODS)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Permanently delete payment method (Admin only)' })
   @ApiResponse({
@@ -422,8 +423,8 @@ export class PaymentMethodController {
   // ============================================
 
   @Post(':id/mark-as-used')
-  @Roles('system')
-  @Permissions('record:payment-methods')
+  @Roles(Role.SYSTEM)
+  @Permissions(Permission.RECORD_PAYMENT_METHODS)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Mark payment method as used (Internal)' })
   @ApiResponse({ status: 204, description: 'Payment method marked as used' })
@@ -440,8 +441,8 @@ export class PaymentMethodController {
   }
 
   @Post(':id/record-failed-attempt')
-  @Roles('system')
-  @Permissions('record:payment-methods')
+  @Roles(Role.SYSTEM)
+  @Permissions(Permission.RECORD_PAYMENT_METHODS)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Record failed payment attempt (Internal)' })
   @ApiResponse({ status: 200, description: 'Failed attempt recorded' })

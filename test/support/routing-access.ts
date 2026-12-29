@@ -45,8 +45,8 @@ async function boundaries(c: Checks) {
       const action = policy[verb + ' ' + path];
       assert.ok(action, path);
       const roles = ['activate', 'delete'].includes(action)
-        ? ['system admin']
-        : ['admin', 'system admin'];
+        ? ['system_admin']
+        : ['admin', 'system_admin'];
       const extra =
         action === 'workload'
           ? [

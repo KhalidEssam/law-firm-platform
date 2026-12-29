@@ -6,6 +6,12 @@
 
 [Detailed findings and source references](NESTJS_FEATURE_AUDIT.md) · [All 381 application handlers](NESTJS_HTTP_INVENTORY.md) · [Verification baseline](NESTJS_FEATURE_AUDIT.md#verification-record)
 
+## Target firm LLC development tenant
+
+- [x] **Auth0 Phases 1 and 2** — Registered the development API and its separate NestJS Management API client. Runtime integration remains pending.
+- [x] **Auth0 Phase 3** — [Reconciled the authorization catalog and verified 406 HTTP handlers](AUTH0_PHASE_3.md). The local project database has 19 roles, 150 permissions and 401 mappings with no assigned accounts. Role imports now report differences without replacing assignments. This work is separate from the historical identity review under AUTH-02.
+- [ ] **Auth0 Phase 4** — Review the [proposed provisioning manifest](auth0-phase4.review.json) before making any tenant changes. Leave the existing login flow in identity-only mode.
+
 ## Review order after the NEST-02 local implementation
 
 **DOC-03 baseline · 2026-12-28 · [bca8f6d](https://github.com/KhalidEssam/law-firm-platform/commit/bca8f6d8597d11aa72b18c1a06d60be6cc1e559e)**

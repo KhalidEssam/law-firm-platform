@@ -1,3 +1,4 @@
+import type { PermissionName } from '../authorization/catalog';
 // src/core/auth/permissions.guard.ts
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import type { RequestPrincipal } from './types/authenticated-user.types';
@@ -17,10 +18,9 @@ export class PermissionsGuard implements CanActivate {
     ]);
     if (isPublic) return true;
 
-    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(
-      PERMISSIONS_KEY,
-      [context.getHandler(), context.getClass()],
-    );
+    const requiredPermissions = this.reflector.getAllAndOverride<
+      PermissionName[]
+    >(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
 
     if (!requiredPermissions) return true; // no permissions required
 

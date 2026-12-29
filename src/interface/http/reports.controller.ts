@@ -1,3 +1,4 @@
+import { Permission, Role } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
@@ -88,7 +89,7 @@ export class ReportsController {
    * List all reports with filtering
    */
   @Roles(...reportReaders)
-  @Permissions('read:reports')
+  @Permissions(Permission.READ_REPORTS)
   @Get()
   async list(
     @CurrentUser() actor: AuthorizationActor,
@@ -101,7 +102,7 @@ export class ReportsController {
    * Get report by ID
    */
   @Roles(...reportReaders)
-  @Permissions('read:reports')
+  @Permissions(Permission.READ_REPORTS)
   @Get(':id')
   async findOne(
     @CurrentUser() actor: AuthorizationActor,
@@ -113,8 +114,8 @@ export class ReportsController {
   /**
    * Delete a report
    */
-  @Roles('system admin', 'platform admin')
-  @Permissions('delete:reports')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN)
+  @Permissions(Permission.DELETE_REPORTS)
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
@@ -128,7 +129,7 @@ export class ReportsController {
    * Get report statistics
    */
   @Roles(...reportReaders)
-  @Permissions('read:reports')
+  @Permissions(Permission.READ_REPORTS)
   @Get('statistics/summary')
   async getStatistics(@CurrentUser() actor: AuthorizationActor) {
     return this.getReportStatistics.execute(actor);
@@ -141,11 +142,11 @@ export class ReportsController {
   /**
    * Generate Financial Report
    */
-  @Roles('system admin', 'platform admin', 'finance admin')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.FINANCE_ADMIN)
   @Permissions(
-    'create:financial-reports',
-    'read:financial-reports',
-    'read:reports',
+    Permission.CREATE_FINANCIAL_REPORTS,
+    Permission.READ_FINANCIAL_REPORTS,
+    Permission.READ_REPORTS,
   )
   @Post('generate/financial')
   @HttpCode(HttpStatus.CREATED)
@@ -171,8 +172,8 @@ export class ReportsController {
   /**
    * Generate Operational Report
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('create:reports')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.CREATE_REPORTS)
   @Post('generate/operational')
   @HttpCode(HttpStatus.CREATED)
   async generateOperational(
@@ -197,8 +198,8 @@ export class ReportsController {
   /**
    * Generate Performance Report
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('create:reports')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.CREATE_REPORTS)
   @Post('generate/performance')
   @HttpCode(HttpStatus.CREATED)
   async generatePerformance(
@@ -227,8 +228,12 @@ export class ReportsController {
   /**
    * Generate Compliance Report
    */
-  @Roles('system admin', 'platform admin', 'compliance officer')
-  @Permissions('create:reports')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.COMPLIANCE_OFFICER)
+  @Permissions(
+    Permission.CREATE_COMPLIANCE_REPORTS,
+    Permission.READ_COMPLIANCE_REPORTS,
+    Permission.READ_REPORTS,
+  )
   @Post('generate/compliance')
   @HttpCode(HttpStatus.CREATED)
   async generateCompliance(
@@ -242,7 +247,7 @@ export class ReportsController {
       format: body.format,
     };
 
-    return this.generateComplianceReport.execute({
+    return this.generateComplianceReport.execute(actor, {
       generatedBy: actor.userId,
       reportType: ReportType.COMPLIANCE,
       name: body.name,
@@ -276,8 +281,8 @@ export class AnalyticsController {
   /**
    * Record a single metric
    */
-  @Roles('system admin', 'platform admin', 'system')
-  @Permissions('create:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.SYSTEM)
+  @Permissions(Permission.CREATE_ANALYTICS)
   @Post('metrics')
   @HttpCode(HttpStatus.CREATED)
   async record(@Body() dto: RecordMetricDto) {
@@ -287,8 +292,8 @@ export class AnalyticsController {
   /**
    * Record multiple metrics in batch
    */
-  @Roles('system admin', 'platform admin', 'system')
-  @Permissions('create:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.SYSTEM)
+  @Permissions(Permission.CREATE_ANALYTICS)
   @Post('metrics/batch')
   @HttpCode(HttpStatus.CREATED)
   async recordBatch(@Body() dto: RecordMetricBatchDto) {
@@ -302,8 +307,8 @@ export class AnalyticsController {
   /**
    * Query metrics with filters
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.READ_ANALYTICS)
   @Get('metrics')
   async query(@Query() query: MetricQueryDto) {
     return this.queryMetrics.execute(query);
@@ -312,8 +317,8 @@ export class AnalyticsController {
   /**
    * List all available metric names
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.READ_ANALYTICS)
   @Get('metrics/names')
   async getMetricNames() {
     const names = await this.listMetricNames.execute();
@@ -323,8 +328,8 @@ export class AnalyticsController {
   /**
    * Get metric summary
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.READ_ANALYTICS)
   @Get('metrics/:metricName/summary')
   async getSummary(@Param() { metricName }: MetricName) {
     return this.getMetricSummary.execute(metricName);
@@ -337,8 +342,8 @@ export class AnalyticsController {
   /**
    * Aggregate metrics
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.READ_ANALYTICS)
   @Post('metrics/aggregate')
   async aggregate(@Body() dto: AggregateMetricDto) {
     return this.aggregateMetrics.execute(dto);
@@ -347,8 +352,8 @@ export class AnalyticsController {
   /**
    * Get time series data
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(Permission.READ_ANALYTICS)
   @Post('metrics/timeseries')
   async timeSeries(@Body() dto: TimeSeriesQueryDto) {
     return this.getTimeSeries.execute(dto);
@@ -361,8 +366,8 @@ export class AnalyticsController {
   /**
    * Delete old metrics (data retention)
    */
-  @Roles('system admin')
-  @Permissions('delete:analytics')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_ANALYTICS)
   @Delete('metrics/cleanup')
   async cleanup(
     @CurrentUser() actor: AuthorizationActor,
@@ -392,8 +397,12 @@ export class DashboardController {
   /**
    * Get admin dashboard summary
    */
-  @Roles('system admin', 'platform admin', 'manager')
-  @Permissions('read:dashboard', 'read:reports', 'read:analytics')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.MANAGER)
+  @Permissions(
+    Permission.READ_DASHBOARD,
+    Permission.READ_REPORTS,
+    Permission.READ_ANALYTICS,
+  )
   @Get('admin/summary')
   async getAdminSummary(@CurrentUser() actor: AuthorizationActor) {
     const reportStats = await this.getReportStatistics.execute(actor);
@@ -431,8 +440,8 @@ export class DashboardController {
   /**
    * Get provider dashboard summary
    */
-  @Roles('provider', 'provider admin')
-  @Permissions('read:dashboard')
+  @Roles(Role.PROVIDER, Role.PROVIDER_ADMIN)
+  @Permissions(Permission.READ_DASHBOARD)
   @Get('provider/summary')
   async getProviderSummary(
     @CurrentUser() actor: AuthorizationActor,

@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
@@ -42,8 +43,8 @@ export class CallRequestController {
   ) {}
 
   @Post()
-  @Roles('subscriber')
-  @Permissions('call:create')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CALL_CREATE)
   async create(
     @CurrentUser() actor: AuthorizationActor,
     @Body() input: dto.CreateCallRequestDto,
@@ -52,8 +53,8 @@ export class CallRequestController {
   }
 
   @Get()
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_READ)
   async findAll(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.GetCallRequestsQueryDto,
@@ -62,7 +63,7 @@ export class CallRequestController {
   }
 
   @Delete(':id')
-  @Roles('subscriber', 'platform', 'admin', 'system admin')
+  @Roles(Role.SUBSCRIBER, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
   // The policy requires call:update for owners or call:manage for operational access.
   async cancel(
     @CurrentUser() actor: AuthorizationActor,
@@ -74,8 +75,8 @@ export class CallRequestController {
 
   @Post(':id/assign')
   @HttpCode(200)
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('call:assign')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_ASSIGN)
   async assign(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -92,8 +93,14 @@ export class CallRequestController {
 
   @Post(':id/schedule')
   @HttpCode(200)
-  @Roles('provider', 'lawyer', 'platform', 'admin', 'system admin')
-  @Permissions('call:schedule')
+  @Roles(
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.CALL_SCHEDULE)
   async schedule(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -107,12 +114,12 @@ export class CallRequestController {
   @Post(':id/reschedule')
   @HttpCode(200)
   @Roles(
-    'subscriber',
-    'provider',
-    'lawyer',
-    'platform',
-    'admin',
-    'system admin',
+    Role.SUBSCRIBER,
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
   )
   // The policy requires call:update for owners or call:schedule for operational access.
   async reschedule(
@@ -126,8 +133,14 @@ export class CallRequestController {
   }
 
   @Patch(':id/call-link')
-  @Roles('provider', 'lawyer', 'platform', 'admin', 'system admin')
-  @Permissions('call:schedule')
+  @Roles(
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.CALL_SCHEDULE)
   async updateLink(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -140,8 +153,8 @@ export class CallRequestController {
 
   @Post(':id/start')
   @HttpCode(200)
-  @Roles('provider', 'lawyer')
-  @Permissions('call:conduct')
+  @Roles(Role.PROVIDER, Role.LAWYER)
+  @Permissions(Permission.CALL_CONDUCT)
   async start(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -152,8 +165,8 @@ export class CallRequestController {
 
   @Post(':id/end')
   @HttpCode(200)
-  @Roles('provider', 'lawyer')
-  @Permissions('call:conduct')
+  @Roles(Role.PROVIDER, Role.LAWYER)
+  @Permissions(Permission.CALL_CONDUCT)
   async end(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -164,8 +177,8 @@ export class CallRequestController {
 
   @Post(':id/no-show')
   @HttpCode(200)
-  @Roles('provider', 'lawyer')
-  @Permissions('call:conduct')
+  @Roles(Role.PROVIDER, Role.LAWYER)
+  @Permissions(Permission.CALL_CONDUCT)
   async noShow(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -175,8 +188,8 @@ export class CallRequestController {
   }
 
   @Get('subscriber/:subscriberId')
-  @Roles('subscriber', 'platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(Role.SUBSCRIBER, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_READ)
   async findBySubscriber(
     @CurrentUser() actor: AuthorizationActor,
     @Param('subscriberId', ParseUUIDPipe) id: string,
@@ -192,8 +205,8 @@ export class CallRequestController {
   }
 
   @Get('subscriber/:subscriberId/minutes')
-  @Roles('subscriber', 'platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(Role.SUBSCRIBER, Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_READ)
   async getMinutesSummary(
     @CurrentUser() actor: AuthorizationActor,
     @Param('subscriberId', ParseUUIDPipe) id: string,
@@ -205,8 +218,14 @@ export class CallRequestController {
   }
 
   @Get('provider/:providerId')
-  @Roles('provider', 'lawyer', 'platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.CALL_READ)
   async findByProvider(
     @CurrentUser() actor: AuthorizationActor,
     @Param('providerId', ParseUUIDPipe) id: string,
@@ -218,8 +237,14 @@ export class CallRequestController {
   }
 
   @Get('provider/:providerId/upcoming')
-  @Roles('provider', 'lawyer', 'platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.CALL_READ)
   async findUpcoming(
     @CurrentUser() actor: AuthorizationActor,
     @Param('providerId', ParseUUIDPipe) id: string,
@@ -231,8 +256,14 @@ export class CallRequestController {
   }
 
   @Get('provider/:providerId/availability')
-  @Roles('provider', 'lawyer', 'platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
+  )
+  @Permissions(Permission.CALL_READ)
   async checkAvailability(
     @CurrentUser() actor: AuthorizationActor,
     @Param('providerId', ParseUUIDPipe) id: string,
@@ -242,8 +273,8 @@ export class CallRequestController {
   }
 
   @Get('admin/overdue')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_READ)
   async findOverdue(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.PageDto,
@@ -254,8 +285,8 @@ export class CallRequestController {
   }
 
   @Get('admin/scheduled')
-  @Roles('platform', 'admin', 'system admin')
-  @Permissions('call:read')
+  @Roles(Role.PLATFORM, Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CALL_READ)
   async findScheduled(
     @CurrentUser() actor: AuthorizationActor,
     @Query() input: dto.ScheduledQueryDto,
@@ -267,14 +298,14 @@ export class CallRequestController {
 
   @Get(':id')
   @Roles(
-    'subscriber',
-    'provider',
-    'lawyer',
-    'platform',
-    'admin',
-    'system admin',
+    Role.SUBSCRIBER,
+    Role.PROVIDER,
+    Role.LAWYER,
+    Role.PLATFORM,
+    Role.ADMIN,
+    Role.SYSTEM_ADMIN,
   )
-  @Permissions('call:read')
+  @Permissions(Permission.CALL_READ)
   async findById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id', ParseUUIDPipe) id: string,

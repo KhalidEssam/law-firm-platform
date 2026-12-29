@@ -37,7 +37,7 @@ function setup() {
   const agent: AuthorizationActor = {
     ...owner,
     userId: randomUUID(),
-    roles: ['user', 'support agent'],
+    roles: ['user', 'support_agent'],
   };
   const input = {
     subject: 'Private ticket',
@@ -53,7 +53,7 @@ function setup() {
   const grants = jest.fn().mockResolvedValue([
     { role: 'user', permissions: owner.permissions },
     {
-      role: 'support agent',
+      role: 'support_agent',
       permissions: ['read:support-tickets', 'update:support-tickets'],
     },
   ]);
@@ -121,7 +121,7 @@ describe('Support tickets without HTTP guards', () => {
     const { tx, agent, policy, ticket } = setup();
     tx.grants.mockResolvedValue([
       { role: 'user', permissions: agent.permissions },
-      { role: 'support agent', permissions: ['read:support-tickets'] },
+      { role: 'support_agent', permissions: ['read:support-tickets'] },
     ]);
     await expect(
       new ResolveTicketUseCase(policy).execute(agent, ticket.id),

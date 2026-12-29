@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -56,7 +57,11 @@ const event = (actor: Actor, id: string, name: AccessEvent) => ({
   action: 'document.' + name,
 });
 function reviewer(actor: Actor) {
-  requirePermission(actor, ['admin', 'verifier'], 'documents:verify');
+  requirePermission(
+    actor,
+    ['admin', Role.VERIFIER],
+    Permission.DOCUMENTS_VERIFY,
+  );
 }
 export class PrismaDocumentRepository implements IDocumentRepository {
   constructor(private readonly db: PrismaService) {}
@@ -92,9 +97,13 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     if (
       parent.assignedProviderId === actor.userId &&
       parent.subscriberId !== actor.userId &&
-      hasPermission(actor, ['provider'], 'service:read-documents') &&
+      hasPermission(actor, ['provider'], Permission.SERVICE_READ_DOCUMENTS) &&
       (!write ||
-        hasPermission(actor, ['provider'], 'service:upload-documents')) &&
+        hasPermission(
+          actor,
+          ['provider'],
+          Permission.SERVICE_UPLOAD_DOCUMENTS,
+        )) &&
       (await eligibleProfessional(tx, actor.userId, false, ['provider']))
     )
       return 'provider';
@@ -102,7 +111,7 @@ export class PrismaDocumentRepository implements IDocumentRepository {
       parent.documentManagerId === actor.userId &&
       parent.subscriberId !== actor.userId &&
       parent.assignedProviderId !== actor.userId &&
-      hasPermission(actor, ['admin'], 'service:manage-documents')
+      hasPermission(actor, ['admin'], Permission.SERVICE_MANAGE_DOCUMENTS)
     )
       return 'manager';
     throw new NotFoundException();
@@ -260,8 +269,8 @@ export class PrismaDocumentRepository implements IDocumentRepository {
     requireActiveActor(actor);
     const canReview = hasPermission(
       actor,
-      ['admin', 'verifier'],
-      'documents:verify',
+      ['admin', Role.VERIFIER],
+      Permission.DOCUMENTS_VERIFY,
     );
     return this.db.$transaction(
       async (tx) => {

@@ -66,105 +66,105 @@ This snapshot records the reviewed role and permission metadata. The conditional
 
 | Method and path | Rule | Any role | Required permission |
 |---|---|---|---|
-| `POST /memberships` | own | user, partner, platform, system admin | — |
-| `GET /memberships/me` | own | user, partner, platform, system admin | — |
-| `GET /memberships/user/:userId` | staff | system admin, platform | read:memberships |
-| `DELETE /memberships/:id` | ownManage | user, system admin | — |
-| `POST /memberships/:id/renew` | ownManage | user, system admin | — |
-| `PATCH /memberships/:id/auto-renew` | ownManage | user, system admin | — |
+| `POST /memberships` | own | user, partner, platform, system_admin | — |
+| `GET /memberships/me` | own | user, partner, platform, system_admin | — |
+| `GET /memberships/user/:userId` | staff | system_admin, platform | read:memberships |
+| `DELETE /memberships/:id` | ownManage | user, system_admin | — |
+| `POST /memberships/:id/renew` | ownManage | user, system_admin | — |
+| `PATCH /memberships/:id/auto-renew` | ownManage | user, system_admin | — |
 | `GET /memberships/tiers` | public | — | — |
 | `GET /memberships/tiers/:id` | public | — | — |
-| `GET /memberships/:id` | staff | system admin, platform | read:memberships |
-| `POST /memberships/tiers` | staff | system admin | create:tiers |
-| `PUT /memberships/tiers/:id` | staff | system admin | update:tiers |
-| `DELETE /memberships/tiers/:id` | staff | system admin | delete:tiers |
-| `POST /memberships/:id/coupons/apply` | ownManage | user, system admin | — |
-| `GET /memberships/:id/quota/:resource` | ownRead | user, partner, platform, system admin | — |
-| `PUT /memberships/:id/quota/:resource/consume` | staff | platform, system admin | update:quotas |
-| `POST /memberships/:id/payments` | ownPay | user, system admin | — |
-| `POST /memberships/payments/:paymentId/complete` | staff | platform, system admin | complete:membership-payments |
-| `POST /memberships/tiers/:tierId/services` | staff | system admin | create:tier-services |
+| `GET /memberships/:id` | staff | system_admin, platform | read:memberships |
+| `POST /memberships/tiers` | staff | system_admin | create:tiers |
+| `PUT /memberships/tiers/:id` | staff | system_admin | update:tiers |
+| `DELETE /memberships/tiers/:id` | staff | system_admin | delete:tiers |
+| `POST /memberships/:id/coupons/apply` | ownManage | user, system_admin | — |
+| `GET /memberships/:id/quota/:resource` | ownRead | user, partner, platform, system_admin | — |
+| `PUT /memberships/:id/quota/:resource/consume` | staff | platform, system_admin | update:quotas |
+| `POST /memberships/:id/payments` | ownPay | user, system_admin | — |
+| `POST /memberships/payments/:paymentId/complete` | staff | platform, system_admin | complete:membership-payments |
+| `POST /memberships/tiers/:tierId/services` | staff | system_admin | create:tier-services |
 | `GET /memberships/tiers/:tierId/services` | public | — | — |
-| `PUT /memberships/tier-services/:id` | staff | system admin | update:tier-services |
-| `DELETE /memberships/tier-services/:id` | staff | system admin | delete:tier-services |
+| `PUT /memberships/tier-services/:id` | staff | system_admin | update:tier-services |
+| `DELETE /memberships/tier-services/:id` | staff | system_admin | delete:tier-services |
 | `GET /memberships/tiers/:tierId/services/:serviceId/quota` | public | — | — |
-| `POST /memberships/:id/service-usage` | staff | platform, system admin | create:service-usage |
-| `GET /memberships/:id/service-usage` | ownRead | user, system admin | — |
-| `GET /memberships/:id/service-usage/summary` | ownRead | user, system admin | — |
-| `GET /memberships/:id/service-usage/:serviceId/remaining` | ownRead | user, platform, system admin | — |
-| `GET /memberships/:id/service-usage/unbilled` | staff | platform, system admin | read:memberships |
-| `PATCH /memberships/service-usage/:usageId/bill` | staff | platform, system admin | update:service-usage |
-| `POST /memberships/:id/change-tier` | ownManage | user, system admin | — |
-| `POST /memberships/:id/upgrade` | ownManage | user, system admin | — |
-| `POST /memberships/:id/downgrade` | ownManage | user, system admin | — |
-| `GET /memberships/:id/change-history` | ownRead | user, system admin | — |
-| `POST /memberships/:id/pause` | ownManage | user, system admin | — |
-| `POST /memberships/:id/resume` | ownManage | user, system admin | — |
-| `POST /memberships/:id/reactivate` | ownManage | user, system admin | — |
-| `GET /memberships/:id/status` | ownRead | user, system admin | — |
-| `GET /memberships/admin/list` | staff | system admin, platform | read:memberships |
-| `GET /memberships/admin/statistics` | staff | system admin, platform | read:statistics |
-| `GET /memberships/admin/tier-distribution` | staff | system admin, platform | read:statistics |
-| `GET /memberships/admin/tier-change-stats` | staff | system admin, platform | read:statistics |
-| `GET /memberships/admin/expiring` | staff | system admin, platform | read:memberships |
+| `POST /memberships/:id/service-usage` | staff | platform, system_admin | create:service-usage |
+| `GET /memberships/:id/service-usage` | ownRead | user, system_admin | — |
+| `GET /memberships/:id/service-usage/summary` | ownRead | user, system_admin | — |
+| `GET /memberships/:id/service-usage/:serviceId/remaining` | ownRead | user, platform, system_admin | — |
+| `GET /memberships/:id/service-usage/unbilled` | staff | platform, system_admin | read:memberships |
+| `PATCH /memberships/service-usage/:usageId/bill` | staff | platform, system_admin | update:service-usage |
+| `POST /memberships/:id/change-tier` | ownManage | user, system_admin | — |
+| `POST /memberships/:id/upgrade` | ownManage | user, system_admin | — |
+| `POST /memberships/:id/downgrade` | ownManage | user, system_admin | — |
+| `GET /memberships/:id/change-history` | ownRead | user, system_admin | — |
+| `POST /memberships/:id/pause` | ownManage | user, system_admin | — |
+| `POST /memberships/:id/resume` | ownManage | user, system_admin | — |
+| `POST /memberships/:id/reactivate` | ownManage | user, system_admin | — |
+| `GET /memberships/:id/status` | ownRead | user, system_admin | — |
+| `GET /memberships/admin/list` | staff | system_admin, platform | read:memberships |
+| `GET /memberships/admin/statistics` | staff | system_admin, platform | read:statistics |
+| `GET /memberships/admin/tier-distribution` | staff | system_admin, platform | read:statistics |
+| `GET /memberships/admin/tier-change-stats` | staff | system_admin, platform | read:statistics |
+| `GET /memberships/admin/expiring` | staff | system_admin, platform | read:memberships |
 
 ### /billing
 
 | Method and path | Rule | Any role | Required permission |
 |---|---|---|---|
-| `POST /billing/invoices` | staff | system admin, platform | create:invoices |
-| `GET /billing/invoices` | staff | system admin, platform | read:invoices |
-| `GET /billing/invoices/overdue` | staff | system admin, platform | read:invoices |
-| `GET /billing/invoices/due-soon` | staff | system admin, platform | read:invoices |
-| `GET /billing/invoices/number/:invoiceNumber` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/invoices/membership/:membershipId` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/invoices/membership/:membershipId/unpaid` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/invoices/:id` | billingRead | user, partner, platform, system admin | — |
-| `PATCH /billing/invoices/:id/paid` | staff | system admin, platform | settle:invoices |
-| `PATCH /billing/invoices/:id/overdue` | staff | system admin, platform | update:invoices |
-| `DELETE /billing/invoices/:id` | staff | system admin | delete:invoices |
-| `POST /billing/transactions/subscription` | staff | system admin, platform | create:transactions |
-| `POST /billing/transactions/wallet-topup` | own | user, partner, platform, system admin | — |
-| `POST /billing/transactions/service-payment` | own | user, partner, platform, system admin | — |
-| `GET /billing/transactions` | staff | system admin, platform | read:transactions |
-| `GET /billing/transactions/pending` | staff | system admin, platform | read:transactions |
-| `GET /billing/transactions/failed` | staff | system admin, platform | read:transactions |
-| `GET /billing/transactions/reference/:reference` | staff | system admin, platform | read:transactions |
-| `GET /billing/transactions/user/:userId` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/transactions/user/:userId/summary` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/transactions/user/:userId/total-spent` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/transactions/:id` | billingRead | user, partner, platform, system admin | — |
-| `PATCH /billing/transactions/:id/paid` | staff | system admin, platform | settle:transactions |
-| `PATCH /billing/transactions/:id/failed` | staff | system admin, platform | update:transactions |
-| `PATCH /billing/transactions/:id/refunded` | staff | system admin, platform | refund:transactions |
-| `POST /billing/refunds` | own | user, partner, platform, system admin | — |
-| `GET /billing/refunds` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/pending` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/approved` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/statistics` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/total-refunded` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/pending-amount` | staff | system admin, platform | read:refunds |
-| `GET /billing/refunds/user/:userId` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/refunds/:id` | billingRead | user, partner, platform, system admin | — |
-| `PATCH /billing/refunds/:id/approve` | staff | system admin, platform | approve:refunds |
-| `PATCH /billing/refunds/:id/reject` | staff | system admin, platform | approve:refunds |
-| `PATCH /billing/refunds/:id/process` | staff | system admin, platform | process:refunds |
-| `POST /billing/disputes` | own | user, partner, platform, system admin | — |
-| `GET /billing/disputes` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/open` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/active` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/escalated` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/high-priority` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/requiring-attention` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/statistics` | staff | system admin, platform | read:disputes |
-| `GET /billing/disputes/user/:userId` | billingRead | user, partner, platform, system admin | — |
-| `GET /billing/disputes/:id` | billingRead | user, partner, platform, system admin | — |
-| `PATCH /billing/disputes/:id/review` | staff | system admin, platform | update:disputes |
-| `PATCH /billing/disputes/:id/escalate` | staff | system admin, platform | update:disputes |
-| `PATCH /billing/disputes/:id/resolve` | staff | system admin, platform | update:disputes |
-| `PATCH /billing/disputes/:id/close` | staff | system admin, platform | update:disputes |
-| `PATCH /billing/disputes/:id/priority` | staff | system admin, platform | update:disputes |
-| `PATCH /billing/disputes/:id/evidence` | evidence | user, partner, platform, system admin | — |
+| `POST /billing/invoices` | staff | system_admin, platform | create:invoices |
+| `GET /billing/invoices` | staff | system_admin, platform | read:invoices |
+| `GET /billing/invoices/overdue` | staff | system_admin, platform | read:invoices |
+| `GET /billing/invoices/due-soon` | staff | system_admin, platform | read:invoices |
+| `GET /billing/invoices/number/:invoiceNumber` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/invoices/membership/:membershipId` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/invoices/membership/:membershipId/unpaid` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/invoices/:id` | billingRead | user, partner, platform, system_admin | — |
+| `PATCH /billing/invoices/:id/paid` | staff | system_admin, platform | settle:invoices |
+| `PATCH /billing/invoices/:id/overdue` | staff | system_admin, platform | update:invoices |
+| `DELETE /billing/invoices/:id` | staff | system_admin | delete:invoices |
+| `POST /billing/transactions/subscription` | staff | system_admin, platform | create:transactions |
+| `POST /billing/transactions/wallet-topup` | own | user, partner, platform, system_admin | — |
+| `POST /billing/transactions/service-payment` | own | user, partner, platform, system_admin | — |
+| `GET /billing/transactions` | staff | system_admin, platform | read:transactions |
+| `GET /billing/transactions/pending` | staff | system_admin, platform | read:transactions |
+| `GET /billing/transactions/failed` | staff | system_admin, platform | read:transactions |
+| `GET /billing/transactions/reference/:reference` | staff | system_admin, platform | read:transactions |
+| `GET /billing/transactions/user/:userId` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/transactions/user/:userId/summary` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/transactions/user/:userId/total-spent` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/transactions/:id` | billingRead | user, partner, platform, system_admin | — |
+| `PATCH /billing/transactions/:id/paid` | staff | system_admin, platform | settle:transactions |
+| `PATCH /billing/transactions/:id/failed` | staff | system_admin, platform | update:transactions |
+| `PATCH /billing/transactions/:id/refunded` | staff | system_admin, platform | refund:transactions |
+| `POST /billing/refunds` | own | user, partner, platform, system_admin | — |
+| `GET /billing/refunds` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/pending` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/approved` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/statistics` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/total-refunded` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/pending-amount` | staff | system_admin, platform | read:refunds |
+| `GET /billing/refunds/user/:userId` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/refunds/:id` | billingRead | user, partner, platform, system_admin | — |
+| `PATCH /billing/refunds/:id/approve` | staff | system_admin, platform | approve:refunds |
+| `PATCH /billing/refunds/:id/reject` | staff | system_admin, platform | approve:refunds |
+| `PATCH /billing/refunds/:id/process` | staff | system_admin, platform | process:refunds |
+| `POST /billing/disputes` | own | user, partner, platform, system_admin | — |
+| `GET /billing/disputes` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/open` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/active` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/escalated` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/high-priority` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/requiring-attention` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/statistics` | staff | system_admin, platform | read:disputes |
+| `GET /billing/disputes/user/:userId` | billingRead | user, partner, platform, system_admin | — |
+| `GET /billing/disputes/:id` | billingRead | user, partner, platform, system_admin | — |
+| `PATCH /billing/disputes/:id/review` | staff | system_admin, platform | update:disputes |
+| `PATCH /billing/disputes/:id/escalate` | staff | system_admin, platform | update:disputes |
+| `PATCH /billing/disputes/:id/resolve` | staff | system_admin, platform | update:disputes |
+| `PATCH /billing/disputes/:id/close` | staff | system_admin, platform | update:disputes |
+| `PATCH /billing/disputes/:id/priority` | staff | system_admin, platform | update:disputes |
+| `PATCH /billing/disputes/:id/evidence` | evidence | user, partner, platform, system_admin | — |
 
 ### /consultation-requests
 
@@ -206,7 +206,7 @@ This snapshot records the reviewed role and permission metadata. The conditional
 | `POST /legal-opinion-requests/:id/request-revision` | staff | admin | opinion:manage |
 | `POST /legal-opinion-requests/:id/complete` | staff | admin | opinion:manage |
 | `POST /legal-opinion-requests/:id/reject` | staff | admin | opinion:manage |
-| `DELETE /legal-opinion-requests/:id` | staff | admin, system admin | opinion:delete |
+| `DELETE /legal-opinion-requests/:id` | staff | admin, system_admin | opinion:delete |
 | `GET /legal-opinion-requests/statistics` | staff | admin | opinion:read |
 | `GET /legal-opinion-requests/:id` | participant | client, lawyer, provider, admin | opinion:read |
 
@@ -227,7 +227,7 @@ This snapshot records the reviewed role and permission metadata. The conditional
 | `POST /litigation-cases/:id/activate` | staff | platform, admin | case:manage |
 | `POST /litigation-cases/:id/close` | staff | platform, admin | case:manage |
 | `POST /litigation-cases/:id/refund` | staff | platform, admin | case:manage |
-| `DELETE /litigation-cases/:id` | staff | admin, system admin | case:delete |
+| `DELETE /litigation-cases/:id` | staff | admin, system_admin | case:delete |
 | `GET /litigation-cases/statistics` | staff | platform, admin | case:read |
 | `GET /litigation-cases/:id` | participant | subscriber, provider, lawyer, platform, admin | case:read |
 
@@ -236,48 +236,48 @@ This snapshot records the reviewed role and permission metadata. The conditional
 | Method and path | Rule | Any role | Required permission |
 |---|---|---|---|
 | `POST /call-requests` | own | subscriber | call:create |
-| `GET /call-requests` | staff | platform, admin, system admin | call:read |
-| `DELETE /call-requests/:id` | cancelCall | subscriber, platform, admin, system admin | — |
-| `POST /call-requests/:id/assign` | staff | platform, admin, system admin | call:assign |
-| `POST /call-requests/:id/schedule` | work | provider, lawyer, platform, admin, system admin | call:schedule |
-| `POST /call-requests/:id/reschedule` | reschedule | subscriber, provider, lawyer, platform, admin, system admin | — |
-| `PATCH /call-requests/:id/call-link` | work | provider, lawyer, platform, admin, system admin | call:schedule |
+| `GET /call-requests` | staff | platform, admin, system_admin | call:read |
+| `DELETE /call-requests/:id` | cancelCall | subscriber, platform, admin, system_admin | — |
+| `POST /call-requests/:id/assign` | staff | platform, admin, system_admin | call:assign |
+| `POST /call-requests/:id/schedule` | work | provider, lawyer, platform, admin, system_admin | call:schedule |
+| `POST /call-requests/:id/reschedule` | reschedule | subscriber, provider, lawyer, platform, admin, system_admin | — |
+| `PATCH /call-requests/:id/call-link` | work | provider, lawyer, platform, admin, system_admin | call:schedule |
 | `POST /call-requests/:id/start` | assigned | provider, lawyer | call:conduct |
 | `POST /call-requests/:id/end` | assigned | provider, lawyer | call:conduct |
 | `POST /call-requests/:id/no-show` | assigned | provider, lawyer | call:conduct |
-| `GET /call-requests/subscriber/:subscriberId` | customerStaff | subscriber, platform, admin, system admin | call:read |
-| `GET /call-requests/subscriber/:subscriberId/minutes` | customerStaff | subscriber, platform, admin, system admin | call:read |
-| `GET /call-requests/provider/:providerId` | workerStaff | provider, lawyer, platform, admin, system admin | call:read |
-| `GET /call-requests/provider/:providerId/upcoming` | workerStaff | provider, lawyer, platform, admin, system admin | call:read |
-| `GET /call-requests/provider/:providerId/availability` | workerStaff | provider, lawyer, platform, admin, system admin | call:read |
-| `GET /call-requests/admin/overdue` | staff | platform, admin, system admin | call:read |
-| `GET /call-requests/admin/scheduled` | staff | platform, admin, system admin | call:read |
-| `GET /call-requests/:id` | participant | subscriber, provider, lawyer, platform, admin, system admin | call:read |
+| `GET /call-requests/subscriber/:subscriberId` | customerStaff | subscriber, platform, admin, system_admin | call:read |
+| `GET /call-requests/subscriber/:subscriberId/minutes` | customerStaff | subscriber, platform, admin, system_admin | call:read |
+| `GET /call-requests/provider/:providerId` | workerStaff | provider, lawyer, platform, admin, system_admin | call:read |
+| `GET /call-requests/provider/:providerId/upcoming` | workerStaff | provider, lawyer, platform, admin, system_admin | call:read |
+| `GET /call-requests/provider/:providerId/availability` | workerStaff | provider, lawyer, platform, admin, system_admin | call:read |
+| `GET /call-requests/admin/overdue` | staff | platform, admin, system_admin | call:read |
+| `GET /call-requests/admin/scheduled` | staff | platform, admin, system_admin | call:read |
+| `GET /call-requests/:id` | participant | subscriber, provider, lawyer, platform, admin, system_admin | call:read |
 
 ### /support-tickets
 
 | Method and path | Rule | Any role | Required permission |
 |---|---|---|---|
 | `POST /support-tickets` | own | user | create:support-tickets |
-| `GET /support-tickets` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/open` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/active` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/unassigned` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/high-priority` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/overdue` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/requiring-attention` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/statistics` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/category/:category` | staff | platform, admin, system admin | report:support-tickets, read:support-tickets |
-| `GET /support-tickets/number/:ticketNumber` | participant | user, support agent, platform, admin, system admin | read:support-tickets |
-| `GET /support-tickets/user/:userId` | customerStaff | user, platform, admin, system admin | read:support-tickets |
-| `GET /support-tickets/assigned/:agentId` | workerStaff | support agent, platform, admin, system admin | read:support-tickets |
-| `GET /support-tickets/agent/:agentId/workload` | workerStaff | support agent, platform, admin, system admin | read:support-tickets |
-| `GET /support-tickets/:id` | participant | user, support agent, platform, admin, system admin | read:support-tickets |
-| `PATCH /support-tickets/:id/assign` | staff | platform, admin, system admin | assign:support-tickets |
-| `PATCH /support-tickets/:id/start-progress` | assigned | support agent | update:support-tickets |
-| `PATCH /support-tickets/:id/resolve` | assigned | support agent | update:support-tickets |
-| `PATCH /support-tickets/:id/close` | staff | platform, admin, system admin | manage:support-tickets |
-| `PATCH /support-tickets/:id/reopen` | reopen | user, platform, admin, system admin | — |
-| `PATCH /support-tickets/:id/priority` | staff | platform, admin, system admin | manage:support-tickets |
+| `GET /support-tickets` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/open` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/active` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/unassigned` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/high-priority` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/overdue` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/requiring-attention` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/statistics` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/category/:category` | staff | platform, admin, system_admin | report:support-tickets, read:support-tickets |
+| `GET /support-tickets/number/:ticketNumber` | participant | user, support_agent, platform, admin, system_admin | read:support-tickets |
+| `GET /support-tickets/user/:userId` | customerStaff | user, platform, admin, system_admin | read:support-tickets |
+| `GET /support-tickets/assigned/:agentId` | workerStaff | support_agent, platform, admin, system_admin | read:support-tickets |
+| `GET /support-tickets/agent/:agentId/workload` | workerStaff | support_agent, platform, admin, system_admin | read:support-tickets |
+| `GET /support-tickets/:id` | participant | user, support_agent, platform, admin, system_admin | read:support-tickets |
+| `PATCH /support-tickets/:id/assign` | staff | platform, admin, system_admin | assign:support-tickets |
+| `PATCH /support-tickets/:id/start-progress` | assigned | support_agent | update:support-tickets |
+| `PATCH /support-tickets/:id/resolve` | assigned | support_agent | update:support-tickets |
+| `PATCH /support-tickets/:id/close` | staff | platform, admin, system_admin | manage:support-tickets |
+| `PATCH /support-tickets/:id/reopen` | reopen | user, platform, admin, system_admin | — |
+| `PATCH /support-tickets/:id/priority` | staff | platform, admin, system_admin | manage:support-tickets |
 | `PATCH /support-tickets/:id` | own | user | update:support-tickets |
-| `DELETE /support-tickets/:id` | staff | system admin | delete:support-tickets |
+| `DELETE /support-tickets/:id` | staff | system_admin | delete:support-tickets |

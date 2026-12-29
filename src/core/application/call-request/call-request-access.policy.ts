@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { afterCommit } from '../after-commit';
 import {
   overview,
@@ -43,9 +44,9 @@ type Change =
 type Action = Change['action'] | 'read';
 const owner = ['subscriber'],
   professional = ['provider', 'lawyer'],
-  staff = ['admin', 'platform', 'system admin'];
+  staff = ['admin', 'platform', Role.SYSTEM_ADMIN];
 export function requireCallCreator(actor: Actor) {
-  requirePermission(actor, owner, 'call:create');
+  requirePermission(actor, owner, Permission.CALL_CREATE);
 }
 function scope(actor: Actor, action: Action): CallScope {
   requireActiveActor(actor);
@@ -56,29 +57,30 @@ function scope(actor: Actor, action: Action): CallScope {
   switch (action) {
     case 'assign':
     case 'reassign':
-      requirePermission(actor, staff, 'call:assign');
+      requirePermission(actor, staff, Permission.CALL_ASSIGN);
       return employee;
     case 'cancel':
-      if (hasPermission(actor, staff, 'call:manage')) return employee;
-      requirePermission(actor, owner, 'call:update');
+      if (hasPermission(actor, staff, Permission.CALL_MANAGE)) return employee;
+      requirePermission(actor, owner, Permission.CALL_UPDATE);
       return subscriber;
     case 'start':
     case 'end':
     case 'no-show':
-      requirePermission(actor, professional, 'call:conduct');
+      requirePermission(actor, professional, Permission.CALL_CONDUCT);
       return provider;
     case 'read':
     case 'reschedule':
     case 'schedule':
     case 'link': {
-      const permission = action === 'read' ? 'call:read' : 'call:schedule';
+      const permission =
+        action === 'read' ? Permission.CALL_READ : Permission.CALL_SCHEDULE;
       if (hasPermission(actor, staff, permission)) return employee;
       const own =
         (action === 'read' || action === 'reschedule') &&
         hasPermission(
           actor,
           owner,
-          action === 'read' ? 'call:read' : 'call:update',
+          action === 'read' ? Permission.CALL_READ : Permission.CALL_UPDATE,
         );
       const work = hasPermission(actor, professional, permission);
       if (own && work) return { ...self, kind: 'participant' };
@@ -115,11 +117,12 @@ function participantScope(
   id: string,
   kind: 'owner' | 'professional',
 ): CallScope {
-  if (hasPermission(actor, staff, 'call:read')) return { kind: 'staff' };
+  if (hasPermission(actor, staff, Permission.CALL_READ))
+    return { kind: 'staff' };
   requirePermission(
     actor,
     kind === 'owner' ? owner : professional,
-    'call:read',
+    Permission.CALL_READ,
   );
   if (id !== actor.userId) throw new NotFoundException();
   return { kind, userId: actor.userId };
@@ -206,11 +209,11 @@ export class CallRequestAccessPolicy {
     return this.withCall(actor, id, 'read', async (tx, c) => {
       const owns =
         c.subscriberId === actor.userId &&
-        hasPermission(actor, owner, 'call:read');
+        hasPermission(actor, owner, Permission.CALL_READ);
       const serves =
         c.assignedProviderId === actor.userId &&
         c.subscriberId !== actor.userId &&
-        hasPermission(actor, professional, 'call:read') &&
+        hasPermission(actor, professional, Permission.CALL_READ) &&
         (await tx.eligible(actor.userId, false, [...actor.roles]));
       if (!owns && !serves) return overview(c);
       const canJoin =
@@ -225,7 +228,7 @@ export class CallRequestAccessPolicy {
         hasPermission(
           actor,
           owns ? owner : professional,
-          'call:recording:read',
+          Permission.CALL_RECORDING_READ,
         ) &&
         (await tx.verifiedRecording(c, c.recordingUrl));
       return participant(c, !!canJoin, recordingAvailable);
@@ -243,7 +246,7 @@ export class CallRequestAccessPolicy {
     });
   }
   list(actor: Actor, value: dto.GetCallRequestsQueryDto) {
-    requirePermission(actor, staff, 'call:read');
+    requirePermission(actor, staff, Permission.CALL_READ);
     const q = validate(dto.GetCallRequestsQueryDto, value);
     if (q.scheduledAfter && q.scheduledBefore)
       range(q.scheduledAfter, q.scheduledBefore);
@@ -295,7 +298,7 @@ export class CallRequestAccessPolicy {
     });
   }
   async scheduled(actor: Actor, value: dto.ScheduledQueryDto) {
-    requirePermission(actor, staff, 'call:read');
+    requirePermission(actor, staff, Permission.CALL_READ);
     const q = validate(dto.ScheduledQueryDto, value);
     const { from, to } = range(q.startDate, q.endDate);
     return (
@@ -317,7 +320,7 @@ export class CallRequestAccessPolicy {
     ).data;
   }
   async overdue(actor: Actor, value: dto.PageDto) {
-    requirePermission(actor, staff, 'call:read');
+    requirePermission(actor, staff, Permission.CALL_READ);
     const q = validate(dto.PageDto, value);
     return (
       await this.uow.transaction((tx) =>
@@ -454,7 +457,11 @@ export class CallRequestAccessPolicy {
           case 'end': {
             const { recordingUrl } = validate(dto.EndCallDto, m.input);
             if (recordingUrl) {
-              requirePermission(actor, professional, 'call:recording:write');
+              requirePermission(
+                actor,
+                professional,
+                Permission.CALL_RECORDING_WRITE,
+              );
               if (!(await tx.verifiedRecording(c, recordingUrl)))
                 throw new ConflictException('Verified recording required');
             }

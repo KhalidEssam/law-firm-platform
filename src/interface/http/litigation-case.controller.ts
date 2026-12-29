@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import {
   Controller,
@@ -58,8 +59,8 @@ export class LitigationCaseController {
   ) {}
 
   @Post()
-  @Roles('subscriber')
-  @Permissions('case:create')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CASE_CREATE)
   @ApiOperation({ summary: 'Create Litigation Case' })
   create(
     @CurrentUser() actor: AuthorizationActor,
@@ -69,8 +70,8 @@ export class LitigationCaseController {
   }
 
   @Put(':id')
-  @Roles('subscriber')
-  @Permissions('case:update')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CASE_UPDATE)
   @ApiOperation({ summary: 'Update Litigation Case' })
   update(
     @CurrentUser() actor: AuthorizationActor,
@@ -81,8 +82,8 @@ export class LitigationCaseController {
   }
 
   @Get('my-cases')
-  @Roles('subscriber')
-  @Permissions('case:read')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CASE_READ)
   @ApiOperation({ summary: 'Get My Cases' })
   getMyCases(
     @CurrentUser() actor: AuthorizationActor,
@@ -93,8 +94,8 @@ export class LitigationCaseController {
 
   @Post(':id/accept-quote')
   @HttpCode(200)
-  @Roles('subscriber')
-  @Permissions('case:update')
+  @Roles(Role.SUBSCRIBER)
+  @Permissions(Permission.CASE_UPDATE)
   @ApiOperation({ summary: 'Accept Quote' })
   acceptQuote(
     @CurrentUser() actor: AuthorizationActor,
@@ -106,7 +107,7 @@ export class LitigationCaseController {
 
   @Post(':id/cancel')
   @HttpCode(200)
-  @Roles('subscriber', 'platform', 'admin')
+  @Roles(Role.SUBSCRIBER, Role.PLATFORM, Role.ADMIN)
   // The policy accepts case:update for the owner or case:manage for staff.
   @ApiOperation({ summary: 'Cancel Case' })
   cancel(
@@ -118,8 +119,8 @@ export class LitigationCaseController {
   }
 
   @Get('my-assignments')
-  @Roles('provider', 'lawyer')
-  @Permissions('case:read')
+  @Roles(Role.PROVIDER, Role.LAWYER)
+  @Permissions(Permission.CASE_READ)
   @ApiOperation({ summary: 'Get Provider Cases' })
   getMyAssignments(
     @CurrentUser() actor: AuthorizationActor,
@@ -130,8 +131,8 @@ export class LitigationCaseController {
 
   @Post(':id/send-quote')
   @HttpCode(200)
-  @Roles('provider', 'lawyer')
-  @Permissions('case:update')
+  @Roles(Role.PROVIDER, Role.LAWYER)
+  @Permissions(Permission.CASE_UPDATE)
   @ApiOperation({ summary: 'Send Quote' })
   sendQuote(
     @CurrentUser() actor: AuthorizationActor,
@@ -142,8 +143,8 @@ export class LitigationCaseController {
   }
 
   @Get()
-  @Roles('platform', 'admin')
-  @Permissions('case:read')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_READ)
   @ApiOperation({ summary: 'List Litigation Cases' })
   listAll(
     @CurrentUser() actor: AuthorizationActor,
@@ -154,8 +155,8 @@ export class LitigationCaseController {
 
   @Post(':id/assign')
   @HttpCode(200)
-  @Roles('platform', 'admin')
-  @Permissions('case:assign')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_ASSIGN)
   @ApiOperation({ summary: 'Assign Provider' })
   assignProvider(
     @CurrentUser() actor: AuthorizationActor,
@@ -167,8 +168,8 @@ export class LitigationCaseController {
 
   @Post(':id/mark-as-paid')
   @HttpCode(200)
-  @Roles('platform', 'admin')
-  @Permissions('case:manage')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_MANAGE)
   @ApiOperation({ summary: 'Mark As Paid' })
   markAsPaid(
     @CurrentUser() actor: AuthorizationActor,
@@ -180,8 +181,8 @@ export class LitigationCaseController {
 
   @Post(':id/activate')
   @HttpCode(200)
-  @Roles('platform', 'admin')
-  @Permissions('case:manage')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_MANAGE)
   @ApiOperation({ summary: 'Activate Case' })
   activate(
     @CurrentUser() actor: AuthorizationActor,
@@ -193,8 +194,8 @@ export class LitigationCaseController {
 
   @Post(':id/close')
   @HttpCode(200)
-  @Roles('platform', 'admin')
-  @Permissions('case:manage')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_MANAGE)
   @ApiOperation({ summary: 'Close Case' })
   close(
     @CurrentUser() actor: AuthorizationActor,
@@ -206,8 +207,8 @@ export class LitigationCaseController {
 
   @Post(':id/refund')
   @HttpCode(200)
-  @Roles('platform', 'admin')
-  @Permissions('case:manage')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_MANAGE)
   @ApiOperation({ summary: 'Process Refund' })
   processRefund(
     @CurrentUser() actor: AuthorizationActor,
@@ -219,8 +220,8 @@ export class LitigationCaseController {
 
   @Delete(':id')
   @HttpCode(204)
-  @Roles('admin', 'system admin')
-  @Permissions('case:delete')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.CASE_DELETE)
   @ApiOperation({ summary: 'Delete Litigation Case' })
   delete(
     @CurrentUser() actor: AuthorizationActor,
@@ -230,8 +231,8 @@ export class LitigationCaseController {
   }
 
   @Get('statistics')
-  @Roles('platform', 'admin')
-  @Permissions('case:read')
+  @Roles(Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_READ)
   @ApiOperation({ summary: 'Get Litigation Statistics' })
   getStatistics(
     @CurrentUser() actor: AuthorizationActor,
@@ -241,8 +242,8 @@ export class LitigationCaseController {
   }
 
   @Get(':id')
-  @Roles('subscriber', 'provider', 'lawyer', 'platform', 'admin')
-  @Permissions('case:read')
+  @Roles(Role.SUBSCRIBER, Role.PROVIDER, Role.LAWYER, Role.PLATFORM, Role.ADMIN)
+  @Permissions(Permission.CASE_READ)
   @ApiOperation({ summary: 'Get Litigation Case' })
   getById(
     @CurrentUser() actor: AuthorizationActor,

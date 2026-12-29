@@ -1,3 +1,4 @@
+import { Role } from '../../../authorization/catalog';
 import {
   Injectable,
   ConflictException,
@@ -35,7 +36,7 @@ class Session implements NotificationSession {
       where: {
         userId: id,
         deletedAt: null,
-        role: { name: { in: ['admin', 'system_admin'] }, deletedAt: null },
+        role: { name: { in: ['admin', Role.SYSTEM_ADMIN] }, deletedAt: null },
       },
       select: { userId: true },
     });
@@ -122,7 +123,7 @@ class Session implements NotificationSession {
         break;
       case 'role':
         await db.userRole.findFirstOrThrow({
-          where: { userId, role: { name: id.replaceAll(' ', '_') } },
+          where: { userId, role: { name: id } },
           select: { userId: true },
         });
         break;

@@ -1,3 +1,10 @@
+import { Role, Permission } from '../../../../../authorization/catalog';
+import {
+  type AuthorizationActor,
+  requirePermission,
+} from '../../../auth/authorization-actor';
+import { visibleReports, reportAdmins } from '../../report-access.policy';
+import { ForbiddenException } from '@nestjs/common';
 // ============================================
 // GENERATE COMPLIANCE REPORT USE CASE
 // ============================================
@@ -28,14 +35,24 @@ export class GenerateComplianceReportUseCase {
     private readonly dataProvider: IReportDataProvider,
   ) {}
 
-  async execute(dto: GenerateReportDto): Promise<ReportResponseDto> {
+  async execute(
+    actor: AuthorizationActor,
+    dto: GenerateReportDto,
+  ): Promise<ReportResponseDto> {
+    requirePermission(
+      actor,
+      [...reportAdmins, Role.COMPLIANCE_OFFICER],
+      Permission.CREATE_COMPLIANCE_REPORTS,
+    );
+    if (!visibleReports(actor).includes(ReportType.COMPLIANCE))
+      throw new ForbiddenException();
     const report = Report.create({
       name:
         dto.name ||
         `Compliance Report - ${new Date().toISOString().split('T')[0]}`,
       reportType: ReportType.COMPLIANCE,
       parameters: dto.parameters,
-      generatedBy: dto.generatedBy,
+      generatedBy: actor.userId,
     });
 
     let savedReport = await this.reportRepo.create(report);

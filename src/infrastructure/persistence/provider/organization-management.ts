@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import {
   Injectable,
   ConflictException,
@@ -47,8 +48,8 @@ async function eligible(tx: Tx, userId: string, role: TeamCreate['role']) {
     role === 'lawyer'
       ? ['provider', 'lawyer']
       : role === 'account_manager'
-        ? ['provider_admin']
-        : ['provider_manager', 'provider', 'lawyer'];
+        ? [Role.PROVIDER_ADMIN]
+        : [Role.PROVIDER_MANAGER, 'provider', 'lawyer'];
   const user = await tx.user.findFirst({
     where: {
       id: userId,
@@ -71,31 +72,35 @@ export class OrganizationManagement {
   constructor(private readonly store: OrganizationTransaction) {}
 
   register(actor: Actor, d: ProfileCreate) {
-    return this.store.run(actor, applicants, 'create:provider-profile', (tx) =>
-      tx.providerProfile.create({
-        data: {
-          userId: actor.userId,
-          organizationName: d.organizationName,
-          organizationNameAr: d.organizationNameAr,
-          licenseNumber: d.licenseNumber.toUpperCase(),
-          taxNumber: d.taxNumber,
-          description: d.description,
-          descriptionAr: d.descriptionAr,
-          businessEmail: d.businessEmail,
-          businessPhone: d.businessPhone,
-          website: d.website,
-          isActive: false,
-          verificationStatus: 'pending',
-        },
-        select: profileFields,
-      }),
+    return this.store.run(
+      actor,
+      applicants,
+      Permission.CREATE_PROVIDER_PROFILE,
+      (tx) =>
+        tx.providerProfile.create({
+          data: {
+            userId: actor.userId,
+            organizationName: d.organizationName,
+            organizationNameAr: d.organizationNameAr,
+            licenseNumber: d.licenseNumber.toUpperCase(),
+            taxNumber: d.taxNumber,
+            description: d.description,
+            descriptionAr: d.descriptionAr,
+            businessEmail: d.businessEmail,
+            businessPhone: d.businessPhone,
+            website: d.website,
+            isActive: false,
+            verificationStatus: 'pending',
+          },
+          select: profileFields,
+        }),
     );
   }
   edit(actor: Actor, id: string, d: ProfileEdit) {
     return this.store.run(
       actor,
       applicants,
-      'update:provider-profile',
+      Permission.UPDATE_PROVIDER_PROFILE,
       async (tx, authorized) => {
         await organization(tx, authorized, id, 'profile');
         changes(d);
@@ -117,7 +122,7 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       applicants,
-      'delete:provider-profile',
+      Permission.DELETE_PROVIDER_PROFILE,
       async (tx, authorized) => {
         await organization(tx, authorized, id, 'profile');
         await tx.providerUser.updateMany({
@@ -136,7 +141,9 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       reviewers,
-      approve ? 'approve:provider-profile' : 'reject:provider-profile',
+      approve
+        ? Permission.APPROVE_PROVIDER_PROFILE
+        : Permission.REJECT_PROVIDER_PROFILE,
       async (tx, authorized) => {
         const org = await organization(tx, authorized, id, 'review');
         if (org.status !== 'pending')
@@ -161,7 +168,7 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       managers,
-      'read:provider-user',
+      Permission.READ_PROVIDER_USER,
       async (tx, authorized) => {
         const member = present(
           await tx.providerUser.findFirst({
@@ -179,7 +186,7 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       managers,
-      'read:provider-user',
+      Permission.READ_PROVIDER_USER,
       async (tx, authorized) => {
         await organization(tx, authorized, providerId);
         const where = { providerId, deletedAt: null };
@@ -201,7 +208,7 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       managers,
-      'create:provider-user',
+      Permission.CREATE_PROVIDER_USER,
       async (tx, authorized) => {
         const org = await organization(tx, authorized, d.providerId);
         Policy.team(org.scope, d.role, d.userId, org.owner, actor.userId);
@@ -223,7 +230,7 @@ export class OrganizationManagement {
     return this.store.run(
       actor,
       managers,
-      d ? 'update:provider-user' : 'delete:provider-user',
+      d ? Permission.UPDATE_PROVIDER_USER : Permission.DELETE_PROVIDER_USER,
       async (tx, authorized) => {
         const m = present(
           await tx.providerUser.findFirst({

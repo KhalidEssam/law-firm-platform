@@ -6,7 +6,7 @@ export async function requestFlows(c: Checks) {
   const { tokens, subjects, h, get } = c;
   tokens.contract = h.sign(
     subjects.legacyContract,
-    ['user', 'admin', 'system admin'],
+    ['user', 'admin', 'system_admin'],
     [
       'read:users',
       'update:users',
@@ -14,6 +14,8 @@ export async function requestFlows(c: Checks) {
       'manage:sla',
       'roles:read',
       'roles:assign',
+      'roles:remove',
+      'roles:sync',
     ],
   );
   await sla(c);
@@ -210,13 +212,68 @@ async function analytics({ post, get, remove, db, ids }: Checks) {
   );
 }
 
-async function users({ post, get, patch, remove, ids, h, subjects }: Checks) {
+async function users({
+  post,
+  get,
+  patch,
+  remove,
+  ids,
+  h,
+  subjects,
+  tokens,
+  db,
+}: Checks) {
   const admin = 'contract',
     actor = 'legacy',
     id = ids[actor],
     path = '/users/' + id;
   await get(admin, '/roles');
-  await post(admin, '/roles/assign', { userId: subjects[actor], role: 'user' });
+  const operator = subjects.legacyContract;
+  const general = 'generalAdmin';
+  tokens.generalAdmin = h.sign(operator, ['system_admin'], ['update:users']);
+  tokens.wrongLocal = h.sign(
+    subjects.legacy,
+    ['system_admin'],
+    ['roles:assign'],
+  );
+  tokens.unknownRole = h.sign(operator, ['SYSTEM ADMIN'], ['roles:read']);
+  tokens.historicalRole = h.sign(operator, ['system admin'], ['roles:read']);
+  await post(
+    general,
+    '/admin/roles/users/' + id + '/assign',
+    { roleName: 'provider' },
+    403,
+  );
+  await post(
+    'wrongLocal',
+    '/admin/roles/users/' + id + '/assign',
+    { roleName: 'provider' },
+    403,
+  );
+  await post(
+    admin,
+    '/admin/roles/users/' + ids.legacyContract + '/assign',
+    { roleName: 'admin' },
+    403,
+  );
+  await post(
+    admin,
+    '/admin/roles/users/' + id + '/assign',
+    { roleName: 'system' },
+    403,
+  );
+  await post(
+    admin,
+    '/admin/roles/users/' + id + '/assign',
+    { roleName: 'system-admin' },
+    400,
+  );
+  await get('unknownRole', '/roles', 403);
+  await get('historicalRole', '/roles');
+  await post(admin, '/roles/assign', {
+    userId: subjects[actor],
+    role: 'client',
+  });
   const roles = '/admin/roles',
     userRoles = roles + '/users/' + id;
   for (const url of [
@@ -229,7 +286,28 @@ async function users({ post, get, patch, remove, ids, h, subjects }: Checks) {
     await get(admin, url);
   await post(admin, userRoles + '/assign', { roleName: 'provider' });
   await remove(admin, userRoles + '/roles/provider');
-  await post(admin, userRoles + '/sync');
+  const before = await db.userRole.findMany({
+    where: { userId: id },
+    orderBy: { roleId: 'asc' },
+  });
+  const compared = await post(admin, userRoles + '/sync');
+  assert.deepEqual(compared.differences, {
+    missingInAuth0: ['admin', 'client'],
+    onlyInAuth0: [],
+  });
+  assert.deepEqual(
+    await db.userRole.findMany({
+      where: { userId: id },
+      orderBy: { roleId: 'asc' },
+    }),
+    before,
+  );
+  for (const action of ['roles:assign', 'roles:remove', 'roles:sync'])
+    assert.ok(
+      await db.auditLog.count({
+        where: { entityId: id, userId: ids.legacyContract, action },
+      }),
+    );
   await post('anonymous', '/users/check-email', { email: 'new@example.test' });
   await post('anonymous', '/users/check-username', { username: 'newuser' });
   await get(actor, '/users/me');

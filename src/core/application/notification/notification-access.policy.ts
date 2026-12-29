@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { NotFoundException } from '@nestjs/common';
 import {
   requireActiveActor,
@@ -6,8 +7,8 @@ import {
 } from '../auth/authorization-actor';
 
 export type Actor = AuthorizationActor;
-export const staff = ['admin', 'system admin'] as const;
-export const publisher = ['system admin'] as const;
+export const staff = ['admin', Role.SYSTEM_ADMIN] as const;
+export const publisher = [Role.SYSTEM_ADMIN] as const;
 type Operation =
   | 'notification:send'
   | 'notification:send-templated'
@@ -28,9 +29,10 @@ export class NotificationAccessPolicy {
   }
   static require(actor: Actor, operation: Operation) {
     const roles =
-      operation === 'notification:dispatch'
+      operation === Permission.NOTIFICATION_DISPATCH
         ? ['system']
-        : operation === 'template:activate' || operation === 'template:delete'
+        : operation === Permission.TEMPLATE_ACTIVATE ||
+            operation === Permission.TEMPLATE_DELETE
           ? publisher
           : staff;
     requirePermission(actor, roles, operation);

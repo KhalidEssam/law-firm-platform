@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../../authorization/catalog';
 import {
   type AuthorizationActor,
   hasPermission,
@@ -50,8 +51,12 @@ export class CreateCallRequestWithRoutingUseCase {
 
     if (
       this.routingService &&
-      hasPermission(actor, ['admin', 'system admin'], 'routing:assign') &&
-      actor.permissions.includes('call:assign')
+      hasPermission(
+        actor,
+        ['admin', Role.SYSTEM_ADMIN],
+        Permission.ROUTING_ASSIGN,
+      ) &&
+      actor.permissions.includes(Permission.CALL_ASSIGN)
     ) {
       try {
         routingResult = await this.routingService.autoAssignCallRequest(

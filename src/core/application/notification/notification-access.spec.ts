@@ -60,7 +60,7 @@ describe('ACCESS-03 notification authorization', () => {
     ])
       expect(() => Access.require(who, op)).toThrow(ForbiddenException);
     Access.require(actor('admin', op), op);
-    Access.require(actor('system admin', op), op);
+    Access.require(actor('system_admin', op), op);
   });
   it.each(['template:activate', 'template:delete'] as const)(
     'limits %s to the publishing role',
@@ -68,12 +68,12 @@ describe('ACCESS-03 notification authorization', () => {
       expect(() => Access.require(actor('admin', op), op)).toThrow(
         ForbiddenException,
       );
-      Access.require(actor('system admin', op), op);
+      Access.require(actor('system_admin', op), op);
     },
   );
   it('denies foreign personal operations inside use cases before querying', () => {
     const store = { run: jest.fn() };
-    const admin = actor('system admin', 'template:delete');
+    const admin = actor('system_admin', 'template:delete');
     const inbox = new InboxUseCases(store),
       prefs = new PreferenceUseCases(store);
     const other = randomUUID();

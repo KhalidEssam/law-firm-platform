@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../authorization/catalog';
 import {
   Inject,
   Injectable,
@@ -38,7 +39,11 @@ export class VerifyDocumentUseCase {
     action?: string,
     correlation?: string,
   ) {
-    requirePermission(actor, ['admin', 'verifier'], 'documents:verify');
+    requirePermission(
+      actor,
+      ['admin', Role.VERIFIER],
+      Permission.DOCUMENTS_VERIFY,
+    );
     Policy.id(id);
     const parent = Policy.parent(query);
     if (
@@ -119,7 +124,11 @@ export class VerifyDocumentUseCase {
     ids: string[],
     query: Record<string, unknown>,
   ) {
-    requirePermission(actor, ['admin', 'verifier'], 'documents:verify');
+    requirePermission(
+      actor,
+      ['admin', Role.VERIFIER],
+      Permission.DOCUMENTS_VERIFY,
+    );
     Policy.empty(query);
     if (
       !Array.isArray(ids) ||

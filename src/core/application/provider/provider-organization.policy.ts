@@ -1,3 +1,5 @@
+import { Role } from '../../../authorization/catalog';
+import type { RoleName } from '../../../authorization/catalog';
 import {
   ForbiddenException,
   NotFoundException,
@@ -8,10 +10,10 @@ import {
   type AuthorizationActor,
 } from '../auth/authorization-actor';
 
-export const managers = ['provider', 'provider admin'];
-export const reviewers = ['system admin', 'platform admin'];
-export const editors = ['admin', 'system admin'];
-export const applicants = ['user', 'provider', 'provider admin'];
+export const managers: RoleName[] = ['provider', Role.PROVIDER_ADMIN];
+export const reviewers: RoleName[] = [Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN];
+export const editors: RoleName[] = ['admin', Role.SYSTEM_ADMIN];
+export const applicants: RoleName[] = ['user', 'provider', Role.PROVIDER_ADMIN];
 
 export interface Organization {
   userId: string;
@@ -51,7 +53,7 @@ export class ProviderOrganizationAccessPolicy {
       return 'owner';
     if (
       mode === 'manage' &&
-      actor.roles.includes('provider admin') &&
+      actor.roles.includes(Role.PROVIDER_ADMIN) &&
       member?.role === 'account_manager' &&
       member.isActive &&
       !member.deletedAt

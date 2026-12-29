@@ -1,3 +1,4 @@
+import { Permission } from '../../authorization/catalog';
 import {
   Controller,
   Get,
@@ -107,13 +108,13 @@ export class NotificationDispatchController {
   constructor(private readonly dispatch: ManualDispatch) {}
   @Post()
   @Roles(...staff)
-  @Permissions('notification:send')
+  @Permissions(Permission.NOTIFICATION_SEND)
   async send(@CurrentUser() actor: Actor, @Body() dto: SendDto) {
     return receipt(await this.dispatch.send(actor, dto));
   }
   @Post('templated')
   @Roles(...staff)
-  @Permissions('notification:send-templated')
+  @Permissions(Permission.NOTIFICATION_SEND_TEMPLATED)
   async sendTemplate(
     @CurrentUser() actor: Actor,
     @Body() dto: SendTemplateDto,
@@ -128,7 +129,7 @@ export class NotificationTemplateController {
   constructor(private readonly templates: TemplateUseCases) {}
   @Get()
   @Roles(...staff)
-  @Permissions('template:read')
+  @Permissions(Permission.TEMPLATE_READ)
   async list(@CurrentUser() actor: Actor, @Query() q: TemplateQuery) {
     const { data, total } = await this.templates.list(actor, q);
     return {
@@ -138,13 +139,13 @@ export class NotificationTemplateController {
   }
   @Get('code/:code')
   @Roles(...staff)
-  @Permissions('template:read')
+  @Permissions(Permission.TEMPLATE_READ)
   async byCode(@CurrentUser() actor: Actor, @Param() key: TemplateCode) {
     return ok(await this.templates.get(actor, { code: key.code }));
   }
   @Get(':id')
   @Roles(...staff)
-  @Permissions('template:read')
+  @Permissions(Permission.TEMPLATE_READ)
   async get(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -153,13 +154,13 @@ export class NotificationTemplateController {
   }
   @Post()
   @Roles(...staff)
-  @Permissions('template:create')
+  @Permissions(Permission.TEMPLATE_CREATE)
   async create(@CurrentUser() actor: Actor, @Body() dto: TemplateDto) {
     return ok(await this.templates.create(actor, dto));
   }
   @Put(':id')
   @Roles(...staff)
-  @Permissions('template:update')
+  @Permissions(Permission.TEMPLATE_UPDATE)
   async update(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -169,7 +170,7 @@ export class NotificationTemplateController {
   }
   @Patch(':id/activate')
   @Roles(...publisher)
-  @Permissions('template:activate')
+  @Permissions(Permission.TEMPLATE_ACTIVATE)
   async activate(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -179,7 +180,7 @@ export class NotificationTemplateController {
   }
   @Patch(':id/deactivate')
   @Roles(...publisher)
-  @Permissions('template:activate')
+  @Permissions(Permission.TEMPLATE_ACTIVATE)
   async deactivate(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -190,7 +191,7 @@ export class NotificationTemplateController {
   @Delete(':id')
   @HttpCode(204)
   @Roles(...publisher)
-  @Permissions('template:delete')
+  @Permissions(Permission.TEMPLATE_DELETE)
   async delete(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
@@ -200,7 +201,7 @@ export class NotificationTemplateController {
   }
   @Post(':id/render')
   @Roles(...staff)
-  @Permissions('template:render')
+  @Permissions(Permission.TEMPLATE_RENDER)
   async preview(
     @CurrentUser() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,

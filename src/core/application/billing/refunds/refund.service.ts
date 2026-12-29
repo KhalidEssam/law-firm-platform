@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../authorization/catalog';
 import {
   BadRequestException,
   ConflictException,
@@ -124,7 +125,11 @@ export class RefundService {
     dto: ReviewRefundDto,
     approve: boolean,
   ) {
-    requirePermission(actor, ['platform', 'system admin'], 'approve:refunds');
+    requirePermission(
+      actor,
+      ['platform', Role.SYSTEM_ADMIN],
+      Permission.APPROVE_REFUNDS,
+    );
     const prior = await this.db.refund.findUnique({
       where: { id },
       include: { settlement: { include: { attempt: true, intent: true } } },
@@ -136,7 +141,7 @@ export class RefundService {
     if (!accountMatches(prior.settlement, g)) throw new ForbiddenException();
     const known = approve ? await providerBalance(g, prior.settlement) : null;
     return this.transaction(async (tx) => {
-      await staffGrant(tx, actor.userId, 'approve:refunds');
+      await staffGrant(tx, actor.userId, Permission.APPROVE_REFUNDS);
       if (approve) {
         const { available, confirmed } = await capture(
           tx,
@@ -165,7 +170,11 @@ export class RefundService {
     });
   }
   async queue(actor: AuthorizationActor, id: string) {
-    requirePermission(actor, ['platform', 'system admin'], 'process:refunds');
+    requirePermission(
+      actor,
+      ['platform', Role.SYSTEM_ADMIN],
+      Permission.PROCESS_REFUNDS,
+    );
     if (process.env.NODE_ENV !== 'test' || !this.gateway)
       throw new ForbiddenException();
     return this.transaction(async (tx) => {
@@ -173,8 +182,8 @@ export class RefundService {
       if (!prior) throw new NotFoundException();
       independent(prior.userId, actor.userId, prior.reviewedBy);
       if (!prior.settlementId || !prior.reviewedBy) throw conflict();
-      await staffGrant(tx, actor.userId, 'process:refunds');
-      await staffGrant(tx, prior.reviewedBy, 'approve:refunds');
+      await staffGrant(tx, actor.userId, Permission.PROCESS_REFUNDS);
+      await staffGrant(tx, prior.reviewedBy, Permission.APPROVE_REFUNDS);
       if (prior.processorId === actor.userId) return prior;
       if (prior.stage !== 'reserved') throw conflict();
       const { s } = await capture(tx, prior.settlementId, prior.userId);

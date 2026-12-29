@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../authorization/catalog';
 import { requireCreator } from '../policies/consultation-access.policy';
 import {
   type AuthorizationActor,
@@ -126,8 +127,8 @@ export class CompleteConsultationWithUsageTrackingUseCase {
     if (chargedAmount && chargedAmount > 0)
       requirePermission(
         actor,
-        ['admin', 'platform', 'system admin'],
-        'update:service-usage',
+        ['admin', 'platform', Role.SYSTEM_ADMIN],
+        Permission.UPDATE_SERVICE_USAGE,
       );
     const consultation = await this.completeConsultationUseCase.execute(
       actor,

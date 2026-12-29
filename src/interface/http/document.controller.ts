@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import {
   NoDocumentQuery,
   DocumentParent,
@@ -94,7 +95,7 @@ export class DocumentController {
   // ============================================
 
   @Get('storage/status')
-  @Roles('admin')
+  @Roles(Role.ADMIN)
   getStorageStatus() {
     return this.storageService.getStatus();
   }
@@ -246,8 +247,8 @@ export class DocumentController {
     return this.listDocuments.execute(actor, query);
   }
   @Get('pending-verification')
-  @Roles('admin', 'verifier')
-  @Permissions('documents:verify')
+  @Roles(Role.ADMIN, Role.VERIFIER)
+  @Permissions(Permission.DOCUMENTS_VERIFY)
   pending(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: DocumentList,
@@ -319,8 +320,8 @@ export class DocumentController {
     return this.getDocument.getStatistics(actor, id);
   }
   @Put(':id/verify')
-  @Roles('admin', 'verifier')
-  @Permissions('documents:verify')
+  @Roles(Role.ADMIN, Role.VERIFIER)
+  @Permissions(Permission.DOCUMENTS_VERIFY)
   verify(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -340,8 +341,8 @@ export class DocumentController {
     );
   }
   @Put(':id/reject')
-  @Roles('admin', 'verifier')
-  @Permissions('documents:verify')
+  @Roles(Role.ADMIN, Role.VERIFIER)
+  @Permissions(Permission.DOCUMENTS_VERIFY)
   reject(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -361,8 +362,8 @@ export class DocumentController {
     );
   }
   @Put('verify/bulk')
-  @Roles('admin', 'verifier')
-  @Permissions('documents:verify')
+  @Roles(Role.ADMIN, Role.VERIFIER)
+  @Permissions(Permission.DOCUMENTS_VERIFY)
   bulk(
     @CurrentUser() actor: AuthorizationActor,
     @Body() { documentIds: ids }: BulkVerify,
@@ -371,7 +372,7 @@ export class DocumentController {
     return this.verifyDocument.verifyMultiple(actor, ids, query);
   }
   @Delete(':id')
-  @Roles('user', 'admin')
+  @Roles(Role.USER, Role.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @CurrentUser() actor: AuthorizationActor,
@@ -389,8 +390,11 @@ export class DocumentController {
     );
   }
   @Delete('request/:requestType/:requestId')
-  @Roles('admin')
-  @Permissions('documents:delete-bulk', 'service:manage-documents')
+  @Roles(Role.ADMIN)
+  @Permissions(
+    Permission.DOCUMENTS_DELETE_BULK,
+    Permission.SERVICE_MANAGE_DOCUMENTS,
+  )
   async removeByRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') requestType: string,
@@ -410,7 +414,7 @@ export class DocumentController {
     };
   }
   @Put(':id/restore')
-  @Roles('user', 'admin')
+  @Roles(Role.USER, Role.ADMIN)
   async restore(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,

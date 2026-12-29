@@ -2,7 +2,11 @@ import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { permissions, rolePermissions, roles } from './seed';
+import {
+  permissions,
+  rolePermissions,
+  roles,
+} from '../src/authorization/catalog';
 import { accessGrants } from './access-permissions';
 
 const expected = Object.entries(rolePermissions).flatMap(([role, names]) =>

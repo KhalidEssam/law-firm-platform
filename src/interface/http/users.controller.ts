@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { CurrentIdentitySession } from '../../auth/decorators/identity-session.decorator';
 import type { IdentitySession } from '../../core/application/auth/ports/identity-challenge.port';
 import {
@@ -154,7 +155,7 @@ export class UserController {
    */
   @Get('me')
   @Onboarding('first-login')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getMyProfile(
     @Req() request: { user: RequestPrincipal },
   ): Promise<{ user: UserResponseDto }> {
@@ -182,7 +183,7 @@ export class UserController {
 
   @Patch('me')
   @Onboarding('pending')
-  @Roles('user')
+  @Roles(Role.USER)
   async updateMyProfile(
     @CurrentUser('userId') userId: string,
     @Body() dto: UpdateUserProfileDto,
@@ -203,7 +204,7 @@ export class UserController {
    * Shows all login methods (Google, Facebook, email/password, etc.)
    */
   @Get('me/identities')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async getMyIdentities(
     @CurrentUser('userId') userId: string,
@@ -245,7 +246,7 @@ export class UserController {
    * Set an identity as primary login method
    */
   @Patch('me/identities/:identityId/set-primary')
-  @Roles('user')
+  @Roles(Role.USER)
   @HttpCode(HttpStatus.OK)
   async setMyPrimaryIdentity(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -264,7 +265,7 @@ export class UserController {
    * Cannot unlink if it's the only identity
    */
   @Delete('me/identities/:identityId')
-  @Roles('user')
+  @Roles(Role.USER)
   @HttpCode(HttpStatus.OK)
   async unlinkMyIdentity(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -287,8 +288,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Get()
-  @Roles('system admin')
-  @Permissions('read:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_USERS)
   async list(@Query() query: ListUsersQueryDto): Promise<ListUsersResponseDto> {
     const result = await this.listUsers.execute(query);
     return {
@@ -304,8 +305,8 @@ export class UserController {
    * Accessible by: system admin, platform
    */
   @Get('search')
-  @Roles('system admin', 'platform')
-  @Permissions('read:users')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_USERS)
   async search(
     @Query() query: SearchUsersQueryDto,
   ): Promise<{ users: UserResponseDto[] }> {
@@ -320,8 +321,8 @@ export class UserController {
    * Accessible by: system admin, platform
    */
   @Get(':id')
-  @Roles('system admin', 'platform')
-  @Permissions('read:users')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_USERS)
   async getById(@Param('id') id: string): Promise<{ user: UserResponseDto }> {
     const user = await this.getUserById.execute(id);
     return {
@@ -334,8 +335,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Get('email/:email')
-  @Roles('system admin')
-  @Permissions('read:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_USERS)
   async getByEmail(
     @Param('email') email: string,
   ): Promise<{ user: UserResponseDto }> {
@@ -350,8 +351,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Get('username/:username')
-  @Roles('system admin')
-  @Permissions('read:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.READ_USERS)
   async getByUsername(
     @Param('username') username: string,
   ): Promise<{ user: UserResponseDto }> {
@@ -366,8 +367,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Patch(':id')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   async updateById(
     @Param('id') id: string,
     @Body() dto: UpdateUserProfileDto,
@@ -386,8 +387,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Post(':id/verify-email')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   @HttpCode(HttpStatus.OK)
   async verifyUserEmail(
     @Param('id') id: string,
@@ -403,8 +404,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Post(':id/verify-mobile')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   @HttpCode(HttpStatus.OK)
   async verifyUserMobile(
     @Param('id') id: string,
@@ -420,8 +421,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Patch(':id/status')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   async updateStatus(
     @Param('id') id: string,
     @Body() dto: UpdateProfileStatusDto,
@@ -440,8 +441,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Delete(':id')
-  @Roles('system admin')
-  @Permissions('delete:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_USERS)
   @HttpCode(HttpStatus.OK)
   async softDelete(
     @Param('id') id: string,
@@ -453,8 +454,8 @@ export class UserController {
   }
 
   @Post(':id/restore')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   @HttpCode(HttpStatus.OK)
   async restore(@Param('id') id: string): Promise<{ user: UserResponseDto }> {
     const user = await this.restoreUser.execute(id);
@@ -473,7 +474,7 @@ export class UserController {
    */
   @Post('me/send-mobile-otp')
   @Onboarding('pending')
-  @Roles('user')
+  @Roles(Role.USER)
   @HttpCode(HttpStatus.OK)
   async sendMyMobileOtp(
     @CurrentUser('userId') userId: string,
@@ -497,7 +498,7 @@ export class UserController {
    */
   @Post('me/verify-mobile-otp')
   @Onboarding('pending')
-  @Roles('user')
+  @Roles(Role.USER)
   @HttpCode(HttpStatus.OK)
   async verifyMyMobileOtp(
     @CurrentUser('userId') userId: string,
@@ -521,8 +522,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Post(':id/send-mobile-otp')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   @HttpCode(HttpStatus.OK)
   async sendUserMobileOtp(
     @Param('id') id: string,
@@ -545,8 +546,8 @@ export class UserController {
    * Accessible by: system admin
    */
   @Post(':id/verify-mobile-otp')
-  @Roles('system admin')
-  @Permissions('update:users')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.UPDATE_USERS)
   @HttpCode(HttpStatus.OK)
   async verifyUserMobileOtp(
     @Param('id') id: string,

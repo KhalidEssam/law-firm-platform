@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { ForbiddenException } from '@nestjs/common';
 import {
   requirePermission,
@@ -5,13 +6,13 @@ import {
 } from '../auth/authorization-actor';
 import { RequestType } from '../../domain/routing/value-objects/request-type.vo';
 
-export const routingRoles = ['admin', 'system admin'] as const;
+export const routingRoles = ['admin', Role.SYSTEM_ADMIN] as const;
 export const workloadReads = [
-  'consultation:read',
-  'opinion:read',
-  'case:read',
-  'call:read',
-  'service:read',
+  Permission.CONSULTATION_READ,
+  Permission.OPINION_READ,
+  Permission.CASE_READ,
+  Permission.CALL_READ,
+  Permission.SERVICE_READ,
 ] as const;
 type Action =
   | 'read'
@@ -28,7 +29,7 @@ type Action =
 export function requireRouting(actor: AuthorizationActor, action: Action) {
   const roles =
     action === 'activate' || action === 'delete'
-      ? ['system admin']
+      ? [Role.SYSTEM_ADMIN]
       : routingRoles;
   requirePermission(actor, roles, 'routing:' + action);
   if (action === 'workload')
@@ -41,8 +42,8 @@ export function requireAutomation(
   type: RequestType,
 ) {
   if (type !== RequestType.SERVICE) throw new ForbiddenException();
-  requirePermission(actor, ['system'], 'routing:automate');
-  requirePermission(actor, ['system'], 'service:assign');
+  requirePermission(actor, ['system'], Permission.ROUTING_AUTOMATE);
+  requirePermission(actor, ['system'], Permission.SERVICE_ASSIGN);
 }
 
 export function requireDispatch(
@@ -53,19 +54,27 @@ export function requireDispatch(
   requireRouting(actor, reassign ? 'reassign' : 'assign');
   switch (type) {
     case RequestType.CONSULTATION:
-      return requirePermission(actor, ['admin'], 'consultation:assign');
+      return requirePermission(
+        actor,
+        ['admin'],
+        Permission.CONSULTATION_ASSIGN,
+      );
     case RequestType.LEGAL_OPINION:
-      return requirePermission(actor, ['admin'], 'opinion:assign');
+      return requirePermission(actor, ['admin'], Permission.OPINION_ASSIGN);
     case RequestType.LITIGATION:
-      return requirePermission(actor, ['admin', 'platform'], 'case:assign');
+      return requirePermission(
+        actor,
+        ['admin', 'platform'],
+        Permission.CASE_ASSIGN,
+      );
     case RequestType.CALL:
       return requirePermission(
         actor,
         [...routingRoles, 'platform'],
-        'call:assign',
+        Permission.CALL_ASSIGN,
       );
     case RequestType.SERVICE:
-      return requirePermission(actor, routingRoles, 'service:assign');
+      return requirePermission(actor, routingRoles, Permission.SERVICE_ASSIGN);
     default:
       throw new ForbiddenException();
   }

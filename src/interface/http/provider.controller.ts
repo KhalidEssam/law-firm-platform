@@ -1,3 +1,4 @@
+import { Permission } from '../../authorization/catalog';
 import { Controller, Get, Post, Put, Delete, Param } from '@nestjs/common';
 import { Allow, Payload, Filters } from './provider-http';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -27,34 +28,38 @@ export class ProviderProfileController {
   @Public() @Get() list(@Filters(D.Page) q: Readonly<D.Page>) {
     return this.directory.profiles(q);
   }
-  @Allow(applicants, 'create:provider-profile') @Post() create(
+  @Allow(applicants, Permission.CREATE_PROVIDER_PROFILE) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.ProfileCreate) d: Readonly<D.ProfileCreate>,
   ) {
     return this.org.register(a, d);
   }
-  @Allow(applicants, 'update:provider-profile') @Put(':id') edit(
+  @Allow(applicants, Permission.UPDATE_PROVIDER_PROFILE) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.ProfileEdit) d: Readonly<D.ProfileEdit>,
   ) {
     return this.org.edit(a, id, d);
   }
-  @Allow(applicants, 'delete:provider-profile') @Delete(':id') remove(
+  @Allow(applicants, Permission.DELETE_PROVIDER_PROFILE) @Delete(':id') remove(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Filters(D.Empty) _q: Readonly<D.Empty>,
   ) {
     return this.org.deactivate(a, id);
   }
-  @Allow(reviewers, 'approve:provider-profile') @Post(':id/approve') approve(
+  @Allow(reviewers, Permission.APPROVE_PROVIDER_PROFILE)
+  @Post(':id/approve')
+  approve(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.Empty) _d: Readonly<D.Empty>,
   ) {
     return this.org.review(a, id, true);
   }
-  @Allow(reviewers, 'reject:provider-profile') @Post(':id/reject') reject(
+  @Allow(reviewers, Permission.REJECT_PROVIDER_PROFILE)
+  @Post(':id/reject')
+  reject(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.Empty) _d: Readonly<D.Empty>,
@@ -67,33 +72,35 @@ export class ProviderProfileController {
 @Controller('provider-users')
 export class ProviderUserController {
   constructor(private readonly org: OrganizationManagement) {}
-  @Allow(managers, 'read:provider-user') @Get(':id') member(
+  @Allow(managers, Permission.READ_PROVIDER_USER) @Get(':id') member(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
   ) {
     return this.org.member(a, id);
   }
-  @Allow(managers, 'read:provider-user') @Get('provider/:providerId') list(
+  @Allow(managers, Permission.READ_PROVIDER_USER)
+  @Get('provider/:providerId')
+  list(
     @CurrentUser() a: Actor,
     @Param('providerId') id: string,
     @Filters(D.Page) q: Readonly<D.Page>,
   ) {
     return this.org.team(a, id, q);
   }
-  @Allow(managers, 'create:provider-user') @Post() create(
+  @Allow(managers, Permission.CREATE_PROVIDER_USER) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.TeamCreate) d: Readonly<D.TeamCreate>,
   ) {
     return this.org.add(a, d);
   }
-  @Allow(managers, 'update:provider-user') @Put(':id') edit(
+  @Allow(managers, Permission.UPDATE_PROVIDER_USER) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.TeamEdit) d: Readonly<D.TeamEdit>,
   ) {
     return this.org.changeMember(a, id, d);
   }
-  @Allow(managers, 'delete:provider-user') @Delete(':id') remove(
+  @Allow(managers, Permission.DELETE_PROVIDER_USER) @Delete(':id') remove(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Filters(D.Empty) _q: Readonly<D.Empty>,
@@ -118,20 +125,20 @@ export class ProviderServiceController {
   ) {
     return this.directory.services(id, q);
   }
-  @Allow(managers, 'create:provider-service') @Post() create(
+  @Allow(managers, Permission.CREATE_PROVIDER_SERVICE) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.ServiceCreate) d: Readonly<D.ServiceCreate>,
   ) {
     return this.offers.offer(a, d);
   }
-  @Allow(managers, 'update:provider-service') @Put(':id') edit(
+  @Allow(managers, Permission.UPDATE_PROVIDER_SERVICE) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.ServiceEdit) d: Readonly<D.ServiceEdit>,
   ) {
     return this.offers.service(a, id, d);
   }
-  @Allow(managers, 'delete:provider-service') @Delete(':id') remove(
+  @Allow(managers, Permission.DELETE_PROVIDER_SERVICE) @Delete(':id') remove(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
   ) {
@@ -155,20 +162,20 @@ export class ProviderScheduleController {
   ) {
     return this.directory.hours(id, q.dayOfWeek);
   }
-  @Allow(managers, 'create:provider-schedule') @Post() create(
+  @Allow(managers, Permission.CREATE_PROVIDER_SCHEDULE) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.ScheduleCreate) d: Readonly<D.ScheduleCreate>,
   ) {
     return this.offers.open(a, d);
   }
-  @Allow(managers, 'update:provider-schedule') @Put(':id') edit(
+  @Allow(managers, Permission.UPDATE_PROVIDER_SCHEDULE) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.ScheduleEdit) d: Readonly<D.ScheduleEdit>,
   ) {
     return this.offers.hours(a, id, d);
   }
-  @Allow(managers, 'delete:provider-schedule') @Delete(':id') remove(
+  @Allow(managers, Permission.DELETE_PROVIDER_SCHEDULE) @Delete(':id') remove(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
   ) {

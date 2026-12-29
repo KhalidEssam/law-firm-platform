@@ -42,11 +42,8 @@ async function verify(db: PrismaClient) {
       },
       select: { permission: { select: { name: true } } },
     });
-    grants[name.replaceAll('_', ' ')] = stored.map((r) => r.permission.name);
-    assert.deepEqual(
-      grants[name.replaceAll('_', ' ')].sort(),
-      [...expected].sort(),
-    );
+    grants[name] = stored.map((r) => r.permission.name);
+    assert.deepEqual(grants[name].sort(), [...expected].sort());
   }
   const role = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
   for (const [name, roleName] of Object.entries({
@@ -60,7 +57,7 @@ async function verify(db: PrismaClient) {
     manager: 'manager',
     partner: 'partner',
     platform: 'platform',
-    system: 'system admin',
+    system: 'system_admin',
     limited: 'admin',
   })) {
     const userId = randomUUID();

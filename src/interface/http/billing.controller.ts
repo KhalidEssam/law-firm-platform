@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { DaysQuery, OptionalPeriod } from '../../common/request-validation';
 import { compatibilityAmount } from '../../core/domain/payments/amount';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
@@ -221,8 +222,8 @@ export class BillingController {
   // ============================================
 
   @Post('invoices')
-  @Roles('system admin', 'platform')
-  @Permissions('create:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.CREATE_INVOICES)
   @HttpCode(HttpStatus.CREATED)
   async createMembershipInvoice(
     @CurrentUser() actor: AuthorizationActor,
@@ -233,8 +234,8 @@ export class BillingController {
   }
 
   @Get('invoices')
-  @Roles('system admin', 'platform')
-  @Permissions('read:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_INVOICES)
   async listMembershipInvoices(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListMembershipInvoicesQueryDto,
@@ -249,8 +250,8 @@ export class BillingController {
   }
 
   @Get('invoices/overdue')
-  @Roles('system admin', 'platform')
-  @Permissions('read:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_INVOICES)
   async getOverdueInvoicesList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -261,8 +262,8 @@ export class BillingController {
   }
 
   @Get('invoices/due-soon')
-  @Roles('system admin', 'platform')
-  @Permissions('read:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_INVOICES)
   async getInvoicesDueSoonList(
     @CurrentUser() actor: AuthorizationActor,
     @Query() { days }: DaysQuery,
@@ -275,7 +276,7 @@ export class BillingController {
   }
 
   @Get('invoices/number/:invoiceNumber')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getInvoiceByInvoiceNumber(
     @CurrentUser() actor: AuthorizationActor,
     @Param('invoiceNumber') invoiceNumber: string,
@@ -288,7 +289,7 @@ export class BillingController {
   }
 
   @Get('invoices/membership/:membershipId')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getInvoicesForMembership(
     @CurrentUser() actor: AuthorizationActor,
     @Param('membershipId') membershipId: string,
@@ -301,7 +302,7 @@ export class BillingController {
   }
 
   @Get('invoices/membership/:membershipId/unpaid')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUnpaidInvoicesForMembership(
     @CurrentUser() actor: AuthorizationActor,
     @Param('membershipId') membershipId: string,
@@ -337,7 +338,7 @@ export class BillingController {
   }
 
   @Get('invoices/:id')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getInvoiceById(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -347,8 +348,8 @@ export class BillingController {
   }
 
   @Patch('invoices/:id/paid')
-  @Roles('system admin', 'platform')
-  @Permissions('settle:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.SETTLE_INVOICES)
   async markInvoiceAsPaid(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -358,8 +359,8 @@ export class BillingController {
   }
 
   @Patch('invoices/:id/overdue')
-  @Roles('system admin', 'platform')
-  @Permissions('update:invoices')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_INVOICES)
   async markInvoiceAsOverdue(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -369,8 +370,8 @@ export class BillingController {
   }
 
   @Delete('invoices/:id')
-  @Roles('system admin')
-  @Permissions('delete:invoices')
+  @Roles(Role.SYSTEM_ADMIN)
+  @Permissions(Permission.DELETE_INVOICES)
   async cancelMembershipInvoice(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -384,8 +385,8 @@ export class BillingController {
   // ============================================
 
   @Post('transactions/subscription')
-  @Roles('system admin', 'platform')
-  @Permissions('create:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.CREATE_TRANSACTIONS)
   @HttpCode(HttpStatus.CREATED)
   async createSubscription(
     @CurrentUser() actor: AuthorizationActor,
@@ -399,7 +400,7 @@ export class BillingController {
   }
 
   @Post('transactions/wallet-topup')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async createTopup(
     @CurrentUser() actor: AuthorizationActor,
@@ -410,7 +411,7 @@ export class BillingController {
   }
 
   @Post('transactions/service-payment')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async createServicePmt(
     @CurrentUser() actor: AuthorizationActor,
@@ -424,8 +425,8 @@ export class BillingController {
   }
 
   @Get('transactions')
-  @Roles('system admin', 'platform')
-  @Permissions('read:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_TRANSACTIONS)
   async listAllTransactions(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListTransactionLogsQueryDto,
@@ -442,8 +443,8 @@ export class BillingController {
   }
 
   @Get('transactions/pending')
-  @Roles('system admin', 'platform')
-  @Permissions('read:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_TRANSACTIONS)
   async getPendingTransactionsList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -459,8 +460,8 @@ export class BillingController {
   }
 
   @Get('transactions/failed')
-  @Roles('system admin', 'platform')
-  @Permissions('read:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_TRANSACTIONS)
   async getFailedTransactionsList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -475,8 +476,8 @@ export class BillingController {
   }
 
   @Get('transactions/reference/:reference')
-  @Roles('system admin', 'platform')
-  @Permissions('read:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_TRANSACTIONS)
   async getTransactionByRef(
     @CurrentUser() actor: AuthorizationActor,
     @Param('reference') reference: string,
@@ -489,7 +490,7 @@ export class BillingController {
   }
 
   @Get('transactions/user/:userId')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUserTransactionsList(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -506,7 +507,7 @@ export class BillingController {
   }
 
   @Get('transactions/user/:userId/summary')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUserSummary(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -519,7 +520,7 @@ export class BillingController {
   }
 
   @Get('transactions/user/:userId/total-spent')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUserTotalSpent(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -539,7 +540,7 @@ export class BillingController {
   }
 
   @Get('transactions/:id')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getTransaction(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -549,8 +550,8 @@ export class BillingController {
   }
 
   @Patch('transactions/:id/paid')
-  @Roles('system admin', 'platform')
-  @Permissions('settle:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.SETTLE_TRANSACTIONS)
   async markTransactionAsPaid(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -563,8 +564,8 @@ export class BillingController {
   }
 
   @Patch('transactions/:id/failed')
-  @Roles('system admin', 'platform')
-  @Permissions('update:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_TRANSACTIONS)
   async markTransactionAsFailed(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -577,8 +578,8 @@ export class BillingController {
   }
 
   @Patch('transactions/:id/refunded')
-  @Roles('system admin', 'platform')
-  @Permissions('refund:transactions')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.REFUND_TRANSACTIONS)
   async markTransactionAsRefunded(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -595,7 +596,7 @@ export class BillingController {
   // ============================================
 
   @Post('refunds')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async requestNewRefund(
     @CurrentUser() actor: AuthorizationActor,
@@ -606,8 +607,8 @@ export class BillingController {
   }
 
   @Get('refunds')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async listAllRefunds(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListRefundsQueryDto,
@@ -622,8 +623,8 @@ export class BillingController {
   }
 
   @Get('refunds/pending')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async getPendingRefundsList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ refunds: RefundResponseDto[] }> {
@@ -632,8 +633,8 @@ export class BillingController {
   }
 
   @Get('refunds/approved')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async getApprovedRefundsList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ refunds: RefundResponseDto[] }> {
@@ -642,8 +643,8 @@ export class BillingController {
   }
 
   @Get('refunds/statistics')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async getRefundStats(
     @CurrentUser() actor: AuthorizationActor,
     @Query() { fromDate, toDate }: OptionalPeriod,
@@ -657,8 +658,8 @@ export class BillingController {
   }
 
   @Get('refunds/total-refunded')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async getTotalRefunded(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ totalRefunded: number; currency: string }> {
@@ -668,8 +669,8 @@ export class BillingController {
   }
 
   @Get('refunds/pending-amount')
-  @Roles('system admin', 'platform')
-  @Permissions('read:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_REFUNDS)
   async getPendingAmount(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ pendingAmount: number; currency: string }> {
@@ -679,7 +680,7 @@ export class BillingController {
   }
 
   @Get('refunds/user/:userId')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUserRefundsList(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -689,7 +690,7 @@ export class BillingController {
   }
 
   @Get('refunds/:id')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getRefund(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -699,8 +700,8 @@ export class BillingController {
   }
 
   @Patch('refunds/:id/approve')
-  @Roles('system admin', 'platform')
-  @Permissions('approve:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.APPROVE_REFUNDS)
   async approveRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -711,8 +712,8 @@ export class BillingController {
   }
 
   @Patch('refunds/:id/reject')
-  @Roles('system admin', 'platform')
-  @Permissions('approve:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.APPROVE_REFUNDS)
   async rejectRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -723,8 +724,8 @@ export class BillingController {
   }
 
   @Patch('refunds/:id/process')
-  @Roles('system admin', 'platform')
-  @Permissions('process:refunds')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.PROCESS_REFUNDS)
   async processRefundRequest(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -739,7 +740,7 @@ export class BillingController {
   // ============================================
 
   @Post('disputes')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   @HttpCode(HttpStatus.CREATED)
   async createNewDispute(
     @CurrentUser() actor: AuthorizationActor,
@@ -750,8 +751,8 @@ export class BillingController {
   }
 
   @Get('disputes')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async listAllDisputes(
     @CurrentUser() actor: AuthorizationActor,
     @Query() query: ListDisputesQueryDto,
@@ -766,8 +767,8 @@ export class BillingController {
   }
 
   @Get('disputes/open')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getOpenDisputesList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ disputes: DisputeResponseDto[] }> {
@@ -776,8 +777,8 @@ export class BillingController {
   }
 
   @Get('disputes/active')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getActiveDisputesList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{ disputes: DisputeResponseDto[] }> {
@@ -786,8 +787,8 @@ export class BillingController {
   }
 
   @Get('disputes/escalated')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getEscalatedDisputesList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -798,8 +799,8 @@ export class BillingController {
   }
 
   @Get('disputes/high-priority')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getHighPriorityDisputesList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -810,8 +811,8 @@ export class BillingController {
   }
 
   @Get('disputes/requiring-attention')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getDisputesRequiringAttentionList(
     @CurrentUser() actor: AuthorizationActor,
   ): Promise<{
@@ -823,8 +824,8 @@ export class BillingController {
   }
 
   @Get('disputes/statistics')
-  @Roles('system admin', 'platform')
-  @Permissions('read:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.READ_DISPUTES)
   async getDisputeStats(
     @CurrentUser() actor: AuthorizationActor,
     @Query() { fromDate, toDate }: OptionalPeriod,
@@ -838,7 +839,7 @@ export class BillingController {
   }
 
   @Get('disputes/user/:userId')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getUserDisputesList(
     @CurrentUser() actor: AuthorizationActor,
     @Param('userId') userId: string,
@@ -848,7 +849,7 @@ export class BillingController {
   }
 
   @Get('disputes/:id')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async getDispute(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -858,8 +859,8 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/review')
-  @Roles('system admin', 'platform')
-  @Permissions('update:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_DISPUTES)
   async startReview(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -869,8 +870,8 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/escalate')
-  @Roles('system admin', 'platform')
-  @Permissions('update:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_DISPUTES)
   async escalate(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -881,8 +882,8 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/resolve')
-  @Roles('system admin', 'platform')
-  @Permissions('update:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_DISPUTES)
   async resolve(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -893,8 +894,8 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/close')
-  @Roles('system admin', 'platform')
-  @Permissions('update:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_DISPUTES)
   async close(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -904,8 +905,8 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/priority')
-  @Roles('system admin', 'platform')
-  @Permissions('update:disputes')
+  @Roles(Role.SYSTEM_ADMIN, Role.PLATFORM)
+  @Permissions(Permission.UPDATE_DISPUTES)
   async updatePriority(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
@@ -920,7 +921,7 @@ export class BillingController {
   }
 
   @Patch('disputes/:id/evidence')
-  @Roles('user', 'partner', 'platform', 'system admin')
+  @Roles(Role.USER, Role.PARTNER, Role.PLATFORM, Role.SYSTEM_ADMIN)
   async addEvidence(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,

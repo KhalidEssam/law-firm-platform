@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { ForbiddenException } from '@nestjs/common';
 import {
   hasPermission,
@@ -6,26 +7,40 @@ import {
 } from '../auth/authorization-actor';
 import { ReportType } from '../../domain/reports/value-objects/report.vo';
 
-export const reportAdmins = ['system admin', 'platform admin'];
-export const reportReaders = [...reportAdmins, 'manager', 'finance admin'];
+export const reportAdmins: string[] = [Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN];
+export const reportReaders = [
+  Role.SYSTEM_ADMIN,
+  Role.PLATFORM_ADMIN,
+  'manager',
+  Role.FINANCE_ADMIN,
+  Role.COMPLIANCE_OFFICER,
+] as const;
 export function visibleReports(actor: AuthorizationActor) {
-  requirePermission(actor, reportReaders, 'read:reports');
-  const types = [ReportType.OPERATIONAL, ReportType.PERFORMANCE];
-  if (actor.roles.some((role) => reportAdmins.includes(role)))
+  requirePermission(actor, reportReaders, Permission.READ_REPORTS);
+  const types: ReportType[] = [];
+  if (actor.roles.some((r) => reportAdmins.includes(r) || r === 'manager'))
+    types.push(ReportType.OPERATIONAL, ReportType.PERFORMANCE);
+  if (
+    hasPermission(
+      actor,
+      [...reportAdmins, Role.COMPLIANCE_OFFICER],
+      Permission.READ_COMPLIANCE_REPORTS,
+    )
+  )
     types.push(ReportType.COMPLIANCE);
   if (
     hasPermission(
       actor,
-      [...reportAdmins, 'finance admin'],
-      'read:financial-reports',
+      [...reportAdmins, Role.FINANCE_ADMIN],
+      Permission.READ_FINANCIAL_REPORTS,
     )
   )
     types.push(ReportType.FINANCIAL);
   return types;
 }
 export function requireFinancialExport(actor: AuthorizationActor) {
-  const roles = [...reportAdmins, 'finance admin'];
-  requirePermission(actor, roles, 'create:financial-reports');
+  const roles = [...reportAdmins, Role.FINANCE_ADMIN];
+  requirePermission(actor, roles, Permission.CREATE_FINANCIAL_REPORTS);
   if (!visibleReports(actor).includes(ReportType.FINANCIAL))
     throw new ForbiddenException();
 }

@@ -158,13 +158,6 @@ export async function documentAccess(c: Checks) {
       401,
     );
   }
-  // Verification remains a fixture-only capability pending DOC-02 and DOC-03.
-  const verify = await db.permission.create({
-    data: { id: -5100, name: 'documents:verify' },
-  });
-  await db.rolePermission.create({
-    data: { roleId: c.roleId('admin'), permissionId: verify.id },
-  });
   tokens.verifier = h.sign(
     c.subjects[admin],
     ['user', 'admin'],
@@ -219,8 +212,15 @@ export async function documentAccess(c: Checks) {
   await get('owner', path);
   await deliveryChecks(c, standalone, evidence, a.id, b.id);
   await get('owner', root + '/' + ids.owner + '/statistics');
-  await get(admin, root + '/pending-verification', 403);
+  tokens.ungrantedAdmin = h.sign(
+    c.subjects[admin],
+    ['user', 'admin'],
+    ['documents:delete'],
+  );
+  await get('ungrantedAdmin', root + '/pending-verification', 403);
+  await get(admin, root + '/pending-verification');
   await get('verifier', root + '/pending-verification');
+  await get('documentReviewer', root + '/pending-verification');
   await request(h.app.getHttpServer())
     .get(path + '/download')
     .set('Authorization', tokens.owner)
@@ -254,7 +254,8 @@ export async function documentAccess(c: Checks) {
       /restricted review|reviewerId|correlationId|actorId/,
     );
     await get('other', uri, 404);
-    await get('admin', uri, 404);
+    await get('ungrantedAdmin', uri, 404);
+    await get('documentReviewer', uri);
     await get(
       'owner',
       uri + '?serviceRequestId=' + a.id + '&supportTicketId=' + a.id,

@@ -50,11 +50,8 @@ async function verify(db: PrismaClient) {
       },
       select: { permission: { select: { name: true } } },
     });
-    grants[name.replaceAll('_', ' ')] = stored.map((r) => r.permission.name);
-    assert.deepEqual(
-      grants[name.replaceAll('_', ' ')].sort(),
-      [...expected].sort(),
-    );
+    grants[name] = stored.map((r) => r.permission.name);
+    assert.deepEqual(grants[name].sort(), [...expected].sort());
   }
 
   const roles = await db.role.findMany();
@@ -92,7 +89,7 @@ async function verify(db: PrismaClient) {
         roles: { create: localRoles.map((n) => ({ roleId: roleId(n) })) },
       },
     });
-    const claims = localRoles.map((n) => n.replaceAll('_', ' '));
+    const claims = localRoles;
     actors[name] = {
       userId,
       status: 'active',
@@ -108,8 +105,8 @@ async function verify(db: PrismaClient) {
   actors.partner = { ...actors.partner, roles: ['user', 'partner'] };
   actors.stale = {
     ...actors.stale,
-    roles: ['user', 'support agent', 'admin'],
-    permissions: [...grants.user, ...grants.admin, ...grants['support agent']],
+    roles: ['user', 'support_agent', 'admin'],
+    permissions: [...grants.user, ...grants.admin, ...grants['support_agent']],
   };
   const uid = (name: string) => actors[name].userId;
   let uploads = 0;

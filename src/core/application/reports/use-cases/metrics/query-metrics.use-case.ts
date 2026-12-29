@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../../../authorization/catalog';
 import {
   requirePermission,
   type AuthorizationActor,
@@ -25,7 +26,11 @@ export class QueryMetricsUseCase {
   ) {}
 
   async providerAssignments(actor: AuthorizationActor, id: string) {
-    requirePermission(actor, ['provider', 'provider admin'], 'read:dashboard');
+    requirePermission(
+      actor,
+      ['provider', Role.PROVIDER_ADMIN],
+      Permission.READ_DASHBOARD,
+    );
     if (typeof id !== 'string' || !id.trim()) throw new NotFoundException();
     const count = await this.metricRepo.providerAssignmentCount(
       actor.userId,

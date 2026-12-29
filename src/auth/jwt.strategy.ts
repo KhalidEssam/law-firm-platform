@@ -1,3 +1,4 @@
+import { canonicalRoles, isPermission } from '../authorization/catalog';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -51,8 +52,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       loginAt: payload['https://exoln.com/login_at'],
       issuer: payload.iss,
       email: typeof payload.email === 'string' ? payload.email : undefined,
-      roles: readStrings(payload['https://exoln.com/roles']),
-      permissions: readStrings(payload.permissions),
+      roles: canonicalRoles(readStrings(payload['https://exoln.com/roles'])),
+      permissions: readStrings(payload.permissions).filter(isPermission),
     });
   }
 }

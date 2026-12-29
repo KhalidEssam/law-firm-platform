@@ -1,3 +1,4 @@
+import { Role } from '../../authorization/catalog';
 import { AuthProvider } from '@prisma/client';
 import {
   Body,
@@ -67,14 +68,14 @@ export class IdentityChallengeController {
   constructor(private readonly challenges: IdentityChallengeUseCase) {}
 
   @Get('users/me/identities/revoked')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   revoked(@CurrentIdentitySession() actor: IdentitySession) {
     return this.challenges.listRevoked(actor);
   }
 
   @Post('users/me/identities/:identityId/relink')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async relink(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -92,7 +93,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identity-challenges/:id/confirm-relink')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   confirmRelink(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -103,7 +104,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identities/link')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async link(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -123,7 +124,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identity-challenges/:id/verify-provider')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async verifyProvider(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -142,7 +143,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identity-challenges/:id/confirm')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   confirm(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -153,7 +154,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identities/:identityId/unlink-challenge')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async unlink(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -173,7 +174,7 @@ export class IdentityChallengeController {
   }
 
   @Post('users/me/identities/:identityId/primary-challenge')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   async primary(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -191,7 +192,7 @@ export class IdentityChallengeController {
   }
 
   @Get('users/me/identity-challenges/:id')
-  @Roles('user')
+  @Roles(Role.USER)
   @Header('Cache-Control', 'no-store')
   status(
     @CurrentIdentitySession() actor: IdentitySession,
@@ -201,7 +202,7 @@ export class IdentityChallengeController {
   }
 
   @Delete('users/me/identity-challenges/:id')
-  @Roles('user')
+  @Roles(Role.USER)
   @HttpCode(204)
   cancel(
     @CurrentIdentitySession() actor: IdentitySession,

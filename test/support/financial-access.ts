@@ -218,6 +218,13 @@ async function reporting({
     assert.equal(generated.generatedBy, ids.staff);
   }
   assert.equal((await get('staff', reports)).total, 4);
+  assert.equal((await get('financeReader', reports)).total, 1);
+  assert.equal((await get('financeReader', item)).id, report.id);
+  assert.equal((await get('complianceReader', reports)).total, 1);
+  await get('complianceReader', item, 404);
+  await post('complianceReader', financial, {}, 403);
+  await post('financeReader', reports + '/generate/compliance', {}, 403);
+  await post('complianceReader', reports + '/generate/operational', {}, 403);
   assert.equal(
     (await get('staff', reports + '/statistics/summary')).byType.financial,
     1,

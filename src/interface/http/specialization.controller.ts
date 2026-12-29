@@ -1,3 +1,4 @@
+import { Permission } from '../../authorization/catalog';
 import { Controller, Get, Post, Put, Delete, Param } from '@nestjs/common';
 import { Allow, Payload, Filters } from './provider-http';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -38,35 +39,33 @@ export class SpecializationController {
   @Public() @Get(':id') detail(@Param('id') id: string) {
     return this.directory.specialization(id);
   }
-  @Allow(editors, 'specializations:create') @Post() create(
+  @Allow(editors, Permission.SPECIALIZATIONS_CREATE) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.CatalogCreate) d: Readonly<D.CatalogCreate>,
   ) {
     return this.expertise.create(a, d);
   }
-  @Allow(editors, 'specializations:update') @Put(':id') edit(
+  @Allow(editors, Permission.SPECIALIZATIONS_UPDATE) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.CatalogEdit) d: Readonly<D.CatalogEdit>,
   ) {
     return this.expertise.catalog(a, id, d);
   }
-  @Allow(editors, 'specializations:delete') @Delete(':id') remove(
+  @Allow(editors, Permission.SPECIALIZATIONS_DELETE) @Delete(':id') remove(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
   ) {
     return this.expertise.catalog(a, id);
   }
-  @Allow(editors, 'specializations:update') @Put(':id/activate') activate(
-    @CurrentUser() a: Actor,
-    @Param('id') id: string,
-  ) {
+  @Allow(editors, Permission.SPECIALIZATIONS_UPDATE)
+  @Put(':id/activate')
+  activate(@CurrentUser() a: Actor, @Param('id') id: string) {
     return this.expertise.catalog(a, id, true);
   }
-  @Allow(editors, 'specializations:update') @Put(':id/deactivate') deactivate(
-    @CurrentUser() a: Actor,
-    @Param('id') id: string,
-  ) {
+  @Allow(editors, Permission.SPECIALIZATIONS_UPDATE)
+  @Put(':id/deactivate')
+  deactivate(@CurrentUser() a: Actor, @Param('id') id: string) {
     return this.expertise.catalog(a, id, false);
   }
 }
@@ -119,26 +118,25 @@ export class ProviderSpecializationController {
   @Public() @Get(':id') detail(@Param('id') id: string) {
     return this.directory.expertise(id);
   }
-  @Allow(managers, 'provider-specializations:create') @Post() create(
+  @Allow(managers, Permission.PROVIDER_SPECIALIZATIONS_CREATE) @Post() create(
     @CurrentUser() a: Actor,
     @Payload(D.ExpertiseCreate) d: Readonly<D.ExpertiseCreate>,
   ) {
     return this.expertise.declare(a, d);
   }
-  @Allow(managers, 'provider-specializations:update') @Put(':id') edit(
+  @Allow(managers, Permission.PROVIDER_SPECIALIZATIONS_UPDATE) @Put(':id') edit(
     @CurrentUser() a: Actor,
     @Param('id') id: string,
     @Payload(D.ExpertiseEdit) d: Readonly<D.ExpertiseEdit>,
   ) {
     return this.expertise.modify(a, id, d);
   }
-  @Allow(managers, 'provider-specializations:delete') @Delete(':id') remove(
-    @CurrentUser() a: Actor,
-    @Param('id') id: string,
-  ) {
+  @Allow(managers, Permission.PROVIDER_SPECIALIZATIONS_DELETE)
+  @Delete(':id')
+  remove(@CurrentUser() a: Actor, @Param('id') id: string) {
     return this.expertise.modify(a, id);
   }
-  @Allow(reviewers, 'provider-specializations:verify')
+  @Allow(reviewers, Permission.PROVIDER_SPECIALIZATIONS_VERIFY)
   @Post(':id/certification')
   certify(
     @CurrentUser() a: Actor,
@@ -147,7 +145,7 @@ export class ProviderSpecializationController {
   ) {
     return this.expertise.credential(a, id, d);
   }
-  @Allow(reviewers, 'provider-specializations:verify')
+  @Allow(reviewers, Permission.PROVIDER_SPECIALIZATIONS_VERIFY)
   @Delete(':id/certification/:certificationName')
   revoke(
     @CurrentUser() a: Actor,
@@ -156,7 +154,7 @@ export class ProviderSpecializationController {
   ) {
     return this.expertise.credential(a, id, name);
   }
-  @Allow(['system'], 'provider-specializations:record-case')
+  @Allow(['system'], Permission.PROVIDER_SPECIALIZATIONS_RECORD_CASE)
   @Post('record-case-result')
   record(
     @CurrentUser() a: Actor,

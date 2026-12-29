@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../authorization/catalog';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // LEGAL OPINION REQUEST CONTROLLER
@@ -121,8 +122,8 @@ export class LegalOpinionRequestController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @Roles('client')
-  @Permissions('opinion:create')
+  @Roles(Role.CLIENT)
+  @Permissions(Permission.OPINION_CREATE)
   @ApiOperation({
     summary: 'Create a new legal opinion request',
     description: 'Client creates a new opinion request in draft status',
@@ -146,8 +147,8 @@ export class LegalOpinionRequestController {
   }
 
   @Put(':id')
-  @Roles('client')
-  @Permissions('opinion:update')
+  @Roles(Role.CLIENT)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Update opinion request',
     description: 'Update opinion request (only in draft status)',
@@ -173,8 +174,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/submit')
   @HttpCode(HttpStatus.OK)
-  @Roles('client')
-  @Permissions('opinion:update')
+  @Roles(Role.CLIENT)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Submit opinion request',
     description: 'Submit draft opinion request for review',
@@ -197,8 +198,8 @@ export class LegalOpinionRequestController {
   }
 
   @Get('my-requests')
-  @Roles('client')
-  @Permissions('opinion:read')
+  @Roles(Role.CLIENT)
+  @Permissions(Permission.OPINION_READ)
   @ApiOperation({
     summary: 'Get my opinion requests',
     description: 'Get all opinion requests for the authenticated client',
@@ -217,8 +218,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
-  @Roles('client', 'admin')
-  @Permissions('opinion:update')
+  @Roles(Role.CLIENT, Role.ADMIN)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Cancel opinion request',
     description: 'A client or administrator cancels an eligible opinion',
@@ -243,8 +244,8 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get('my-assignments')
-  @Roles('lawyer', 'provider')
-  @Permissions('opinion:read')
+  @Roles(Role.LAWYER, Role.PROVIDER)
+  @Permissions(Permission.OPINION_READ)
   @ApiOperation({
     summary: 'Get my assigned opinions',
     description: 'Get all opinions assigned to the authenticated lawyer',
@@ -263,8 +264,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/start-research')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider')
-  @Permissions('opinion:update')
+  @Roles(Role.LAWYER, Role.PROVIDER)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Start research phase',
     description: 'Lawyer starts research on assigned opinion',
@@ -284,8 +285,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/start-drafting')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider')
-  @Permissions('opinion:update')
+  @Roles(Role.LAWYER, Role.PROVIDER)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Start drafting opinion',
     description: 'Lawyer starts drafting the legal opinion',
@@ -305,8 +306,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/submit-for-review')
   @HttpCode(HttpStatus.OK)
-  @Roles('lawyer', 'provider')
-  @Permissions('opinion:update')
+  @Roles(Role.LAWYER, Role.PROVIDER)
+  @Permissions(Permission.OPINION_UPDATE)
   @ApiOperation({
     summary: 'Submit for internal review',
     description: 'Submit drafted opinion for internal quality review',
@@ -329,8 +330,8 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get()
-  @Roles('admin')
-  @Permissions('opinion:read')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_READ)
   @ApiOperation({
     summary: 'List all opinion requests',
     description: 'Admin can list all opinion requests with filters',
@@ -349,8 +350,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/assign')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:assign')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_ASSIGN)
   @ApiOperation({
     summary: 'Assign opinion to lawyer',
     description: 'Admin assigns opinion request to a specific lawyer',
@@ -371,8 +372,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/set-estimated-cost')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:manage')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_MANAGE)
   @ApiOperation({
     summary: 'Set estimated cost',
     description: 'Set estimated cost for the opinion',
@@ -393,8 +394,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/mark-as-paid')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:manage')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_MANAGE)
   @ApiOperation({
     summary: 'Confirm a verified settlement',
     description: 'Mark opinion as paid after payment confirmation',
@@ -415,8 +416,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/request-revision')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:manage')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_MANAGE)
   @ApiOperation({
     summary: 'Request revision',
     description: 'Request revision on drafted opinion (internal review)',
@@ -437,8 +438,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/complete')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:manage')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_MANAGE)
   @ApiOperation({
     summary: 'Complete opinion',
     description: 'Mark opinion as completed and deliver to client',
@@ -462,8 +463,8 @@ export class LegalOpinionRequestController {
 
   @Post(':id/reject')
   @HttpCode(HttpStatus.OK)
-  @Roles('admin')
-  @Permissions('opinion:manage')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_MANAGE)
   @ApiOperation({
     summary: 'Reject opinion request',
     description: 'Reject opinion request (out of scope, etc.)',
@@ -484,8 +485,8 @@ export class LegalOpinionRequestController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Roles('admin', 'system admin')
-  @Permissions('opinion:delete')
+  @Roles(Role.ADMIN, Role.SYSTEM_ADMIN)
+  @Permissions(Permission.OPINION_DELETE)
   @ApiOperation({
     summary: 'Delete opinion request',
     description: 'Soft delete opinion request (admin only)',
@@ -500,8 +501,8 @@ export class LegalOpinionRequestController {
   }
 
   @Get('statistics')
-  @Roles('admin')
-  @Permissions('opinion:read')
+  @Roles(Role.ADMIN)
+  @Permissions(Permission.OPINION_READ)
   @ApiOperation({
     summary: 'Get opinion statistics',
     description: 'Get comprehensive statistics about opinion requests',
@@ -523,8 +524,8 @@ export class LegalOpinionRequestController {
   // ============================================
 
   @Get(':id')
-  @Roles('client', 'lawyer', 'provider', 'admin')
-  @Permissions('opinion:read')
+  @Roles(Role.CLIENT, Role.LAWYER, Role.PROVIDER, Role.ADMIN)
+  @Permissions(Permission.OPINION_READ)
   @ApiOperation({
     summary: 'Get opinion request by ID',
     description: 'Get specific opinion request details',

@@ -1,3 +1,4 @@
+import { Role, Permission } from '../../../authorization/catalog';
 import { saveDocument, changeAttachment } from '../document/document-history';
 import type { ChangeContext } from '../../../core/domain/document/ports/document.repository';
 import { ConflictException } from '@nestjs/common';
@@ -83,7 +84,13 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
         role: {
           deletedAt: null,
           name: {
-            in: ['user', 'support_agent', 'admin', 'platform', 'system_admin'],
+            in: [
+              'user',
+              Role.SUPPORT_AGENT,
+              'admin',
+              'platform',
+              Role.SYSTEM_ADMIN,
+            ],
           },
         },
       },
@@ -101,9 +108,9 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
                     {
                       name: {
                         in: [
-                          'documents:verify',
-                          'documents:delete',
-                          'documents:restore',
+                          Permission.DOCUMENTS_VERIFY,
+                          Permission.DOCUMENTS_DELETE,
+                          Permission.DOCUMENTS_RESTORE,
                         ],
                       },
                     },
@@ -117,7 +124,7 @@ export class PrismaSupportTicketRepository implements ISupportTicketRepository {
       },
     });
     return grants.map(({ role }) => ({
-      role: role.name.replaceAll('_', ' '),
+      role: role.name,
       permissions: role.permissions.map((p) => p.permission.name),
     }));
   }
