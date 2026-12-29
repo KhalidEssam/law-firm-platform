@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type {
   BillingSource,
   BillingTransaction,
@@ -45,32 +41,4 @@ export async function requireMatter(
   const id = source[keys[0]]!;
   await requireSource(tx, kind, id, userId);
   return { kind, id };
-}
-
-// The two ledgers have no unique shared purchase key. A matching payer alone
-// cannot establish that two records describe the same purchase.
-export async function requireRefundSource(
-  tx: BillingTransaction,
-  source: { transactionLogId?: string; paymentId?: string },
-  userId: string,
-  creating = false,
-) {
-  const { transactionLogId, paymentId } = source;
-  const id = transactionLogId ?? paymentId;
-  if (!id?.trim() || (transactionLogId != null && paymentId != null)) {
-    if (creating)
-      throw new BadRequestException(
-        'Exactly one payment or transaction is required',
-      );
-    throw new ConflictException('Refund requires source review');
-  }
-  const status = await tx.lockPayment(
-    transactionLogId != null ? 'transaction' : 'payment',
-    id,
-    userId,
-  );
-  if (!status) throw new NotFoundException();
-  if (status !== 'paid' && status !== 'partially_refunded')
-    throw new ConflictException('Payment is not refundable');
-  return id;
 }

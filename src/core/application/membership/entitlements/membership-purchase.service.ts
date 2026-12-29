@@ -46,7 +46,7 @@ function view(p: MembershipPurchase) {
     id,
     membershipId,
     operation,
-    state,
+    state: p.refundedAt ? 'refunded' : state,
     tierId,
     tierName,
     currency,
@@ -135,6 +135,7 @@ export class MembershipPurchaseService {
             (await tx.membershipPurchase.findFirst({
               where: {
                 membershipId: m.id,
+                refundedAt: null,
                 state: { in: ['pending', 'confirmed', 'review'] },
               },
             }))

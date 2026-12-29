@@ -55,7 +55,6 @@ export function billingFixture() {
     invoices: repo,
     transactionLogs,
     lockSource: jest.fn().mockResolvedValue(true),
-    lockPayment: jest.fn().mockResolvedValue('paid'),
     audit: jest.fn(),
   };
   const transaction = jest.fn(

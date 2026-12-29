@@ -170,9 +170,53 @@ export class PaymentService {
       throw new UnauthorizedException();
     }
     const { provider, merchant, environment } = this.gateway.account;
-    await this.db.paymentProviderEvent.createMany({
-      data: [{ provider, merchant, environment, ...event }],
-      skipDuplicates: true,
+    const { child, ...notice } = event;
+    await this.db.$transaction(async (tx) => {
+      // A child of an unsettled authorization may itself be the capture.
+      const parent = child
+        ? await tx.paymentAttempt.findFirst({
+            where: {
+              provider,
+              merchant,
+              environment,
+              orderId: notice.orderId,
+              settlement: { isNot: null },
+            },
+          })
+        : null;
+      const created = await tx.paymentProviderEvent.createMany({
+        data: [
+          {
+            provider,
+            merchant,
+            environment,
+            ...notice,
+            ...(parent
+              ? { outcome: 'child_inquiry', processedAt: new Date() }
+              : {}),
+          },
+        ],
+        skipDuplicates: true,
+      });
+      if (parent && created.count) {
+        const wake = await tx.refund.updateMany({
+          where: {
+            stage: { in: ['verifying', 'review'] },
+            settlement: {
+              provider,
+              merchant,
+              environment,
+              attempt: { orderId: notice.orderId },
+            },
+          },
+          data: { nextCheck: new Date() },
+        });
+        if (!wake.count)
+          await tx.paymentAttempt.update({
+            where: { id: parent.id },
+            data: { nextCheck: new Date(), checks: 0 },
+          });
+      }
     });
     return { accepted: true };
   }

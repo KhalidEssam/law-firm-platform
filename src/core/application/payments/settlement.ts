@@ -77,6 +77,12 @@ export async function applyEvidence(
     return set('reconciliation_required', reason);
   };
   if (a.state === 'reconciliation_required') return a.state;
+  if (!e && a.settlement) {
+    await tx.paymentReconciliation.create({
+      data: { attemptId: id, reason: 'inquiry_unavailable' },
+    });
+    return set('reconciliation_required', 'inquiry_unavailable');
+  }
   if (!e) return review('inquiry_unavailable');
   if (
     !matches(a, e, transactionId) ||
@@ -87,6 +93,28 @@ export async function applyEvidence(
     return review('evidence_mismatch');
   if (a.settlement && a.settlement.transactionId !== e.transactionId)
     return review('multiple_transactions');
+  if (
+    a.settlement &&
+    (e.state === 'partially_refunded' || e.state === 'refunded')
+  ) {
+    const rows = await tx.refund.findMany({
+      where: {
+        settlementId: a.settlement.id,
+        stage: { in: ['confirmed', 'verifying', 'review'] },
+      },
+    });
+    const confirmed = rows.reduce(
+      (sum, r) => (r.stage === 'confirmed' ? sum + r.amountMinor! : sum),
+      0n,
+    );
+    if (confirmed > 0n && confirmed === e.refundedMinor) return a.state;
+    if (rows.some((r) => r.stage !== 'confirmed')) return a.state;
+    await tx.paymentReconciliation.create({
+      data: { attemptId: id, reason: 'unmatched_refund' },
+    });
+    if (e.state === 'partially_refunded')
+      return set('reconciliation_required', 'unmatched_refund');
+  }
   if (
     [
       'reversed',

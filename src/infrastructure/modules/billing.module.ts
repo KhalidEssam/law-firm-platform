@@ -1,3 +1,6 @@
+import { RefundService } from '../../core/application/billing/refunds/refund.service';
+import { RefundWorker } from '../../core/application/billing/refunds/refund.worker';
+import { REFUND_GATEWAY } from '../../core/application/billing/refunds/refund-policy';
 import { FinancialEvidencePolicy } from '../../core/application/auth/financial-evidence.policy';
 import { BillingAccessPolicy } from '../../core/application/billing/policies/billing-access.policy';
 // ============================================
@@ -73,7 +76,6 @@ import {
   GetRefundStatisticsUseCase,
   GetTotalRefundedAmountUseCase,
   GetPendingRefundAmountUseCase,
-  DeleteRefundUseCase,
 } from '../../core/application/billing/use-cases/refund.use-cases';
 
 // Dispute Use Cases
@@ -114,6 +116,9 @@ import {
   ],
   controllers: [BillingController],
   providers: [
+    RefundService,
+    RefundWorker,
+    { provide: REFUND_GATEWAY, useValue: null },
     FinancialEvidencePolicy,
     BillingAccessPolicy,
     // ============================================
@@ -195,7 +200,6 @@ import {
     GetRefundStatisticsUseCase,
     GetTotalRefundedAmountUseCase,
     GetPendingRefundAmountUseCase,
-    DeleteRefundUseCase,
 
     // ============================================
     // DISPUTE USE CASES

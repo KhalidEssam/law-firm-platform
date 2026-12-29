@@ -29,11 +29,6 @@ export interface BillingTransaction extends BillingRepositories {
     id: string,
     ownerId?: string,
   ): Promise<boolean>;
-  lockPayment(
-    kind: 'transaction' | 'payment',
-    id: string,
-    ownerId: string,
-  ): Promise<string | null>;
   audit(userId: string, action: string, entityId: string): Promise<void>;
 }
 export interface IBillingUnitOfWork

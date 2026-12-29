@@ -31,9 +31,11 @@ export async function fingerprint(
   beforeHistory = false,
   beforeFinance = false,
   beforeEntitlements = false,
+  beforeRefunds = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter((t) => !beforeRefunds || t !== 'RefundEvent')
     .filter(
       (t) =>
         !beforeEntitlements ||
@@ -162,6 +164,11 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"MembershipPurchase"') IS NOT NULL AS ready`
     )[0].ready;
+    const refundPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"RefundEvent"') IS NOT NULL AS ready`
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
@@ -169,6 +176,7 @@ export async function database(
       historyPending,
       financePending,
       entitlementsPending,
+      refundPending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -254,6 +262,20 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(sql);
           }
+          if (refundPending) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261230090000_fin03_refunds/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(/;(?=(?:[^$]*\$fin\$[^$]*\$fin\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -297,6 +319,7 @@ export async function database(
         historyPending,
         financePending,
         entitlementsPending,
+        refundPending,
       ),
       before,
     );
@@ -354,6 +377,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     owner: ['subscriber', 'client'],
     other: ['subscriber', 'client'],
     staff: ['system_admin'],
+    processor: ['system_admin'],
     platform: ['platform'],
     admin: ['admin'],
     documentAdmin: ['admin'],

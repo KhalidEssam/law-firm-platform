@@ -65,15 +65,17 @@ export class TestPaymob implements PaymobSandbox {
       refunded_amount_cents: 0,
     };
   }
-  callback(order: number, suffix = '') {
+  callback(order: number, suffix = '', child = false) {
     const obj = this.transaction(order);
     obj.created_at += suffix;
+    obj.has_parent_transaction = child;
+    if (child) obj.id += 99000;
     const hmac = createHmac('sha512', secret)
       .update(
         [
           obj.amount_cents,
           obj.created_at,
-          'EGPfalsefalse',
+          'EGPfalse' + String(child),
           obj.id,
           '42truefalsefalsefalsetruefalse',
           order,

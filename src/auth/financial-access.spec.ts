@@ -1,3 +1,5 @@
+import { RefundService } from '../core/application/billing/refunds/refund.service';
+import type { PrismaService } from '../prisma/prisma.service';
 import { parseMappings, compareCatalog } from '../../prisma/reconcile-access';
 import { rolePermissions } from '../../prisma/seed';
 import { Controller, ForbiddenException, Get, Post } from '@nestjs/common';
@@ -82,49 +84,60 @@ describe('ACCESS-01 route boundaries', () => {
     roles: ['system admin'],
     permissions: ['update:refunds', 'update:invoices', 'update:transactions'],
   };
-  it.each([
-    'invoice.pay',
-    'transaction.pay',
-    'transaction.refund',
-    'refund.approve',
-    'refund.reject',
-    'refund.process',
-  ] as const)('generic updates cannot authorize %s', async (op) => {
-    const transaction = jest.fn();
-    const access = new BillingAccessPolicy({
-      transaction,
-    } as unknown as IBillingUnitOfWork);
-    await expect(access.write(actor, op, jest.fn())).rejects.toThrow(
-      ForbiddenException,
-    );
-    expect(transaction).not.toHaveBeenCalled();
-  });
-  it.each([
-    'invoice.pay',
-    'transaction.pay',
-    'transaction.refund',
-    'refund.process',
-  ] as const)('a grant alone is insufficient evidence for %s', async (op) => {
-    const transaction = jest.fn();
-    const access = new BillingAccessPolicy({
-      transaction,
-    } as unknown as IBillingUnitOfWork);
+  it.each(['invoice.pay', 'transaction.pay', 'transaction.refund'] as const)(
+    'generic updates cannot authorize %s',
+    async (op) => {
+      const transaction = jest.fn();
+      const access = new BillingAccessPolicy({
+        transaction,
+      } as unknown as IBillingUnitOfWork);
+      await expect(access.write(actor, op, jest.fn())).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(transaction).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['invoice.pay', 'transaction.pay', 'transaction.refund'] as const)(
+    'a grant alone is insufficient evidence for %s',
+    async (op) => {
+      const transaction = jest.fn();
+      const access = new BillingAccessPolicy({
+        transaction,
+      } as unknown as IBillingUnitOfWork);
+      await expect(
+        access.write(
+          {
+            ...actor,
+            permissions: [
+              'settle:transactions',
+              'settle:invoices',
+              'refund:transactions',
+              'process:refunds',
+            ],
+          },
+          op,
+          jest.fn(),
+        ),
+      ).rejects.toThrow('Independent settlement evidence');
+      expect(transaction).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['approve', 'reject', 'process'] as const)(
+    'generic updates cannot authorize refund %s',
+    async (action) => {
+      const service = new RefundService({} as PrismaService, null);
+      await expect(
+        action === 'process'
+          ? service.queue(actor, 'id')
+          : service.review(actor, 'id', {}, action === 'approve'),
+      ).rejects.toThrow(ForbiddenException);
+    },
+  );
+  it('a processing grant without a refund gateway cannot queue funds', async () => {
+    const service = new RefundService({} as PrismaService, null);
     await expect(
-      access.write(
-        {
-          ...actor,
-          permissions: [
-            'settle:transactions',
-            'settle:invoices',
-            'refund:transactions',
-            'process:refunds',
-          ],
-        },
-        op,
-        jest.fn(),
-      ),
-    ).rejects.toThrow('Independent settlement evidence');
-    expect(transaction).not.toHaveBeenCalled();
+      service.queue({ ...actor, permissions: ['process:refunds'] }, 'id'),
+    ).rejects.toThrow(ForbiddenException);
   });
   it('separates general reporting, financial reads and export', () => {
     const reader = {

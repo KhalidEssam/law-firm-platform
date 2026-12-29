@@ -6,10 +6,7 @@
 import { Prisma, type Refund as RefundRow } from '@prisma/client';
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  Refund,
-  RefundReviewData,
-} from '../../../core/domain/billing/entities/refund.entity';
+import { Refund } from '../../../core/domain/billing/entities/refund.entity';
 import { RefundStatusEnum } from '../../../core/domain/billing/value-objects/refund-status.vo';
 import {
   IRefundRepository,
@@ -24,27 +21,6 @@ export class PrismaRefundRepository implements IRefundRepository {
   constructor(
     @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
   ) {}
-
-  // ============================================
-  // CREATE
-  // ============================================
-  async create(refund: Refund): Promise<Refund> {
-    const created = await this.prisma.refund.create({
-      data: {
-        id: refund.id,
-        userId: refund.userId,
-        transactionLogId: refund.transactionLogId,
-        paymentId: refund.paymentId,
-        amount: refund.amount.amount,
-        currency: CurrencyMapper.toPrisma(refund.amount.currency),
-        reason: refund.reason,
-        status: RefundStatusMapper.toPrisma(refund.status.getValue()),
-        createdAt: refund.createdAt,
-        updatedAt: refund.updatedAt,
-      },
-    });
-    return this.toDomain(created);
-  }
 
   // ============================================
   // READ
@@ -107,75 +83,6 @@ export class PrismaRefundRepository implements IRefundRepository {
   async count(options?: RefundCountOptions): Promise<number> {
     return await this.prisma.refund.count({
       where: this.buildWhereClause(options),
-    });
-  }
-
-  // ============================================
-  // UPDATE
-  // ============================================
-  async update(refund: Refund): Promise<Refund> {
-    const updated = await this.prisma.refund.update({
-      where: { id: refund.id },
-      data: {
-        status: RefundStatusMapper.toPrisma(refund.status.getValue()),
-        reviewedBy: refund.reviewedBy,
-        reviewedAt: refund.reviewedAt,
-        reviewNotes: refund.reviewNotes,
-        processedAt: refund.processedAt,
-        refundReference: refund.refundReference,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async approve(id: string, reviewData: RefundReviewData): Promise<Refund> {
-    const updated = await this.prisma.refund.update({
-      where: { id },
-      data: {
-        status: RefundStatusMapper.toPrisma(RefundStatusEnum.APPROVED),
-        reviewedBy: reviewData.reviewedBy,
-        reviewedAt: new Date(),
-        reviewNotes: reviewData.reviewNotes,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async reject(id: string, reviewData: RefundReviewData): Promise<Refund> {
-    const updated = await this.prisma.refund.update({
-      where: { id },
-      data: {
-        status: RefundStatusMapper.toPrisma(RefundStatusEnum.REJECTED),
-        reviewedBy: reviewData.reviewedBy,
-        reviewedAt: new Date(),
-        reviewNotes: reviewData.reviewNotes,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  async process(id: string, refundReference: string): Promise<Refund> {
-    const updated = await this.prisma.refund.update({
-      where: { id },
-      data: {
-        status: RefundStatusMapper.toPrisma(RefundStatusEnum.PROCESSED),
-        processedAt: new Date(),
-        refundReference,
-        updatedAt: new Date(),
-      },
-    });
-    return this.toDomain(updated);
-  }
-
-  // ============================================
-  // DELETE
-  // ============================================
-  async delete(id: string): Promise<void> {
-    await this.prisma.refund.delete({
-      where: { id },
     });
   }
 
@@ -256,12 +163,11 @@ export class PrismaRefundRepository implements IRefundRepository {
           ...dateFilter,
         },
       }),
-      this.prisma.refund.aggregate({
-        where: {
-          status: RefundStatusMapper.toPrisma(RefundStatusEnum.PROCESSED),
-          ...dateFilter,
-        },
-        _sum: { amount: true },
+      this.prisma.refund.groupBy({
+        by: ['currency'],
+        where: { status: 'processed', ...dateFilter },
+        _sum: { amountMinor: true },
+        _count: { amountMinor: true, _all: true },
       }),
       // Calculate average processing time for processed refunds
       this.prisma.$queryRaw<{ avg: number }[]>`
@@ -280,7 +186,15 @@ export class PrismaRefundRepository implements IRefundRepository {
       totalApproved: approved,
       totalRejected: rejected,
       totalProcessed: processed,
-      totalAmount: totalAmount._sum.amount ?? 0,
+      totalAmount:
+        Number(
+          totalAmount.find((x) => x.currency === 'EGP')?._sum.amountMinor ?? 0n,
+        ) / 100,
+      byCurrency: totalAmount.map((t) => ({
+        currency: t.currency,
+        confirmedMinor: String(t._sum.amountMinor ?? 0n),
+        unverifiedCount: t._count._all - t._count.amountMinor,
+      })),
       averageProcessingTime: avgProcessingTime[0]?.avg ?? null,
     };
   }
@@ -289,17 +203,21 @@ export class PrismaRefundRepository implements IRefundRepository {
     const result = await this.prisma.refund.aggregate({
       where: {
         ...(userId && { userId }),
+        currency: 'EGP',
+        amountMinor: { not: null },
         status: RefundStatusMapper.toPrisma(RefundStatusEnum.PROCESSED),
       },
-      _sum: { amount: true },
+      _sum: { amountMinor: true },
     });
-    return result._sum.amount ?? 0;
+    return Number(result._sum.amountMinor ?? 0n) / 100;
   }
 
   async getPendingRefundAmount(userId?: string): Promise<number> {
     const result = await this.prisma.refund.aggregate({
       where: {
         ...(userId && { userId }),
+        currency: 'EGP',
+        amountMinor: { not: null },
         status: {
           in: [
             RefundStatusMapper.toPrisma(RefundStatusEnum.PENDING),
@@ -307,9 +225,9 @@ export class PrismaRefundRepository implements IRefundRepository {
           ],
         },
       },
-      _sum: { amount: true },
+      _sum: { amountMinor: true },
     });
-    return result._sum.amount ?? 0;
+    return Number(result._sum.amountMinor ?? 0n) / 100;
   }
 
   // ============================================
@@ -346,6 +264,8 @@ export class PrismaRefundRepository implements IRefundRepository {
   private toDomain(record: any): Refund {
     return Refund.rehydrate({
       id: record.id,
+      stage: record.stage,
+      amountMinor: record.amountMinor?.toString(),
       userId: record.userId,
       transactionLogId: record.transactionLogId ?? undefined,
       paymentId: record.paymentId ?? undefined,

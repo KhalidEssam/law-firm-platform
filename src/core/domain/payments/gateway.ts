@@ -8,11 +8,13 @@ export interface Account {
   integrationId: string;
 }
 export interface Notice {
+  child?: boolean;
   orderId: string;
   transactionId: string;
   eventId: string;
 }
 export interface Evidence extends Account {
+  refundedMinor?: bigint;
   orderId: string;
   transactionId: string;
   reference: string;

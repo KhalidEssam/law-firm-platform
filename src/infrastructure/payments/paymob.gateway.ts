@@ -162,6 +162,7 @@ export class PaymobGateway implements Gateway {
     return {
       orderId,
       transactionId,
+      ...(t.has_parent_transaction === true ? { child: true } : {}),
       eventId: createHash('sha256').update(mac).digest('hex'),
     };
   }
@@ -189,6 +190,9 @@ export class PaymobGateway implements Gateway {
       amountMinor,
       currency: str(t.currency),
       state: status(t, amountMinor),
+      ...(t.refunded_amount_cents
+        ? { refundedMinor: amount(t.refunded_amount_cents) }
+        : {}),
     };
   }
 }

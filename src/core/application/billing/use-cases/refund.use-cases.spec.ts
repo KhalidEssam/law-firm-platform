@@ -1,11 +1,13 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Refund } from '../../../domain/billing/entities/refund.entity';
-import { TransactionLog } from '../../../domain/billing/entities/transaction-log.entity';
+import { RefundService } from '../refunds/refund.service';
+import { independent, type Instruction } from '../refunds/refund-policy';
+import { matchesRefund } from '../refunds/refund.worker';
+import { PrismaService } from '../../../../prisma/prisma.service';
 import { Money } from '../../../domain/billing/value-objects/money.vo';
 import {
   billingFixture,
@@ -17,57 +19,83 @@ import {
   GetRefundByIdUseCase,
   GetUserRefundsUseCase,
   ListRefundsUseCase,
-  ApproveRefundUseCase,
-  RejectRefundUseCase,
   ProcessRefundUseCase,
 } from './refund.use-cases';
 
 const dto = {
+  requestKey: 'dbad11e8-76da-44a1-bec8-c95d4707311b',
   amount: 100,
   reason: 'Incorrect charge',
   transactionLogId: 'original',
 };
 const amount = Money.create({ amount: 100, currency: 'SAR' });
 const refund = Refund.create({ ...dto, userId: owner.userId, amount });
-const approved = refund.approve({ reviewedBy: staff.userId });
 const processDto = { refundReference: 'ref' };
 
 describe('Refund authorization and workflow', () => {
-  it('verifies payer before creating a request and logs the actor', async () => {
-    const { access, tx } = billingFixture();
-    const result = await new RequestRefundUseCase(access).execute(owner, dto);
-    expect(result.userId).toBe(owner.userId);
-    expect(tx.lockPayment).toHaveBeenCalledWith(
-      'transaction',
-      'original',
-      owner.userId,
-    );
-    expect(tx.audit).toHaveBeenCalledWith(
-      owner.userId,
-      'billing.refund.request',
-      result.id,
-    );
-  });
+  const refunds = new RefundService({} as PrismaService, null);
   it.each([
-    { transactionLogId: undefined },
-    { paymentId: 'also' },
+    { paymentId: 'duplicate' },
     { transactionLogId: '' },
-  ])('rejects unprovable sources %j', async (fields) => {
-    const { access, repo } = billingFixture();
+    { amount: 0 },
+    { amount: 0.001 },
+    { amount: NaN },
+    { requestKey: 'invalid' },
+  ])('rejects invalid terms %j', async (change) => {
     await expect(
-      new RequestRefundUseCase(access).execute(owner, { ...dto, ...fields }),
+      new RequestRefundUseCase(refunds).execute(owner, { ...dto, ...change }),
     ).rejects.toThrow(BadRequestException);
-    expect(repo.create).not.toHaveBeenCalled();
   });
-  it('rejects mismatched payer claims before reading the source', async () => {
-    const { access, tx } = billingFixture();
+  it('refuses payer substitution', async () => {
     await expect(
-      new RequestRefundUseCase(access).execute(owner, {
+      new RequestRefundUseCase(refunds).execute(owner, {
         ...dto,
-        userId: 'another',
+        userId: 'other',
       }),
     ).rejects.toThrow(NotFoundException);
-    expect(tx.lockPayment).not.toHaveBeenCalled();
+  });
+  it('forbids manual proof', async () => {
+    await expect(
+      new ProcessRefundUseCase(refunds).execute(staff, 'x', processDto),
+    ).rejects.toThrow(ForbiddenException);
+  });
+  it('rejects self review and shared processors', () => {
+    expect(() => independent('owner', 'owner')).toThrow(ForbiddenException);
+    expect(() => independent('owner', 'staff', 'staff')).toThrow(
+      ForbiddenException,
+    );
+  });
+  const input: Instruction = {
+    merchant: '1',
+    environment: 'test',
+    provider: 'paymob',
+    parent: '123',
+    integrationId: '4',
+    orderId: '1',
+    amountMinor: 10n,
+    currency: 'EGP',
+    requestId: 'refund',
+  };
+  it.each([
+    'merchant',
+    'environment',
+    'provider',
+    'parent',
+    'integrationId',
+    'orderId',
+    'amountMinor',
+    'currency',
+    'requestId',
+    'refundId',
+  ])('checks %s in provider proof', (key) => {
+    const result = {
+      ...input,
+      refundId: '456',
+      totalMinor: 10n,
+      state: 'confirmed' as const,
+    };
+    expect(matchesRefund(input, result)).toBe(true);
+    expect(matchesRefund(input, { ...result, [key]: 'invalid' })).toBe(false);
   });
   it('scopes refund lookup to the caller', async () => {
     const { access, repo } = billingFixture();
@@ -87,86 +115,6 @@ describe('Refund authorization and workflow', () => {
     ).rejects.toThrow(NotFoundException);
     expect(repo.findByUserId).not.toHaveBeenCalled();
   });
-  it.each([ApproveRefundUseCase, RejectRefundUseCase])(
-    '%p derives reviewer and audits after update',
-    async (UseCase) => {
-      const { access, tx, repo, transaction } = billingFixture();
-      repo.findById.mockResolvedValue(refund);
-      const forged = { reviewedBy: 'other', reviewNotes: 'review' };
-      const result = await new UseCase(access).execute(
-        staff,
-        refund.id,
-        forged,
-      );
-      expect(result.reviewedBy).toBe(staff.userId);
-      expect(result.status.getValue()).toBe(
-        UseCase === ApproveRefundUseCase ? 'approved' : 'rejected',
-      );
-      expect(transaction).toHaveBeenCalledTimes(1);
-      expect(repo.update.mock.invocationCallOrder[0]).toBeLessThan(
-        tx.audit.mock.invocationCallOrder[0],
-      );
-    },
-  );
-  it('rejects a second approval', async () => {
-    const { access, repo } = billingFixture();
-    repo.findById.mockResolvedValue(approved);
-    await expect(
-      new ApproveRefundUseCase(access).execute(staff, refund.id, {}),
-    ).rejects.toThrow(ConflictException);
-  });
-  it('propagates an approval failure without a successful audit', async () => {
-    const { access, repo, tx } = billingFixture();
-    repo.findById.mockResolvedValue(refund);
-    repo.update.mockRejectedValueOnce(new Error('write failed'));
-    await expect(
-      new ApproveRefundUseCase(access).execute(staff, refund.id, {}),
-    ).rejects.toThrow('write failed');
-    expect(tx.audit).not.toHaveBeenCalled();
-  });
-  it('processes, logs and updates the verified original in one transaction', async () => {
-    const { access, repo, tx, transaction } = billingFixture();
-    repo.findById.mockResolvedValue(approved);
-    tx.transactionLogs.findById.mockResolvedValue(
-      TransactionLog.createServicePayment({
-        userId: owner.userId,
-        amount,
-      }).markAsPaid(),
-    );
-    const result = await new ProcessRefundUseCase(access).execute(
-      staff,
-      refund.id,
-      processDto,
-    );
-    expect(result.isProcessed()).toBe(true);
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(tx.transactionLogs.findById).toHaveBeenCalledWith(
-      'original',
-      owner.userId,
-    );
-    expect(tx.transactionLogs.create).toHaveBeenCalledTimes(1);
-    expect(tx.transactionLogs.update).toHaveBeenCalledTimes(2);
-  });
-  it('refuses to process a pending refund', async () => {
-    const { access, repo } = billingFixture();
-    repo.findById.mockResolvedValue(refund);
-    await expect(
-      new ProcessRefundUseCase(access).execute(staff, refund.id, processDto),
-    ).rejects.toThrow(ConflictException);
-  });
-  it.each([null, 'pending', 'refunded'])(
-    'rechecks source at processing time (%s)',
-    async (status) => {
-      const { access, repo, tx } = billingFixture();
-      repo.findById.mockResolvedValue(approved);
-      tx.lockPayment.mockResolvedValue(status);
-      await expect(
-        new ProcessRefundUseCase(access).execute(staff, refund.id, processDto),
-      ).rejects.toThrow(status ? ConflictException : NotFoundException);
-      expect(repo.update).not.toHaveBeenCalled();
-      expect(tx.transactionLogs.create).not.toHaveBeenCalled();
-    },
-  );
   it('paginates only for authorized staff', async () => {
     const { access, repo } = billingFixture();
     repo.list.mockResolvedValue([refund]);

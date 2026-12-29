@@ -60,19 +60,6 @@ class PrismaBillingTransaction
     return rows.length === 1;
   }
 
-  async lockPayment(
-    kind: 'transaction' | 'payment',
-    id: string,
-    ownerId: string,
-  ) {
-    const query =
-      kind === 'transaction'
-        ? Prisma.sql`SELECT status FROM "TransactionLog" WHERE id=${id} AND "userId"=${ownerId} AND type <> 'refund' FOR UPDATE`
-        : Prisma.sql`SELECT p.status FROM "MembershipPayment" p JOIN "MembershipInvoice" i ON i.id=p."invoiceId"
- JOIN "Membership" m ON m.id=i."membershipId" WHERE p.id=${id} AND m."userId"=${ownerId} FOR SHARE OF p,i,m`;
-    const rows = await this.db.$queryRaw<{ status: string }[]>(query);
-    return rows[0]?.status ?? null;
-  }
   async audit(userId: string, action: string, entityId: string) {
     await this.db.auditLog.create({ data: { userId, action, entityId } });
   }

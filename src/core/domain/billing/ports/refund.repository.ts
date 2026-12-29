@@ -3,7 +3,7 @@
 // src/core/domain/billing/ports/refund.repository.ts
 // ============================================
 
-import { Refund, RefundReviewData } from '../entities/refund.entity';
+import { Refund } from '../entities/refund.entity';
 import { RefundStatusEnum } from '../value-objects/refund-status.vo';
 
 export interface RefundListOptions {
@@ -32,15 +32,15 @@ export interface RefundStatistics {
   totalRejected: number;
   totalProcessed: number;
   totalAmount: number;
+  byCurrency?: {
+    currency: string;
+    confirmedMinor: string;
+    unverifiedCount: number;
+  }[];
   averageProcessingTime: number | null;
 }
 
 export interface IRefundRepository {
-  // ============================================
-  // CREATE
-  // ============================================
-  create(refund: Refund): Promise<Refund>;
-
   // ============================================
   // READ
   // ============================================
@@ -50,19 +50,6 @@ export interface IRefundRepository {
   findByUserId(userId: string): Promise<Refund[]>;
   list(options?: RefundListOptions): Promise<Refund[]>;
   count(options?: RefundCountOptions): Promise<number>;
-
-  // ============================================
-  // UPDATE
-  // ============================================
-  update(refund: Refund): Promise<Refund>;
-  approve(id: string, reviewData: RefundReviewData): Promise<Refund>;
-  reject(id: string, reviewData: RefundReviewData): Promise<Refund>;
-  process(id: string, refundReference: string): Promise<Refund>;
-
-  // ============================================
-  // DELETE
-  // ============================================
-  delete(id: string): Promise<void>;
 
   // ============================================
   // BUSINESS QUERIES

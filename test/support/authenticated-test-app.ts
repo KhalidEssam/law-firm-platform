@@ -1,3 +1,5 @@
+import { TestRefunds } from './refund-fixtures';
+import { REFUND_GATEWAY } from '../../src/core/application/billing/refunds/refund-policy';
 import { MEMBERSHIP_EVENTS } from '../../src/core/application/membership/entitlements/membership-entitlement.worker';
 import { TestPaymob } from './test-paymob';
 import { GATEWAY, DISPATCH } from '../../src/core/domain/payments/gateway';
@@ -146,9 +148,12 @@ export async function startApp(db: PrismaClient) {
       },
     };
     const paymob = new TestPaymob();
+    const refunds = new TestRefunds(paymob.gateway);
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MEMBERSHIP_EVENTS)
       .useValue(events)
+      .overrideProvider(REFUND_GATEWAY)
+      .useValue(refunds)
       .overrideProvider(GATEWAY)
       .useValue(paymob.gateway)
       .overrideProvider(DISPATCH)
@@ -193,6 +198,7 @@ export async function startApp(db: PrismaClient) {
       sign,
       evidence,
       paymob,
+      refunds,
       events,
       effects,
       sender,

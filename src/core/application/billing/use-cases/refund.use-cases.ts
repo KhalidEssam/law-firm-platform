@@ -1,6 +1,20 @@
 import type { AuthorizationActor } from '../../auth/authorization-actor';
-import { BillingAccessPolicy, selfId } from '../policies/billing-access.policy';
-import { requireRefundSource } from '../policies/billing-ownership.policy';
+import { BillingAccessPolicy } from '../policies/billing-access.policy';
+import { RefundService } from '../refunds/refund.service';
+import type { Refund as Row } from '@prisma/client';
+function present(row: Row) {
+  return Refund.rehydrate({
+    ...row,
+    transactionLogId: row.transactionLogId ?? undefined,
+    paymentId: row.paymentId ?? undefined,
+    reviewedBy: row.reviewedBy ?? undefined,
+    reviewedAt: row.reviewedAt ?? undefined,
+    reviewNotes: row.reviewNotes ?? undefined,
+    processedAt: row.processedAt ?? undefined,
+    refundReference: row.refundReference ?? undefined,
+    amountMinor: row.amountMinor?.toString(),
+  });
+}
 // ============================================
 // REFUND USE CASES
 // src/core/application/billing/use-cases/refund.use-cases.ts
@@ -9,14 +23,10 @@ import { requireRefundSource } from '../policies/billing-ownership.policy';
 import {
   Injectable,
   NotFoundException,
-  ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Refund } from '../../../domain/billing/entities/refund.entity';
-import { TransactionLog } from '../../../domain/billing/entities/transaction-log.entity';
-import {
-  Money,
-  CurrencyEnum,
-} from '../../../domain/billing/value-objects/money.vo';
+
 import { RefundStatusEnum } from '../../../domain/billing/value-objects/refund-status.vo';
 import {
   RefundListOptions,
@@ -35,27 +45,12 @@ import {
 // ============================================
 @Injectable()
 export class RequestRefundUseCase {
-  constructor(private readonly access: BillingAccessPolicy) {}
+  constructor(private readonly refunds: RefundService) {}
   async execute(
     actor: AuthorizationActor,
     dto: RequestRefundDto,
   ): Promise<Refund> {
-    return this.access.write(actor, 'refund.request', async (db) => {
-      const userId = selfId(actor, dto.userId);
-      await requireRefundSource(db, dto, userId, true);
-      const refund = Refund.create({
-        userId,
-        amount: Money.create({
-          amount: dto.amount,
-          currency: dto.currency ?? CurrencyEnum.SAR,
-        }),
-        reason: dto.reason,
-        transactionLogId: dto.transactionLogId,
-        paymentId: dto.paymentId,
-      });
-
-      return await db.refunds.create(refund);
-    });
+    return present(await this.refunds.request(actor, dto));
   }
 }
 
@@ -131,32 +126,13 @@ export class GetUserRefundsUseCase {
 // ============================================
 @Injectable()
 export class ApproveRefundUseCase {
-  constructor(private readonly access: BillingAccessPolicy) {}
+  constructor(private readonly refunds: RefundService) {}
   async execute(
     actor: AuthorizationActor,
     id: string,
     dto: ReviewRefundDto,
   ): Promise<Refund> {
-    return this.access.write(actor, 'refund.approve', async (db) => {
-      const refund = await db.refunds.findById(id);
-      if (!refund) {
-        throw new NotFoundException(`Refund with ID ${id} not found`);
-      }
-
-      if (!refund.status.canBeReviewed()) {
-        throw new ConflictException(
-          `Cannot approve refund. Current status: ${refund.status.getValue()}`,
-        );
-      }
-
-      await requireRefundSource(db, refund, refund.userId);
-      const updatedRefund = refund.approve({
-        reviewedBy: actor.userId,
-        reviewNotes: dto.reviewNotes,
-      });
-
-      return await db.refunds.update(updatedRefund);
-    });
+    return present(await this.refunds.review(actor, id, dto, true));
   }
 }
 
@@ -165,32 +141,13 @@ export class ApproveRefundUseCase {
 // ============================================
 @Injectable()
 export class RejectRefundUseCase {
-  constructor(private readonly access: BillingAccessPolicy) {}
+  constructor(private readonly refunds: RefundService) {}
   async execute(
     actor: AuthorizationActor,
     id: string,
     dto: ReviewRefundDto,
   ): Promise<Refund> {
-    return this.access.write(actor, 'refund.reject', async (db) => {
-      const refund = await db.refunds.findById(id);
-      if (!refund) {
-        throw new NotFoundException(`Refund with ID ${id} not found`);
-      }
-
-      if (!refund.status.canBeReviewed()) {
-        throw new ConflictException(
-          `Cannot reject refund. Current status: ${refund.status.getValue()}`,
-        );
-      }
-
-      await requireRefundSource(db, refund, refund.userId);
-      const updatedRefund = refund.reject({
-        reviewedBy: actor.userId,
-        reviewNotes: dto.reviewNotes,
-      });
-
-      return await db.refunds.update(updatedRefund);
-    });
+    return present(await this.refunds.review(actor, id, dto, false));
   }
 }
 
@@ -199,60 +156,14 @@ export class RejectRefundUseCase {
 // ============================================
 @Injectable()
 export class ProcessRefundUseCase {
-  constructor(private readonly access: BillingAccessPolicy) {}
+  constructor(private readonly refunds: RefundService) {}
   async execute(
     actor: AuthorizationActor,
     id: string,
     dto: ProcessRefundDto,
   ): Promise<Refund> {
-    return this.access.write(actor, 'refund.process', async (db) => {
-      // 1. Find and validate refund
-      const refund = await db.refunds.findById(id);
-      if (!refund) {
-        throw new NotFoundException(`Refund with ID ${id} not found`);
-      }
-
-      if (!refund.status.canBeProcessed()) {
-        throw new ConflictException(
-          `Cannot process refund. Current status: ${refund.status.getValue()}`,
-        );
-      }
-
-      // 2. Update refund status
-      const sourceId = await requireRefundSource(db, refund, refund.userId);
-      const updatedRefund = refund.process(dto.refundReference);
-      await db.refunds.update(updatedRefund);
-
-      // 3. Create refund transaction log for audit trail
-      const refundTransactionLog = TransactionLog.createRefundTransaction({
-        userId: refund.userId,
-        amount: refund.amount,
-        originalTransactionId: sourceId,
-        metadata: {
-          refundId: refund.id,
-          refundReference: dto.refundReference,
-          reason: refund.reason,
-        },
-      });
-      const createdLog = await db.transactionLogs.create(refundTransactionLog);
-
-      // 4. Mark the refund transaction as paid (completed)
-      const paidLog = createdLog.markAsPaid();
-      await db.transactionLogs.update(paidLog);
-
-      // 5. If there's an original transaction, mark it as refunded
-      if (refund.transactionLogId) {
-        const originalTransaction = await db.transactionLogs.findById(
-          refund.transactionLogId,
-          refund.userId,
-        );
-        if (!originalTransaction?.status.canBeRefunded())
-          throw new ConflictException();
-        await db.transactionLogs.update(originalTransaction.markAsRefunded());
-      }
-
-      return updatedRefund;
-    });
+    if (dto.refundReference !== undefined) throw new ForbiddenException();
+    return present(await this.refunds.queue(actor, id));
   }
 }
 
@@ -317,29 +228,5 @@ export class GetPendingRefundAmountUseCase {
   async execute(actor: AuthorizationActor, userId?: string): Promise<number> {
     const db = this.access.staffRead(actor, 'refunds');
     return await db.refunds.getPendingRefundAmount(userId);
-  }
-}
-
-// ============================================
-// DELETE REFUND
-// ============================================
-@Injectable()
-export class DeleteRefundUseCase {
-  constructor(private readonly access: BillingAccessPolicy) {}
-  async execute(actor: AuthorizationActor, id: string): Promise<void> {
-    await this.access.write(actor, 'refund.delete', async (db) => {
-      const refund = await db.refunds.findById(id);
-      if (!refund) {
-        throw new NotFoundException(`Refund with ID ${id} not found`);
-      }
-
-      // Only allow deleting rejected refunds
-      if (!refund.status.isRejected()) {
-        throw new ConflictException('Only rejected refunds can be deleted');
-      }
-
-      await db.refunds.delete(id);
-      return { id };
-    });
   }
 }

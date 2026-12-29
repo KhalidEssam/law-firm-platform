@@ -1,3 +1,4 @@
+import { refundPurchase } from './refunds';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import request from 'supertest';
@@ -123,7 +124,10 @@ export async function payments(c: Checks) {
   const state = async (id: string) =>
     (await db.paymentIntent.findUniqueOrThrow({ where: { id } })).state;
   assert.equal(await state(intent), 'authorized');
-  assert.equal(await db.paymentSettlement.count(), 0);
+  assert.equal(
+    await db.paymentSettlement.count({ where: { intentId: intent } }),
+    0,
+  );
   g.answers.set(100, t);
   g.failDelivery = true;
   await notify(100, '1').expect(202);
@@ -342,6 +346,8 @@ export async function payments(c: Checks) {
     ).amount.toString(),
     '10.01',
   );
+  for (const item of [litigation, opinion, service])
+    await refundPurchase(c, 'owner', item.id);
   g.failCheckout = true;
   await start(await payment()).expect(503);
   g.failCheckout = false;

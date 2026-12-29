@@ -637,10 +637,10 @@ export class BillingController {
   @Permissions('read:refunds')
   async getTotalRefunded(
     @CurrentUser() actor: AuthorizationActor,
-  ): Promise<{ totalRefunded: number }> {
+  ): Promise<{ totalRefunded: number; currency: string }> {
     const totalRefunded =
       await this.getTotalRefundedAmountUseCase.execute(actor);
-    return { totalRefunded };
+    return { totalRefunded, currency: 'EGP' };
   }
 
   @Get('refunds/pending-amount')
@@ -648,10 +648,10 @@ export class BillingController {
   @Permissions('read:refunds')
   async getPendingAmount(
     @CurrentUser() actor: AuthorizationActor,
-  ): Promise<{ pendingAmount: number }> {
+  ): Promise<{ pendingAmount: number; currency: string }> {
     const pendingAmount =
       await this.getPendingRefundAmountUseCase.execute(actor);
-    return { pendingAmount };
+    return { pendingAmount, currency: 'EGP' };
   }
 
   @Get('refunds/user/:userId')
@@ -954,6 +954,8 @@ export class BillingController {
   private mapRefundToResponse(refund: Refund): RefundResponseDto {
     return {
       id: refund.id,
+      stage: refund.stage,
+      amountMinor: refund.amountMinor,
       userId: refund.userId,
       transactionLogId: refund.transactionLogId,
       paymentId: refund.paymentId,

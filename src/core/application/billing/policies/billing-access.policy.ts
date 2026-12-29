@@ -32,11 +32,6 @@ const writes = {
   'transaction.pay': 'settle:transactions',
   'transaction.fail': 'update:transactions',
   'transaction.refund': 'refund:transactions',
-  'refund.request': 'self',
-  'refund.approve': 'approve:refunds',
-  'refund.reject': 'approve:refunds',
-  'refund.process': 'process:refunds',
-  'refund.delete': 'delete:refunds',
   'dispute.create': 'self',
   'dispute.review': 'update:disputes',
   'dispute.escalate': 'update:disputes',
@@ -112,12 +107,9 @@ export class BillingAccessPolicy {
         permission,
       );
     if (
-      [
-        'invoice.pay',
-        'transaction.pay',
-        'transaction.refund',
-        'refund.process',
-      ].includes(operation)
+      ['invoice.pay', 'transaction.pay', 'transaction.refund'].includes(
+        operation,
+      )
     )
       this.evidence.requireSettlement();
     return this.uow.transaction(async (tx) => {

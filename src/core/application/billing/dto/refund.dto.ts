@@ -6,6 +6,7 @@
 import {
   IsString,
   IsNumber,
+  IsUUID,
   IsOptional,
   IsEnum,
   IsDateString,
@@ -19,12 +20,14 @@ import {
 // ============================================
 
 export class RequestRefundDto {
+  @IsUUID('4')
+  requestKey: string;
   // Legacy clients may echo the authenticated account.
   @IsOptional()
   @IsString()
   userId?: string;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
   amount: number;
 
@@ -52,8 +55,9 @@ export class ReviewRefundDto {
 }
 
 export class ProcessRefundDto {
+  @IsOptional()
   @IsString()
-  refundReference: string;
+  refundReference?: string;
 }
 
 export class ListRefundsQueryDto {
@@ -101,6 +105,8 @@ export class ListRefundsQueryDto {
 // ============================================
 
 export class RefundResponseDto {
+  stage?: string;
+  amountMinor?: string;
   id: string;
   userId: string;
   transactionLogId?: string;
@@ -131,5 +137,10 @@ export class RefundStatisticsResponseDto {
   totalRejected: number;
   totalProcessed: number;
   totalAmount: number;
+  byCurrency?: {
+    currency: string;
+    confirmedMinor: string;
+    unverifiedCount: number;
+  }[];
   averageProcessingTime: number | null;
 }

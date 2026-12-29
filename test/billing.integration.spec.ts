@@ -20,7 +20,11 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { RolesGuard } from '../src/auth/roles.guard';
 import { PermissionsGuard } from '../src/auth/permissions.guard';
 import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator';
-import { ProcessRefundUseCase } from '../src/core/application/billing/use-cases/refund.use-cases';
+import { randomUUID } from 'node:crypto';
+import { TestRefunds, fixtureSettlement } from './support/refund-fixtures';
+import { REFUND_GATEWAY } from '../src/core/application/billing/refunds/refund-policy';
+import { RefundWorker } from '../src/core/application/billing/refunds/refund.worker';
+const refunds = new TestRefunds();
 import type { AuthorizationActor } from '../src/core/application/auth/authorization-actor';
 
 let cluster: Awaited<ReturnType<typeof temporaryPostgres>>;
@@ -43,6 +47,12 @@ const actors: Record<string, AuthorizationActor> = {
       'read:disputes',
       'read:refunds',
     ],
+  },
+  processor: {
+    userId: 'processor',
+    roles: ['platform'],
+    status: 'active',
+    permissions: ['process:refunds'],
   },
   limited: {
     userId: 'limited',
@@ -83,6 +93,8 @@ async function http(
   const req = request(app.getHttpServer())
     [method]('/billing/' + path)
     .set('x-test-user', actor);
+  if (path === 'refunds' && method === 'post')
+    data = { requestKey: randomUUID(), ...data };
   const response = await (data ? req.send(data) : req);
   assert.equal(
     response.status,
@@ -99,6 +111,7 @@ const patch = (as: string, path: string, data: object = {}, status = 200) =>
   http(as, 'patch', path, status, data);
 
 before(async () => {
+  process.env.NODE_ENV = 'test';
   // Even an unusable application connection must have no effect on these tests.
   process.env.DATABASE_URL = 'postgresql://unavailable@127.0.0.1:1/forbidden';
   cluster = await temporaryPostgres();
@@ -118,6 +131,8 @@ before(async () => {
   }
   prisma = new PrismaClient({ adapter: new PrismaPg(cluster.config) });
   const module = await Test.createTestingModule({ imports: [BillingModule] })
+    .overrideProvider(REFUND_GATEWAY)
+    .useValue(refunds)
     .overrideProvider(FinancialEvidencePolicy)
     .useValue({ requireSettlement: () => undefined })
     .overrideProvider(PrismaService)
@@ -160,7 +175,12 @@ before(async () => {
   });
   for (const id of Object.keys(actors)) {
     await prisma.user.create({
-      data: { id, username: id, email: id + '@example.test' },
+      data: {
+        id,
+        profileStatus: 'active',
+        username: id,
+        email: id + '@example.test',
+      },
     });
     await prisma.membership.create({
       data: { id: 'm-' + id, userId: id, tierId: tier.id },
@@ -349,6 +369,29 @@ test('protected transaction history, summary, total and global reads', async () 
 
 const refund = { amount: 25, reason: 'Service was cancelled' };
 test('refund verifies membership payment through invoice, rejects forged fields and protects history', async () => {
+  const role = await prisma.role.create({
+    data: {
+      name: 'platform',
+      users: { create: [{ userId: 'staff' }, { userId: 'processor' }] },
+    },
+  });
+  for (const name of ['approve:refunds', 'process:refunds'])
+    await prisma.permission.create({
+      data: { name, roles: { create: { roleId: role.id } } },
+    });
+  for (const who of ['owner', 'other', 'staff'])
+    await fixtureSettlement(prisma, refunds, 'paid-' + who);
+  await prisma.transactionLog.create({
+    data: {
+      id: 'sub-ledger',
+      userId: 'owner',
+      type: 'subscription',
+      amount: 25,
+      reference: 'payment-owner',
+      status: 'paid',
+    },
+  });
+  await fixtureSettlement(prisma, refunds, 'sub-ledger', 'payment-owner');
   await post('owner', 'refunds', refund, 400);
   await post(
     'owner',
@@ -388,7 +431,7 @@ test('refund verifies membership payment through invoice, rejects forged fields 
     'staff',
     'refunds/' + id + '/process',
     { refundReference: 'invalid' },
-    409,
+    403,
   );
   assert.equal(
     (await patch('staff', 'refunds/' + id + '/reject')).refund.reviewedBy,
@@ -420,11 +463,18 @@ test('concurrent approvals commit once and processing updates both logs atomical
     }),
     1,
   );
-  const processed = await patch('staff', 'refunds/' + id + '/process', {
-    refundReference: 'reference',
-  });
+  await patch('staff', 'refunds/' + id + '/process', {}, 403);
+  const processed = await patch('processor', 'refunds/' + id + '/process');
   assert.equal(processed.refund.reviewedBy, 'staff');
-  assert.equal(processed.refund.status, 'processed');
+  assert.equal(processed.refund.stage, 'queued');
+  const worker = app.get(RefundWorker);
+  await Promise.all([worker.run(), worker.run()]);
+  await prisma.refund.updateMany({
+    where: { id, stage: 'verifying' },
+    data: { nextCheck: new Date(0) },
+  });
+  await worker.run();
+  assert.equal((await get('owner', 'refunds/' + id)).refund.stage, 'confirmed');
   assert.equal(
     await prisma.transactionLog.count({
       where: {
@@ -449,7 +499,7 @@ test('concurrent approvals commit once and processing updates both logs atomical
     'staff',
     'refunds/' + id + '/process',
     { refundReference: 'repeat' },
-    409,
+    403,
   );
 });
 test('legacy and reassigned refund sources cannot be disclosed to the wrong payer or processed', async () => {
@@ -466,12 +516,7 @@ test('legacy and reassigned refund sources cannot be disclosed to the wrong paye
   });
   await get('other', 'refunds/' + id, 404);
   assert.equal((await get('other', 'refunds/user/other')).refunds.length, 0);
-  await patch(
-    'staff',
-    'refunds/' + id + '/process',
-    { refundReference: 'blocked' },
-    404,
-  );
+  await patch('processor', 'refunds/' + id + '/process', {}, 404);
   assert.equal(
     (await prisma.refund.findUniqueOrThrow({ where: { id } })).status,
     'approved',
@@ -483,12 +528,7 @@ test('legacy and reassigned refund sources cannot be disclosed to the wrong paye
   const legacy = await prisma.refund.create({
     data: { ...refund, userId: 'owner', status: 'approved' },
   });
-  await patch(
-    'staff',
-    'refunds/' + legacy.id + '/process',
-    { refundReference: 'blocked' },
-    409,
-  );
+  await patch('staff', 'refunds/' + legacy.id + '/process', {}, 409);
 });
 
 const matter = {
@@ -614,26 +654,27 @@ test('legacy owner mismatches remain hidden and cannot receive evidence', async 
 });
 
 test('a failure writing the audit entry rolls back the financial mutation', async () => {
-  const processRefund = app.get(ProcessRefundUseCase);
-  const { id } = await prisma.refund.create({
-    data: {
-      ...refund,
-      userId: 'staff',
-      transactionLogId: 'paid-staff',
-      status: 'approved',
-    },
-  });
-  // A missing audit actor violates the audit FK after all three ledger writes.
-  await assert.rejects(
-    processRefund.execute({ ...actors.staff, userId: 'nonexistent' }, id, {
-      refundReference: 'rollback',
-    }),
-    { code: 'P2003' },
+  const body = {
+    ...refund,
+    transactionLogId: 'paid-staff',
+    requestKey: randomUUID(),
+  };
+  const {
+    refund: { id },
+  } = await post('staff', 'refunds', body);
+  await patch('staff', 'refunds/' + id + '/approve', {}, 403);
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "AuditLog" ADD CONSTRAINT "no_refund" CHECK(action <> 'billing.refund.request') NOT VALID`,
   );
-  assert.equal(
-    (await prisma.refund.findUniqueOrThrow({ where: { id } })).status,
-    'approved',
-  );
+  try {
+    const key = randomUUID();
+    await post('staff', 'refunds', { ...body, requestKey: key }, 500);
+    assert.equal(await prisma.refund.count({ where: { requestKey: key } }), 0);
+  } finally {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "AuditLog" DROP CONSTRAINT "no_refund"',
+    );
+  }
   assert.equal(
     (
       await prisma.transactionLog.findUniqueOrThrow({
@@ -754,4 +795,142 @@ test('payment confirmation rechecks ownership and never posts against a reassign
       .status,
     'paid',
   );
+});
+
+test('FIN-03 competing aliases cannot over-reserve, and an uncertain payout survives rollback', async () => {
+  const requestBody = {
+    ...refund,
+    amount: 17,
+    requestKey: randomUUID(),
+    transactionLogId: 'sub-ledger',
+  };
+  const { refund: first } = await post('owner', 'refunds', requestBody);
+  const { refund: second } = await post('owner', 'refunds', {
+    ...refund,
+    amount: 17,
+    paymentId: 'payment-owner',
+  });
+  const source = await prisma.paymentSettlement.findUniqueOrThrow({
+    where: { ledgerId: 'sub-ledger' },
+  });
+  const parent = refunds.captures.get(source.transactionId)!;
+  refunds.captures.set(source.transactionId, { ...parent, currency: 'SAR' });
+  await patch('staff', 'refunds/' + first.id + '/approve', {}, 409);
+  refunds.captures.set(source.transactionId, parent);
+  const candidates = [first.id, second.id] as string[];
+  const result = await Promise.all(
+    candidates.map((id) =>
+      request(app.getHttpServer())
+        .patch('/billing/refunds/' + id + '/approve')
+        .set('x-test-user', 'staff')
+        .send({}),
+    ),
+  );
+  assert.deepEqual(result.map((x) => x.status).sort(), [200, 409]);
+  const id = candidates[result.findIndex((x) => x.status === 200)];
+  const path = 'refunds/' + id + '/process';
+  const grant = { userId: 'processor' };
+  await prisma.userRole.updateMany({
+    where: { userId: 'staff' },
+    data: { deletedAt: new Date() },
+  });
+  await patch('processor', path, {}, 403);
+  await prisma.userRole.updateMany({
+    where: { userId: 'staff' },
+    data: { deletedAt: null },
+  });
+  await prisma.userRole.updateMany({
+    where: grant,
+    data: { deletedAt: new Date() },
+  });
+  await patch('processor', path, {}, 403);
+  await prisma.userRole.updateMany({ where: grant, data: { deletedAt: null } });
+  await patch('processor', path);
+  const worker = app.get(RefundWorker);
+  const count = () =>
+    prisma.transactionLog.count({
+      where: { type: 'refund', reference: 'sub-ledger' },
+    });
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "AuditLog" ADD CONSTRAINT "stop_confirm" CHECK(action <> 'billing.refund.confirmed') NOT VALID`,
+  );
+  try {
+    await worker.run();
+    assert.equal(await count(), 0);
+    assert.equal(
+      (await get('owner', 'refunds/' + id)).refund.stage,
+      'verifying',
+    );
+    assert.equal(
+      (
+        await prisma.membershipPayment.findUniqueOrThrow({
+          where: { id: 'payment-owner' },
+        })
+      ).status,
+      'paid',
+    );
+  } finally {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "AuditLog" DROP CONSTRAINT "stop_confirm"',
+    );
+  }
+  const proof = refunds.answers.get(id)!;
+  const due = async () => {
+    await prisma.refund.update({
+      where: { id },
+      data: { nextCheck: new Date(0) },
+    });
+    await worker.run();
+  };
+  refunds.answers.set(id, { ...proof, parent: 'wrong' });
+  await due();
+  assert.equal((await get('owner', 'refunds/' + id)).refund.stage, 'review');
+  assert.equal(await count(), 0);
+  refunds.answers.set(id, proof);
+  await due();
+  assert.equal(await count(), 1);
+  assert.equal(refunds.calls.filter((x) => x === id).length, 1);
+  assert.equal(
+    (
+      await prisma.membershipPayment.findUniqueOrThrow({
+        where: { id: 'payment-owner' },
+      })
+    ).status,
+    'partially_refunded',
+  );
+  await post(
+    'owner',
+    'refunds',
+    { ...refund, amount: 8.01, paymentId: 'payment-owner' },
+    409,
+  );
+  await assert.rejects(
+    prisma.refundEvent.deleteMany({ where: { refundId: id } }),
+  );
+  await assert.rejects(
+    prisma.refund.update({ where: { id }, data: { amount: 9 } }),
+  );
+  const stats = await get('staff', 'refunds/statistics');
+  assert.equal(
+    stats.statistics.byCurrency.find(
+      (x: { currency: string }) => x.currency === 'EGP',
+    ).confirmedMinor,
+    '5200',
+  );
+});
+test('FIN-03 a definitive failure releases only the verified reservation', async () => {
+  const body = { ...refund, amount: 8, paymentId: 'payment-owner' };
+  const {
+    refund: { id },
+  } = await post('owner', 'refunds', body);
+  await patch('staff', 'refunds/' + id + '/approve');
+  await patch('processor', 'refunds/' + id + '/process');
+  refunds.failure = true;
+  try {
+    await app.get(RefundWorker).run();
+  } finally {
+    refunds.failure = false;
+  }
+  assert.equal((await get('owner', 'refunds/' + id)).refund.stage, 'failed');
+  await post('owner', 'refunds', body);
 });

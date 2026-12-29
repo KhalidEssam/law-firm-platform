@@ -1,3 +1,5 @@
+import { fixtureSettlement } from './support/refund-fixtures';
+import { RefundWorker } from '../src/core/application/billing/refunds/refund.worker';
 import { entitlements } from './support/entitlements';
 import { payments } from './support/payments';
 import { documentAccess } from './support/document-access';
@@ -32,7 +34,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -436,7 +438,9 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   await patch('staff', tx + '/' + sub.id + '/refunded');
   await patch('staff', tx + '/' + paid.id + '/paid');
   await get('staff', tx + '/reference/' + paid.reference);
+  await fixtureSettlement(db, c.h.refunds, paid.id);
   const refund = {
+    requestKey: randomUUID(),
     reason: 'Refund for cancelled service',
     amount: 30,
     transactionLogId: paid.id,
@@ -446,8 +450,9 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   const rejected = (
     await post('owner', refunds, {
       reason: refund.reason,
-      paymentId: pending.id,
-      amount: 42,
+      transactionLogId: paid.id,
+      requestKey: randomUUID(),
+      amount: 20,
     })
   ).refund;
   c.h.evidence.simulate = false;
@@ -465,9 +470,17 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
     );
   });
   c.h.evidence.simulate = true;
-  const processed = await patch('staff', refunds + '/' + r.id + '/process', {
-    refundReference: 'fixture',
-  });
+  const processed = await patch(
+    'processor',
+    refunds + '/' + r.id + '/process',
+    {},
+  );
+  assert.equal(processed.refund.stage, 'queued');
+  await c.h.app.get(RefundWorker).run();
+  assert.equal(
+    (await db.refund.findUniqueOrThrow({ where: { id: r.id } })).stage,
+    'confirmed',
+  );
   c.h.evidence.simulate = false;
   assert.equal(processed.refund.reviewedBy, ids.staff);
   for (const url of [

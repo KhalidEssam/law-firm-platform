@@ -728,7 +728,45 @@ model PaymentMethod {
   @@index([userId, isActive])
 }
 
+enum RefundStage {
+  legacy
+  requested
+  reserved
+  rejected
+  queued
+  verifying
+  review
+  failed
+  confirmed
+}
+
+model RefundEvent {
+  id String @id @default(uuid())
+  refundId String
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  kind String
+  actorId String
+  evidenceKey String? @unique
+  createdAt DateTime @default(now())
+
+  @@index([refundId, createdAt])
+}
+
 model Refund {
+  settlementId String?
+  settlement PaymentSettlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  requestKey String?
+  amountMinor BigInt?
+  stage RefundStage @default(legacy)
+  processorId String?
+  providerKey String? @unique
+  ledgerId String? @unique
+  ledger TransactionLog? @relation(fields:[ledgerId], references:[id],onDelete:Restrict)
+  events RefundEvent[]
+  nextCheck DateTime?
+  @@unique([userId, requestKey])
+  @@index([settlementId, stage])
+  @@index([stage, nextCheck])
   id     String @id @default(uuid())
   userId String
 
@@ -792,6 +830,7 @@ model Dispute {
 }
 
 model TransactionLog {
+  refund Refund?
   id        String          @id @default(uuid())
   userId    String
   type      TransactionType
@@ -2353,6 +2392,7 @@ model PaymentProviderEvent {
 }
 
 model PaymentSettlement {
+  refunds Refund[]
   grant MembershipEntitlement?
   id            String          @id @default(uuid())
   intentId      String          @unique
@@ -2433,6 +2473,7 @@ enum PurchaseState {
 }
 
 model MembershipPurchase {
+  refundedAt DateTime?
   id           String                       @id @default(uuid())
   membershipId String
   membership   Membership                   @relation(fields: [membershipId], references: [id], onDelete: Restrict)
@@ -2478,6 +2519,7 @@ model MembershipEntitlement {
 }
 
 model MembershipPeriod {
+  refundedAt DateTime?
   id            String                  @id @default(uuid())
   membershipId  String
   membership    Membership              @relation(fields: [membershipId], references: [id], onDelete: Restrict)
@@ -2488,7 +2530,7 @@ model MembershipPeriod {
   anchorDay     Int
   windows       MembershipQuotaWindow[]
 
-  @@unique([membershipId, startsAt])
+  @@index([membershipId, startsAt])
   @@index([membershipId, endsAt])
 }
 

@@ -31,6 +31,8 @@ export interface RefundRehydrateProps {
   reviewNotes?: string;
   processedAt?: Date;
   refundReference?: string;
+  stage?: string;
+  amountMinor?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -56,6 +58,8 @@ export class Refund {
     public readonly refundReference: string | undefined,
     public readonly createdAt: Date,
     public readonly updatedAt: Date,
+    public readonly stage?: string,
+    public readonly amountMinor?: string,
   ) {}
 
   // ============================================
@@ -98,6 +102,8 @@ export class Refund {
       props.refundReference,
       props.createdAt,
       props.updatedAt,
+      props.stage,
+      props.amountMinor,
     );
   }
 

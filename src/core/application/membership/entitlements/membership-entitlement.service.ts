@@ -130,6 +130,7 @@ export async function quarantine(tx: Tx, invoiceId: string, reason: string) {
     include: { grant: true },
   });
   if (!p || p.state === 'review') return;
+  const refundedAt = reason === 'confirmed_refund' ? new Date() : null;
   await lockMembership(tx, p.membershipId);
   if (p.grant && !p.grant.revokedAt) {
     const now = new Date();
@@ -140,20 +141,45 @@ export async function quarantine(tx: Tx, invoiceId: string, reason: string) {
     const period = await tx.membershipPeriod.findUniqueOrThrow({
       where: { entitlementId: p.grant.id },
     });
-    if (period.endsAt > now)
+    if (refundedAt)
+      await tx.membershipPeriod.update({
+        where: { id: period.id },
+        data: { refundedAt },
+      });
+    if (period.endsAt > now) {
+      const periods = await tx.membershipPeriod.findMany({
+        where: {
+          membershipId: p.membershipId,
+          endsAt: { gt: now },
+          entitlement: { revokedAt: null },
+        },
+        orderBy: { startsAt: 'asc' },
+      });
+
+      const current = periods.find((x) => x.startsAt <= now);
+      const last = periods.at(-1);
       await tx.membership.update({
         where: { id: p.membershipId },
         data: {
-          isActive: false,
-          lifecycle: 'revoked',
-          autoRenew: false,
+          ...(last
+            ? {
+                endDate: last.endsAt,
+                ...(!current ? { startDate: periods[0].startsAt } : {}),
+              }
+            : { isActive: false, lifecycle: 'revoked', autoRenew: false }),
           revision: { increment: 1 },
         },
       });
+    }
   }
   await tx.membershipPurchase.update({
     where: { id: p.id },
-    data: { state: 'review' },
+    data: { state: 'review', refundedAt },
   });
-  await event(tx, p, 'entitlement_review', reason);
+  await event(
+    tx,
+    p,
+    refundedAt ? 'entitlement_refunded' : 'entitlement_review',
+    reason,
+  );
 }

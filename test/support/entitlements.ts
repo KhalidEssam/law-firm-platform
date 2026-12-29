@@ -1,3 +1,4 @@
+import { refundPurchase } from './refunds';
 import request from 'supertest';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -322,6 +323,28 @@ export async function entitlements(c: Checks) {
       where: { purchaseId: renewal.id, kind: 'entitlement_granted' },
     }),
     1,
+  );
+  await refundPurchase(c, buyer, renewal.paymentId, true);
+  assert.equal((await membership()).isActive, true);
+  assert.deepEqual((await membership()).endDate, active.endDate);
+  assert.equal((await read()).remaining, 0);
+  assert.equal(
+    (
+      await db.membershipEntitlement.findUniqueOrThrow({
+        where: { purchaseId: p.id },
+      })
+    ).revokedAt,
+    null,
+  );
+  assert.ok(
+    (
+      await db.membershipEntitlement.findUniqueOrThrow({
+        where: { purchaseId: renewal.id },
+      })
+    ).revokedAt,
+  );
+  console.log(
+    'FIN-03 EGP partial, full, callback replay and prepaid coverage passed',
   );
   await callback(order, { is_voided: true }, 'void');
   assert.equal((await membership()).lifecycle, 'revoked');
