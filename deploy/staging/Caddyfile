@@ -8,7 +8,7 @@
 	# Public catalog preview only. Leave login and all mutations disconnected.
 	@preview {
 		method GET HEAD OPTIONS
-		path /health/live /health/ready /memberships/tiers /specializations /specializations/active /specializations/categories /users/me
+		path_regexp public "^/(health/(live|ready)|users/me|specializations(/(active|categories))?|memberships/tiers(/[1-9][0-9]{0,9}(/services(/[A-Za-z0-9_-]{1,128}/quota)?)?)?)$"
 	}
 	handle @preview {
 		reverse_proxy api:3000 {

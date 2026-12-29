@@ -1,6 +1,7 @@
 # Target Firm LLC staging API
 
-Use this read-only preview to test the public web catalog before Auth0 Phase 7.
+The [staging frontend](https://target-firm-staging.rwaq.app/memberships)
+reads the public catalog through Next.js on a separate Cloudflare Worker.
 The HTTPS origin is [api-staging.rwaq.app](https://api-staging.rwaq.app/health/ready).
 Use the readiness path to verify database connectivity. The bare root path
 returns 404 by design. The frontend has not been switched to this API.
@@ -25,10 +26,12 @@ returns 404 by design. The frontend has not been switched to this API.
 ## Boundary
 
 - The gateway forwards GET, HEAD and OPTIONS for the two health probes, the
-  tier list and three specialization lists. It also forwards `/users/me` for
+  tier list, numeric tier details, tier services, individual service quotas,
+  and three specialization lists. It also forwards `/users/me` for
   the anonymous 401 check. It removes cookies and authorization headers.
   Every other route or method returns 404. The web origin for CORS is
-  `https://target-firm.rwaq.app`.
+  `https://target-firm.rwaq.app`. The staging Worker uses server-side requests
+  and does not need browser CORS or a public proxy.
 - The API and PostgreSQL have internal networks only. Caddy alone publishes
   ports. The API has a placeholder client ID and no management credentials.
   Scheduled jobs and WhatsApp are off. No payment, mail or storage credentials
@@ -36,7 +39,7 @@ returns 404 by design. The frontend has not been switched to this API.
 - The database is dedicated to this preview. The migration container runs
   Prisma and initializes the authorization catalog with no account assignments.
   The API login can select only the four catalog tables. Catalog responses
-  start empty. Use synthetic data only. This single server has no failover.
+  start empty. Use only the explicit synthetic fixture below. This single server has no failover.
 - Real sign-in, provider data and mutations require a separate review of
   the gateway, outgoing network access, tenant, client IDs and DB grants.
   Never switch the runtime connection to the migration login.
@@ -118,6 +121,29 @@ docker compose -p target-stage -f compose.yaml -f compose.lightsail.yaml up -d -
    closed Lightsail firewall. For maintenance, use that same source address
    and reopen only that /32 temporarily. A changed operator address may
    require console recovery. Close public SSH again immediately afterwards.
+
+## Phase 7A fixture and gateway
+
+Use [preview.sql](preview.sql) only on the dedicated account-free staging
+database. It inserts two synthetic plans, one consultation service, two
+allowances and two practice areas in a single transaction. It refuses an
+unrelated populated catalog. It is independent of migrations and API grants.
+
+For a local rehearsal from the repository root in PowerShell, after startup:
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+Get-Content -Raw -Encoding utf8 deploy/staging/preview.sql | docker compose -p target-stage-check --env-file .tmp/stage-check.env -f deploy/staging/compose.yaml exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d target_staging
+node deploy/staging/smoke.mjs http://127.0.0.1:18082 --demo
+```
+
+For the Frankfurt stack, validate the Caddyfile before reloading, import the
+fixture through the DB container using the same psql flags, and verify with
+`node deploy/staging/smoke.mjs https://api-staging.rwaq.app --demo`.
+Keep the original gateway configuration for rollback. Reverting the gateway
+alone leaves the sample tier list visible. To retire the demo, disconnect
+the preview and restore a verified pre-demo database or use a fresh isolated
+staging volume after reviewing any later data.
 
 ## AWS access handoff
 

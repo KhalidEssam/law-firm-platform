@@ -54,4 +54,41 @@ for (const path of [
   await check(path, 404);
 }
 await check('/memberships/tiers', 404, { method: 'POST' });
+for (const path of [
+  '/memberships/tiers/0',
+  '/memberships/tiers/7001/admin',
+  '/memberships/tiers/7001/services/consultation',
+  '/memberships/tiers/7001/services/consultation/quota/extra',
+])
+  await check(path, 404);
+await check('/memberships/tiers/7001', 404, { method: 'PATCH' });
+if (process.argv.includes('--demo')) {
+  const tiers = (await (await check('/memberships/tiers', 200)).json()).tiers;
+  for (const [id, priceMinor, monthly] of [
+    [7001, '49975', 2],
+    [7002, '125000', 5],
+  ]) {
+    const path = '/memberships/tiers/' + id;
+    const { tier } = await (await check(path, 200)).json();
+    assert.deepEqual(
+      tier,
+      tiers.find((t) => t.id === id),
+    );
+    assert.equal(tier.currency, 'EGP');
+    assert.equal(tier.priceMinor, priceMinor);
+    assert.ok(tier.nameAr);
+    const { tierServices } = await (
+      await check(path + '/services', 200)
+    ).json();
+    assert.equal(tierServices[0].serviceId, 'consultation');
+    const { quota } = await (
+      await check(path + '/services/consultation/quota', 200)
+    ).json();
+    assert.equal(quota.quotaPerMonth, monthly);
+    assert.equal(quota.quotaPerYear, monthly * 12);
+    assert.equal(quota.rolloverUnused, id === 7002);
+  }
+  const areas = await (await check('/specializations/active', 200)).json();
+  assert.ok(areas.data.some((a) => a.id === 'stage-labor' && a.nameAr));
+}
 console.log('Read-only preview verified for', base);
