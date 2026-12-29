@@ -1,4 +1,9 @@
-import { Type, Transform } from 'class-transformer';
+import {
+  OrderedAfter,
+  QueryInteger,
+  EmptyInput,
+} from '../../../../common/request-validation';
+import { Transform } from 'class-transformer';
 import {
   IsString,
   ValidateIf,
@@ -21,7 +26,7 @@ const OptionalField = () =>
   ValidateIf((_, value: unknown) => value !== undefined);
 const https = () =>
   IsUrl({ protocols: ['https'], require_protocol: true, disallow_auth: true });
-export class EmptyCallDto {}
+export class EmptyCallDto extends EmptyInput {}
 export class CreateCallRequestDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
@@ -112,30 +117,24 @@ export class UpdateCallLinkDto {
 
 export class PageDto {
   @OptionalField()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @QueryInteger(1, 100)
   limit?: number;
   @OptionalField()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(1000000)
+  @QueryInteger(0, 100000)
   offset?: number;
 }
 export class DateRangeDto {
   @IsDateString({ strict: true }) startDate: string;
-  @IsDateString({ strict: true }) endDate: string;
+  @IsDateString({ strict: true }) @OrderedAfter('startDate') endDate: string;
 }
 export class ScheduledQueryDto extends PageDto {
   @IsDateString({ strict: true }) startDate: string;
-  @IsDateString({ strict: true }) endDate: string;
+  @IsDateString({ strict: true }) @OrderedAfter('startDate') endDate: string;
   @OptionalField() @IsUUID() providerId?: string;
 }
 export class AvailabilityDto {
   @IsDateString({ strict: true }) scheduledAt: string;
-  @Type(() => Number) @IsInt() @Min(15) @Max(120) durationMinutes: number;
+  @QueryInteger(15, 120) durationMinutes: number;
 }
 export class GetCallRequestsQueryDto extends PageDto {
   @OptionalField()
@@ -161,6 +160,7 @@ export class GetCallRequestsQueryDto extends PageDto {
 
   @OptionalField()
   @IsDateString({ strict: true })
+  @OrderedAfter('scheduledAfter')
   scheduledBefore?: string;
 
   @OptionalField()

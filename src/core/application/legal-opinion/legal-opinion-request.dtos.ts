@@ -1,3 +1,10 @@
+import {
+  OrderedAfter,
+  QueryInteger,
+  QueryBoolean,
+  OptionalField,
+  IsoDate,
+} from '../../../common/request-validation';
 import { ExactInput } from '../payments/exact-input';
 // ============================================
 // LEGAL OPINION REQUEST DTOs
@@ -7,21 +14,18 @@ import { ExactInput } from '../payments/exact-input';
 import {
   IsString,
   IsIn,
-  IsInt,
   IsNotEmpty,
-  IsOptional,
   IsEnum,
   IsBoolean,
   IsNumber,
-  IsDateString,
   IsUUID,
   MinLength,
   MaxLength,
   Min,
-  Max,
+  IsObject,
   ValidateNested,
 } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 
 // ============================================
@@ -86,17 +90,17 @@ export class JurisdictionDto {
 
   @ApiPropertyOptional({ example: 'Riyadh' })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   region?: string;
 
   @ApiPropertyOptional({ example: 'Riyadh' })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   city?: string;
 
   @ApiPropertyOptional({ example: 'sharia_law' })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   legalSystem?: string;
 }
 
@@ -189,7 +193,7 @@ export class CreateOpinionRequestDto {
     maxLength: 2000,
   })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   @MinLength(50)
   @MaxLength(2000)
   specificIssues?: string;
@@ -198,6 +202,7 @@ export class CreateOpinionRequestDto {
     description: 'Legal jurisdiction',
     type: JurisdictionDto,
   })
+  @IsObject()
   @ValidateNested()
   @Type(() => JurisdictionDto)
   @IsNotEmpty()
@@ -209,15 +214,15 @@ export class CreateOpinionRequestDto {
     default: OpinionPriorityDto.STANDARD,
   })
   @IsEnum(OpinionPriorityDto)
-  @IsOptional()
+  @OptionalField()
   priority?: OpinionPriorityDto;
 
   @ApiPropertyOptional({
     description: 'Requested delivery date',
     example: '2025-02-15T00:00:00Z',
   })
-  @IsDateString()
-  @IsOptional()
+  @IsoDate()
+  @OptionalField()
   requestedDeliveryDate?: string;
 
   @ApiPropertyOptional({
@@ -226,7 +231,7 @@ export class CreateOpinionRequestDto {
     default: DeliveryFormatDto.PDF,
   })
   @IsEnum(DeliveryFormatDto)
-  @IsOptional()
+  @OptionalField()
   deliveryFormat?: DeliveryFormatDto;
 
   @ApiPropertyOptional({
@@ -234,7 +239,7 @@ export class CreateOpinionRequestDto {
     default: true,
   })
   @IsBoolean()
-  @IsOptional()
+  @OptionalField()
   includeExecutiveSummary?: boolean;
 
   @ApiPropertyOptional({
@@ -242,7 +247,7 @@ export class CreateOpinionRequestDto {
     default: true,
   })
   @IsBoolean()
-  @IsOptional()
+  @OptionalField()
   includeCitations?: boolean;
 
   @ApiPropertyOptional({
@@ -250,7 +255,7 @@ export class CreateOpinionRequestDto {
     default: true,
   })
   @IsBoolean()
-  @IsOptional()
+  @OptionalField()
   includeRecommendations?: boolean;
 
   @ApiPropertyOptional({
@@ -259,7 +264,7 @@ export class CreateOpinionRequestDto {
     default: ConfidentialityLevelDto.STANDARD,
   })
   @IsEnum(ConfidentialityLevelDto)
-  @IsOptional()
+  @OptionalField()
   confidentialityLevel?: ConfidentialityLevelDto;
 }
 
@@ -268,6 +273,7 @@ export class CreateOpinionRequestDto {
  */
 export class UpdateOpinionRequestDto extends PartialType(
   CreateOpinionRequestDto,
+  { skipNullProperties: false },
 ) {}
 
 /**
@@ -301,6 +307,7 @@ export class AssignToLawyerDto {
  */
 export class SetEstimatedCostDto {
   @ApiProperty({ type: MoneyDto })
+  @IsObject()
   @ValidateNested()
   @Type(() => MoneyDto)
   @IsNotEmpty()
@@ -320,9 +327,10 @@ export class MarkAsPaidDto {
   paymentReference: string;
 
   @ApiPropertyOptional({ type: MoneyDto })
+  @IsObject()
   @ValidateNested()
   @Type(() => MoneyDto)
-  @IsOptional()
+  @OptionalField()
   finalCost?: MoneyDto;
 }
 
@@ -381,12 +389,12 @@ export class RejectOpinionRequestDto {
 export class OpinionRequestFilterDto {
   @ApiPropertyOptional({ description: 'Client user ID' })
   @IsUUID()
-  @IsOptional()
+  @OptionalField()
   clientId?: string;
 
   @ApiPropertyOptional({ description: 'Assigned lawyer ID' })
   @IsUUID()
-  @IsOptional()
+  @OptionalField()
   assignedLawyerId?: string;
 
   @ApiPropertyOptional({
@@ -395,7 +403,7 @@ export class OpinionRequestFilterDto {
     isArray: true,
   })
   @IsEnum(OpinionStatusDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   status?: OpinionStatusDto | OpinionStatusDto[];
 
   @ApiPropertyOptional({
@@ -404,7 +412,7 @@ export class OpinionRequestFilterDto {
     isArray: true,
   })
   @IsEnum(OpinionTypeDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   opinionType?: OpinionTypeDto | OpinionTypeDto[];
 
   @ApiPropertyOptional({
@@ -413,61 +421,63 @@ export class OpinionRequestFilterDto {
     isArray: true,
   })
   @IsEnum(OpinionPriorityDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   priority?: OpinionPriorityDto | OpinionPriorityDto[];
 
   @ApiPropertyOptional({ description: 'Jurisdiction country' })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   jurisdiction?: string;
 
   @ApiPropertyOptional({ description: 'Payment status' })
   @IsBoolean()
-  @IsOptional()
+  @OptionalField()
   isPaid?: boolean;
 
   @ApiPropertyOptional({ description: 'Show only overdue opinions' })
   @IsBoolean()
-  @IsOptional()
+  @OptionalField()
   isOverdue?: boolean;
 
   @ApiPropertyOptional({
     description: 'Search term (searches in subject and legal question)',
   })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   searchTerm?: string;
 
   @ApiPropertyOptional({
     description: 'Submitted from date',
     example: '2025-01-01',
   })
-  @IsDateString()
-  @IsOptional()
+  @IsoDate()
+  @OptionalField()
   submittedFrom?: string;
 
   @ApiPropertyOptional({
     description: 'Submitted to date',
     example: '2025-01-31',
   })
-  @IsDateString()
-  @IsOptional()
+  @IsoDate()
+  @OptionalField()
+  @OrderedAfter('submittedFrom')
   submittedTo?: string;
 
   @ApiPropertyOptional({
     description: 'Completed from date',
     example: '2025-01-01',
   })
-  @IsDateString()
-  @IsOptional()
+  @IsoDate()
+  @OptionalField()
   completedFrom?: string;
 
   @ApiPropertyOptional({
     description: 'Completed to date',
     example: '2025-01-31',
   })
-  @IsDateString()
-  @IsOptional()
+  @IsoDate()
+  @OptionalField()
+  @OrderedAfter('completedFrom')
   completedTo?: string;
 }
 
@@ -476,10 +486,8 @@ export class OpinionRequestFilterDto {
  */
 export class PaginationDto {
   @ApiPropertyOptional({ description: 'Page number', default: 1, minimum: 1 })
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  @Type(() => Number)
+  @OptionalField()
+  @QueryInteger(1, 10000)
   page?: number = 1;
 
   @ApiPropertyOptional({
@@ -488,11 +496,8 @@ export class PaginationDto {
     minimum: 1,
     maximum: 100,
   })
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  @IsOptional()
-  @Type(() => Number)
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number = 10;
 
   @ApiPropertyOptional({ description: 'Sort field', default: 'createdAt' })
@@ -506,7 +511,7 @@ export class PaginationDto {
     'requestNumber',
     'slaDeadline',
   ])
-  @IsOptional()
+  @OptionalField()
   sortBy?: string = 'createdAt';
 
   @ApiPropertyOptional({
@@ -514,8 +519,8 @@ export class PaginationDto {
     enum: ['asc', 'desc'],
     default: 'desc',
   })
-  @IsEnum(['asc', 'desc'])
-  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  @OptionalField()
   sortOrder?: 'asc' | 'desc' = 'desc';
 }
 
@@ -525,48 +530,42 @@ export class PaginationDto {
 export class ListOpinionRequestsDto extends PaginationDto {
   @ApiPropertyOptional({ description: 'Client user ID' })
   @IsUUID()
-  @IsOptional()
+  @OptionalField()
   clientId?: string;
 
   @ApiPropertyOptional({ description: 'Assigned lawyer ID' })
   @IsUUID()
-  @IsOptional()
+  @OptionalField()
   assignedLawyerId?: string;
 
   @ApiPropertyOptional({ enum: OpinionStatusDto, isArray: true })
   @IsEnum(OpinionStatusDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   status?: OpinionStatusDto | OpinionStatusDto[];
 
   @ApiPropertyOptional({ enum: OpinionTypeDto, isArray: true })
   @IsEnum(OpinionTypeDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   opinionType?: OpinionTypeDto | OpinionTypeDto[];
 
   @ApiPropertyOptional({ enum: OpinionPriorityDto, isArray: true })
   @IsEnum(OpinionPriorityDto, { each: true })
-  @IsOptional()
+  @OptionalField()
   priority?: OpinionPriorityDto | OpinionPriorityDto[];
 
   @ApiPropertyOptional()
   @IsString()
-  @IsOptional()
+  @OptionalField()
   searchTerm?: string;
 
   @ApiPropertyOptional()
-  @IsBoolean()
-  @IsOptional()
-  @Transform(({ obj, key }) =>
-    obj[key] === 'true' ? true : obj[key] === 'false' ? false : obj[key],
-  )
+  @OptionalField()
+  @QueryBoolean()
   isPaid?: boolean;
 
   @ApiPropertyOptional()
-  @IsBoolean()
-  @IsOptional()
-  @Transform(({ obj, key }) =>
-    obj[key] === 'true' ? true : obj[key] === 'false' ? false : obj[key],
-  )
+  @OptionalField()
+  @QueryBoolean()
   isOverdue?: boolean;
 }
 

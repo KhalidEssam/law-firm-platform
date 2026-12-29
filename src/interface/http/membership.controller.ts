@@ -1,3 +1,13 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  DateRangeQuery,
+  PageQuery,
+  PositiveIdPipe,
+  QueryBoolean,
+  DaysQuery,
+  Identifier,
+  OptionalField,
+} from '../../common/request-validation';
 import { units } from '../../core/domain/payments/amount';
 import type { MembershipTier } from '../../core/domain/membership/entities/membership-tier.entity';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
@@ -18,7 +28,6 @@ import {
   Param,
   Query,
   HttpCode,
-  ParseIntPipe,
   HttpStatus,
 } from '@nestjs/common';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -100,6 +109,8 @@ import {
   ApplyCouponDto,
   ConsumeQuotaDto,
   CreateMembershipTierDto,
+  ListMembershipsQueryDto,
+  ListTiersQueryDto,
   UpdateMembershipTierDto,
   // CreateCouponDto,
   // UpdateCouponDto,
@@ -126,6 +137,15 @@ import {
 
 import { QuotaResource } from '../../core/domain/membership/value-objects/quota-resource.vo';
 
+class UsageQuery extends PageQuery {
+  @ApiPropertyOptional() @OptionalField() @Identifier() serviceId?: string;
+}
+class ExpiringQuery extends DaysQuery {
+  @ApiPropertyOptional()
+  @OptionalField()
+  @QueryBoolean()
+  includeAutoRenew?: boolean;
+}
 interface PublicTierServiceResponseDto {
   serviceId: string;
   quotaPerMonth: number | null;
@@ -322,10 +342,20 @@ export class MembershipController {
    */
   @Public()
   @Get('tiers')
-  async listAllTiers(): Promise<{ tiers: MembershipTierResponseDto[] }> {
+  async listAllTiers(
+    @Query() query: ListTiersQueryDto,
+  ): Promise<{ tiers: MembershipTierResponseDto[] }> {
     const tiers = await this.listTiers.execute();
     return {
-      tiers: tiers.map((tier) => this.mapTierToResponse(tier)),
+      tiers: tiers
+        .filter(
+          (tier) =>
+            (query.isActive === undefined ||
+              query.isActive === tier.isActive) &&
+            (query.billingCycle === undefined ||
+              query.billingCycle === tier.billingCycle.value),
+        )
+        .map((tier) => this.mapTierToResponse(tier)),
     };
   }
 
@@ -336,7 +366,7 @@ export class MembershipController {
   @Public()
   @Get('tiers/:id')
   async getTier(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', PositiveIdPipe) id: number,
   ): Promise<{ tier: MembershipTierResponseDto }> {
     const tier = await this.getTierById.execute(id);
     return {
@@ -389,7 +419,7 @@ export class MembershipController {
   @HttpCode(HttpStatus.OK)
   async updateExistingTier(
     @CurrentUser() actor: AuthorizationActor,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', PositiveIdPipe) id: number,
     @Body() dto: UpdateMembershipTierDto,
   ): Promise<{ tier: MembershipTierResponseDto }> {
     const tier = await this.updateTier.execute(actor, id, dto);
@@ -408,7 +438,7 @@ export class MembershipController {
   @HttpCode(HttpStatus.OK)
   async deleteTierById(
     @CurrentUser() actor: AuthorizationActor,
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', PositiveIdPipe) id: number,
   ): Promise<{ message: string }> {
     await this.deleteTier.execute(actor, id);
     return {
@@ -546,7 +576,7 @@ export class MembershipController {
   @HttpCode(HttpStatus.CREATED)
   async createNewTierService(
     @CurrentUser() actor: AuthorizationActor,
-    @Param('tierId', ParseIntPipe) tierId: number,
+    @Param('tierId', PositiveIdPipe) tierId: number,
     @Body() dto: AddTierServiceDto,
   ): Promise<{ tierService: any }> {
     const tierService = await this.createTierService.execute(actor, {
@@ -563,7 +593,7 @@ export class MembershipController {
   @Public()
   @Get('tiers/:tierId/services')
   async getTierServices(
-    @Param('tierId', ParseIntPipe) tierId: number,
+    @Param('tierId', PositiveIdPipe) tierId: number,
   ): Promise<{ tierServices: PublicTierServiceResponseDto[] }> {
     await this.getTierById.execute(tierId);
     const tierServices = await this.getTierServicesByTierId.execute(tierId);
@@ -625,7 +655,7 @@ export class MembershipController {
   @Public()
   @Get('tiers/:tierId/services/:serviceId/quota')
   async checkTierServiceQuota(
-    @Param('tierId', ParseIntPipe) tierId: number,
+    @Param('tierId', PositiveIdPipe) tierId: number,
     @Param('serviceId') serviceId: string,
   ): Promise<{ quota: PublicQuotaDto | null }> {
     await this.getTierById.execute(tierId);
@@ -673,18 +703,12 @@ export class MembershipController {
   async getUsageHistory(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Query('serviceId') serviceId?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query() query: UsageQuery,
   ): Promise<{ usage: any[] }> {
     const usage = await this.getServiceUsageHistory.execute(
       actor,
       membershipId,
-      {
-        serviceId,
-        limit: limit ? parseInt(limit) : undefined,
-        offset: offset ? parseInt(offset) : undefined,
-      },
+      query,
     );
     return { usage };
   }
@@ -834,16 +858,12 @@ export class MembershipController {
   async getChangeHistory(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') membershipId: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query() query: PageQuery,
   ): Promise<{ history: any[] }> {
     const history = await this.getMembershipChangeHistory.execute(
       actor,
       membershipId,
-      {
-        limit: limit ? parseInt(limit) : undefined,
-        offset: offset ? parseInt(offset) : undefined,
-      },
+      query,
     );
     return { history };
   }
@@ -941,17 +961,9 @@ export class MembershipController {
   @Permissions('read:memberships')
   async listAllMemberships(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('isActive') isActive?: string,
-    @Query('tierId') tierId?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
+    @Query() query: ListMembershipsQueryDto,
   ): Promise<{ memberships: MembershipResponseDto[]; total: number }> {
-    const result = await this.listMemberships.execute(actor, {
-      isActive: isActive !== undefined ? isActive === 'true' : undefined,
-      tierId: tierId ? parseInt(tierId) : undefined,
-      limit: limit ? parseInt(limit) : undefined,
-      offset: offset ? parseInt(offset) : undefined,
-    });
+    const result = await this.listMemberships.execute(actor, query);
     return {
       memberships: result.memberships.map((m) =>
         this.mapMembershipToResponse(m),
@@ -997,8 +1009,7 @@ export class MembershipController {
   @Permissions('read:statistics')
   async tierChangeStats(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('startDate') startDate: string,
-    @Query('endDate') endDate: string,
+    @Query() { startDate, endDate }: DateRangeQuery,
   ): Promise<{ stats: any }> {
     const stats = await this.getTierChangeStatistics.execute(
       actor,
@@ -1017,12 +1028,11 @@ export class MembershipController {
   @Permissions('read:memberships')
   async getExpiring(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('days') days: string,
-    @Query('includeAutoRenew') includeAutoRenew?: string,
+    @Query() { days, includeAutoRenew }: ExpiringQuery,
   ): Promise<{ memberships: MembershipResponseDto[] }> {
     const memberships = await this.getExpiringMemberships.execute(actor, {
-      days: parseInt(days) || 30,
-      includeAutoRenew: includeAutoRenew !== 'false',
+      days: days ?? 30,
+      includeAutoRenew: includeAutoRenew ?? true,
     });
     return {
       memberships: memberships.map((m) => this.mapMembershipToResponse(m)),

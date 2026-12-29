@@ -120,7 +120,16 @@ export interface IAnalyticsMetricRepository {
   create(metric: AnalyticsMetric): Promise<AnalyticsMetric>;
   createMany(metrics: AnalyticsMetric[]): Promise<number>;
   delete(id: string): Promise<void>;
-  deleteOlderThan(date: Date): Promise<number>;
+  retain(
+    userId: string,
+    days: number,
+    preview: boolean,
+  ): Promise<{
+    deletedCount: number;
+    matchedCount: number;
+    cutoff: string;
+    preview: boolean;
+  }>;
 
   // Query Operations
   findById(id: string): Promise<AnalyticsMetric | null>;

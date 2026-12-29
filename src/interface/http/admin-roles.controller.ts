@@ -1,3 +1,4 @@
+import { QueryInteger, OptionalField } from '../../common/request-validation';
 import {
   Controller,
   Get,
@@ -17,14 +18,8 @@ import {
   ApiParam,
   ApiQuery,
 } from '@nestjs/swagger';
-import {
-  IsString,
-  IsNotEmpty,
-  IsOptional,
-  IsNumber,
-  Min,
-} from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsString, IsNotEmpty } from 'class-validator';
+
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
 import {
@@ -53,22 +48,18 @@ export class AssignRoleDto {
 }
 
 export class ListPermissionsQueryDto {
-  @IsOptional()
+  @OptionalField()
   @IsString()
   category?: string;
 }
 
 export class ListUsersByRoleQueryDto {
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1)
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number = 20;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number = 0;
 }
 

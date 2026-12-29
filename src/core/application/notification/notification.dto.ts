@@ -1,6 +1,4 @@
-import { applyDecorators } from '@nestjs/common';
-import { PartialType, OmitType } from '@nestjs/swagger';
-import { Type, Transform } from 'class-transformer';
+import { OrderedAfter, QueryInteger } from '../../../common/request-validation';
 import {
   IsString,
   IsInt,
@@ -21,6 +19,9 @@ import {
   ArrayMinSize,
   ArrayUnique,
 } from 'class-validator';
+import { applyDecorators } from '@nestjs/common';
+import { PartialType, OmitType } from '@nestjs/swagger';
+import { Type, Transform } from 'class-transformer';
 import { NotificationChannel as Channel } from '../../domain/notification/value-objects/notification-channel.enum';
 import { RequestType } from '../../domain/routing/value-objects/request-type.vo';
 
@@ -47,8 +48,8 @@ const event = () =>
 const version = () => applyDecorators(IsInt(), Min(1), Max(2147483646));
 
 export class Page {
-  @optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
-  @optional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+  @optional() @QueryInteger(1, 100) limit?: number;
+  @optional() @QueryInteger(0, 100000) offset?: number;
 }
 class Sorted extends Page {
   @optional() @IsIn(['asc', 'desc']) orderDir?: 'asc' | 'desc';
@@ -69,7 +70,10 @@ export class InboxQuery extends Sorted {
   ])
   relatedEntityType?: string;
   @optional() @IsISO8601({ strict: true }) fromDate?: string;
-  @optional() @IsISO8601({ strict: true }) toDate?: string;
+  @optional()
+  @IsISO8601({ strict: true })
+  @OrderedAfter('fromDate')
+  toDate?: string;
   @optional() @IsIn(['createdAt', 'readAt']) orderBy?: 'createdAt' | 'readAt';
 }
 export class EventQuery {
@@ -124,7 +128,7 @@ export class VersionBody {
   @strict() @version() version!: number;
 }
 export class VersionQuery {
-  @Type(() => Number) @version() version!: number;
+  @version() @QueryInteger() version!: number;
 }
 export class TemplateQuery extends Sorted {
   @optional() @IsEnum(Channel) channel?: Channel;

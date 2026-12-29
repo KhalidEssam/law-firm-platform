@@ -11,6 +11,8 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  ParseEnumPipe,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
@@ -49,53 +51,17 @@ import {
 // REQUEST DTOs (for validation)
 // ============================================
 
-class CreatePolicyRequestDto {
-  name: string;
-  requestType: string;
-  priority?: string;
-  responseTime: number;
-  resolutionTime: number;
-  escalationTime?: number;
-  isActive?: boolean;
-}
-
-class UpdatePolicyRequestDto {
-  name?: string;
-  responseTime?: number;
-  resolutionTime?: number;
-  escalationTime?: number;
-  isActive?: boolean;
-}
-
-class ListPoliciesQueryDto {
-  requestType?: string;
-  isActive?: string;
-  limit?: string;
-  offset?: string;
-}
-
-class CalculateDeadlinesQueryDto {
-  requestType: string;
-  priority?: string;
-  startDate?: string;
-}
-
-class CheckStatusRequestDto {
-  requestId: string;
-  requestType: string;
-  priority: string;
-  responseDeadline: string;
-  resolutionDeadline: string;
-  escalationDeadline?: string;
-  createdAt: string;
-  respondedAt?: string;
-  resolvedAt?: string;
-}
-
-// ============================================
-// CONTROLLER
-// ============================================
-
+import {
+  CreatePolicyRequestDto,
+  UpdatePolicyRequestDto,
+  ListPoliciesQueryDto,
+  CalculateDeadlinesQueryDto,
+  CheckStatusRequestDto,
+  PriorityQuery,
+  SlaBatchPipe,
+} from './sla.requests';
+import { RequestType } from '../../core/domain/sla/value-objects/request-type.vo';
+import { ApiBody } from '@nestjs/swagger';
 @Controller('sla')
 export class SLAController {
   constructor(
@@ -141,17 +107,7 @@ export class SLAController {
   async list(
     @Query() query: ListPoliciesQueryDto,
   ): Promise<{ policies: SLAPolicyResponseDto[]; total: number }> {
-    return this.listPolicies.execute({
-      requestType: query.requestType,
-      isActive:
-        query.isActive === 'true'
-          ? true
-          : query.isActive === 'false'
-            ? false
-            : undefined,
-      limit: query.limit ? parseInt(query.limit, 10) : undefined,
-      offset: query.offset ? parseInt(query.offset, 10) : undefined,
-    });
+    return this.listPolicies.execute(query);
   }
 
   /**
@@ -160,7 +116,7 @@ export class SLAController {
   @Get('policies/:id')
   @Roles('system admin', 'platform')
   async getById(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
     const policy = await this.getPolicy.execute(id);
     return { policy };
@@ -172,8 +128,9 @@ export class SLAController {
   @Get('policies/by-type/:requestType')
   @Roles('system admin', 'platform', 'provider')
   async getByType(
-    @Param('requestType') requestType: string,
-    @Query('priority') priority?: string,
+    @Param('requestType', new ParseEnumPipe(RequestType))
+    requestType: RequestType,
+    @Query() { priority }: PriorityQuery,
   ): Promise<{ policy: SLAPolicyResponseDto | null }> {
     const policy = await this.getPolicyByType.execute(requestType, priority);
     return { policy };
@@ -186,7 +143,7 @@ export class SLAController {
   @Roles('system admin')
   @Permissions('manage:sla')
   async update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePolicyRequestDto,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
     const policy = await this.updatePolicy.execute(id, dto);
@@ -200,7 +157,7 @@ export class SLAController {
   @Roles('system admin')
   @Permissions('manage:sla')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async delete(@Param('id') id: string): Promise<void> {
+  async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.deletePolicy.execute(id);
   }
 
@@ -211,7 +168,7 @@ export class SLAController {
   @Roles('system admin')
   @Permissions('manage:sla')
   async activate(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
     const policy = await this.activatePolicy.execute(id);
     return { policy };
@@ -224,7 +181,7 @@ export class SLAController {
   @Roles('system admin')
   @Permissions('manage:sla')
   async deactivate(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ): Promise<{ policy: SLAPolicyResponseDto }> {
     const policy = await this.deactivatePolicy.execute(id);
     return { policy };
@@ -326,7 +283,10 @@ export class SLAController {
    */
   @Post('batch-check')
   @Roles('system admin', 'platform')
-  async batchCheck(@Body() items: CheckStatusRequestDto[]): Promise<{
+  @ApiBody({ type: [CheckStatusRequestDto] })
+  async batchCheck(
+    @Body(SlaBatchPipe) items: CheckStatusRequestDto[],
+  ): Promise<{
     results: Array<{
       requestId: string;
       status: string;

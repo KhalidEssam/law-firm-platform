@@ -1,3 +1,12 @@
+import {
+  ApiPropertyOptional,
+  ApiProperty,
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
+import { Identifier, OptionalField } from '../../common/request-validation';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 // ============================================
 // PAYMENT METHOD CONTROLLER
@@ -16,12 +25,6 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
-  ApiBearerAuth,
-} from '@nestjs/swagger';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.types';
 import { Roles } from '../../auth/roles.decorator';
@@ -63,6 +66,13 @@ import {
   ListPaymentMethodsDto,
   GetExpiringPaymentMethodsDto,
 } from '../../core/application/payment-method/dtos/payment-method.dto';
+
+class MethodStats {
+  @ApiPropertyOptional() @OptionalField() @Identifier() userId?: string;
+}
+class MethodEvent {
+  @ApiProperty() @Identifier() eventId!: string;
+}
 
 @ApiTags('Payment Methods')
 @LocalGrants(true)
@@ -173,13 +183,12 @@ export class PaymentMethodController {
   @ApiResponse({ status: 404, description: 'Payment method not found' })
   async verifyPaymentMethod(
     @Param('id') id: string,
-    @Body() dto: VerifyPaymentMethodDto,
+    @Body() _dto: VerifyPaymentMethodDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     return await this.verifyPaymentMethodUseCase.execute({
       paymentMethodId: id,
       actor: user,
-      verificationCode: dto.verificationCode,
     });
   }
 
@@ -382,7 +391,7 @@ export class PaymentMethodController {
   @Permissions('read:payment-methods')
   @ApiOperation({ summary: 'Get payment method statistics (Admin)' })
   @ApiResponse({ status: 200, description: 'Statistics retrieved' })
-  async getStatistics(@Query('userId') userId?: string): Promise<any> {
+  async getStatistics(@Query() { userId }: MethodStats): Promise<any> {
     return await this.getPaymentMethodStatisticsUseCase.execute({
       filters: userId ? { userId } : undefined,
     });
@@ -419,7 +428,7 @@ export class PaymentMethodController {
   @ApiOperation({ summary: 'Mark payment method as used (Internal)' })
   @ApiResponse({ status: 204, description: 'Payment method marked as used' })
   async markAsUsed(
-    @Body('eventId') eventId: string,
+    @Body() { eventId }: MethodEvent,
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ): Promise<void> {
@@ -439,7 +448,7 @@ export class PaymentMethodController {
   async recordFailedAttempt(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body('eventId') eventId: string,
+    @Body() { eventId }: MethodEvent,
   ): Promise<any> {
     return await this.recordFailedPaymentAttemptUseCase.execute({
       paymentMethodId: id,

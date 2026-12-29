@@ -1,3 +1,4 @@
+import { OrderedAfter } from '../../../../common/request-validation';
 import { Transform, type TransformFnParams } from 'class-transformer';
 import {
   IsBoolean,
@@ -71,6 +72,7 @@ export class PeriodDto {
   @optional()
   @Transform(original)
   @IsISO8601({ strict: true, strictSeparator: true })
+  @OrderedAfter('fromDate')
   toDate?: string;
 }
 export class ListSupportTicketsQueryDto extends PageDto {
@@ -81,6 +83,7 @@ export class ListSupportTicketsQueryDto extends PageDto {
   @optional()
   @Transform(original)
   @IsISO8601({ strict: true, strictSeparator: true })
+  @OrderedAfter('fromDate')
   toDate?: string;
   @optional() @Transform(original) @IsUUID() subscriberId?: string;
   @optional() @Transform(original) @IsUUID() assignedTo?: string;

@@ -1,18 +1,9 @@
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { requestPipe } from './common/request-pipe';
+import { type INestApplication } from '@nestjs/common';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 export function configureHttp(app: INestApplication) {
   // Global Validation Pipe
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true, // Strip properties not in DTO
-      forbidNonWhitelisted: true, // Throw error for unknown properties
-      transform: true, // Transform payloads to DTO instances
-      transformOptions: {
-        enableImplicitConversion: true, // Convert primitive types
-      },
-    }),
-  );
-
+  app.useGlobalPipes(requestPipe());
   // Global Exception Filter
   app.useGlobalFilters(new GlobalExceptionFilter());
 }

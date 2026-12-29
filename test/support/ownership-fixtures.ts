@@ -355,11 +355,16 @@ export async function database(
             get(target, key) {
               if (key === '$transaction')
                 return async (
-                  work: (db: Prisma.TransactionClient) => Promise<unknown>,
+                  work:
+                    | ((db: Prisma.TransactionClient) => Promise<unknown>)
+                    | Prisma.PrismaPromise<unknown>[],
                 ) => {
                   await tx.$executeRawUnsafe('SAVEPOINT ownership_command');
                   try {
-                    const value = await work(tx);
+                    // Both Prisma transaction forms run on the same rollback-only client.
+                    const value = Array.isArray(work)
+                      ? await Promise.all(work)
+                      : await work(tx);
                     await tx.$executeRawUnsafe(
                       'RELEASE SAVEPOINT ownership_command',
                     );
@@ -479,6 +484,7 @@ export async function actors(db: PrismaClient, { sign }: Harness) {
     pending: [],
     revoked: [],
     legacyStaff: ['system_admin'],
+    legacyContract: ['system_admin'],
   };
   for (const [name, extra] of Object.entries(profiles)) {
     const names = ['user', ...extra],

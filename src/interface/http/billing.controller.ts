@@ -1,3 +1,4 @@
+import { DaysQuery, OptionalPeriod } from '../../common/request-validation';
 import { compatibilityAmount } from '../../core/domain/payments/amount';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
 import type {
@@ -264,7 +265,7 @@ export class BillingController {
   @Permissions('read:invoices')
   async getInvoicesDueSoonList(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('days') days?: number,
+    @Query() { days }: DaysQuery,
   ): Promise<{ invoices: MembershipInvoiceResponseDto[] }> {
     const invoices = await this.getInvoicesDueSoonUseCase.execute(
       actor,
@@ -645,8 +646,7 @@ export class BillingController {
   @Permissions('read:refunds')
   async getRefundStats(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
+    @Query() { fromDate, toDate }: OptionalPeriod,
   ): Promise<{ statistics: RefundStatisticsResponseDto }> {
     const statistics = await this.getRefundStatisticsUseCase.execute(
       actor,
@@ -827,8 +827,7 @@ export class BillingController {
   @Permissions('read:disputes')
   async getDisputeStats(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('fromDate') fromDate?: string,
-    @Query('toDate') toDate?: string,
+    @Query() { fromDate, toDate }: OptionalPeriod,
   ): Promise<{ statistics: DisputeStatisticsResponseDto }> {
     const statistics = await this.getDisputeStatisticsUseCase.execute(
       actor,

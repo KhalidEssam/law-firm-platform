@@ -1,3 +1,9 @@
+import { ROLE_PROVIDER } from '../../src/auth/role.provider';
+import { Auth0Service } from '../../src/infrastructure/persistence/auth0/auth0.service';
+import {
+  IdentityProofVerifier,
+  IdentitySessionRevoker,
+} from '../../src/core/application/auth/ports/identity-challenge.port';
 import { TestRefunds } from './refund-fixtures';
 import { REFUND_GATEWAY } from '../../src/core/application/billing/refunds/refund-policy';
 import { MEMBERSHIP_EVENTS } from '../../src/core/application/membership/entitlements/membership-entitlement.worker';
@@ -149,6 +155,8 @@ export async function startApp(db: PrismaClient) {
     };
     const paymob = new TestPaymob();
     const refunds = new TestRefunds(paymob.gateway);
+    const otp = new Map<string, string>();
+    const identitySubject = 'google-oauth2|fixture-identity';
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MEMBERSHIP_EVENTS)
       .useValue(events)
@@ -173,7 +181,44 @@ export async function startApp(db: PrismaClient) {
       .overrideProvider(DocumentStorageService)
       .useValue(storage)
       .overrideProvider('IWhatsAppService')
-      .useValue({})
+      .useValue({
+        sendOtp: async (phone: string, code: string) => {
+          otp.set(phone, code);
+          return true;
+        },
+      })
+      .overrideProvider(ROLE_PROVIDER)
+      .useValue({
+        getRoles: async () => ['user'],
+        assignRole: async () => undefined,
+      })
+      .overrideProvider(Auth0Service)
+      .useValue({
+        getUserRoles: async () => [{ name: 'user' }],
+        getRoleByName: async () => null,
+      })
+      .overrideProvider(IdentityProofVerifier)
+      .useValue({
+        authorize: async (
+          _issuer: string,
+          provider: string,
+          state: string,
+        ) => ({
+          authorizationUrl: 'https://fixture.invalid/?state=' + state,
+          connection: provider,
+        }),
+        verify: async () => new Date(),
+        verifyCandidate: async () => ({
+          subject: identitySubject,
+          hint: 'fixture',
+          verifiedAt: new Date(),
+        }),
+      })
+      .overrideProvider(IdentitySessionRevoker)
+      .useValue({
+        assertConfigured: () => undefined,
+        revoke: async () => undefined,
+      })
       .compile();
     const app = module.createNestApplication({ rawBody: true, logger: false });
     configureHttp(app);
@@ -204,6 +249,8 @@ export async function startApp(db: PrismaClient) {
       sender,
       storage,
       matches,
+      otp,
+      identitySubject,
       close: async () => {
         try {
           await app.close();

@@ -1,77 +1,109 @@
+import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import {
+  QueryInteger,
+  OptionalField,
+  OrderedAfter,
+  QueryBoolean,
+  DateInput,
+  BoundedMetadata,
+} from '../../../../common/request-validation';
+import {
+  IsIn,
+  IsString,
+  Matches,
+  IsNotEmpty,
+  ValidateIf,
+  IsNumber,
+  IsBoolean,
+  IsDate,
+  Min,
+  Max,
+  IsObject,
+  IsInt,
+  IsPositive,
+  ValidateNested,
+  ArrayMaxSize,
+  MaxLength,
+  IsArray,
+} from 'class-validator';
 import { ExactInput } from '../../payments/exact-input';
 // ============================================
 // MEMBERSHIP DTOs
 // core/application/membership/dto/
 // ============================================
 
-import {
-  IsString,
-  IsNotEmpty,
-  ValidateIf,
-  IsNumber,
-  IsBoolean,
-  IsOptional,
-  IsEnum,
-  IsDate,
-  Min,
-  Max,
-  IsInt,
-  IsPositive,
-  ValidateNested,
-  IsArray,
-} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class TierQuotaDto {
   // Internal field names (full names)
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   consultationsPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   opinionsPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   servicesPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   casesPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   callMinutesPerMonth?: number;
 
   // User-friendly aliases (short names)
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   consultations?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   legalOpinions?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   services?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   litigationCases?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   callMinutes?: number;
 
@@ -99,15 +131,19 @@ export class TierQuotaDto {
 
 export class CreateMembershipDto {
   // Older clients may echo their own ID. Identity always comes from the session.
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
+  @ApiProperty()
   @IsInt()
+  @Max(2147483647)
   @IsPositive()
   tierId: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   couponCode?: string;
 }
@@ -117,7 +153,8 @@ export class CreateMembershipDto {
 // ============================================
 
 export class CancelMembershipDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reason?: string;
 }
@@ -127,7 +164,8 @@ export class CancelMembershipDto {
 // ============================================
 
 export class RenewMembershipDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
   @Min(1)
   @Max(12)
@@ -139,6 +177,7 @@ export class RenewMembershipDto {
 // ============================================
 
 export class ToggleAutoRenewDto {
+  @ApiProperty()
   @IsBoolean()
   autoRenew: boolean;
 }
@@ -148,6 +187,7 @@ export class ToggleAutoRenewDto {
 // ============================================
 
 export class ApplyCouponDto {
+  @ApiProperty()
   @IsString()
   couponCode: string;
 }
@@ -157,30 +197,36 @@ export class ApplyCouponDto {
 // ============================================
 
 export class RecordMembershipUsageDto {
+  @ApiProperty()
   @IsString()
   @IsNotEmpty()
   serviceId: string;
 
+  @ApiPropertyOptional()
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   consultationId?: string;
 
+  @ApiPropertyOptional()
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   legalOpinionId?: string;
 
+  @ApiPropertyOptional()
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   serviceRequestId?: string;
 
+  @ApiPropertyOptional()
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   litigationCaseId?: string;
 
+  @ApiPropertyOptional()
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
@@ -188,35 +234,42 @@ export class RecordMembershipUsageDto {
 }
 
 export class TierSelectionDto {
+  @ApiProperty()
   @IsInt()
+  @Max(2147483647)
   @IsPositive()
   newTierId: number;
 }
 
 export class TierChangeRequestDto extends TierSelectionDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reason?: string;
 }
 
 export class PauseMembershipRequestDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reason?: string;
 
-  @IsOptional()
-  @Type(() => Date)
+  @ApiPropertyOptional()
+  @OptionalField()
+  @DateInput()
   @IsDate()
   pauseUntil?: Date;
 }
 
 export class ResumeMembershipRequestDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsBoolean()
   extendEndDate?: boolean;
 }
 
 export class ReactivateMembershipRequestDto {
+  @ApiProperty()
   @IsInt()
   @Min(1)
   @Max(12)
@@ -224,32 +277,40 @@ export class ReactivateMembershipRequestDto {
 }
 
 export class BillMembershipUsageDto {
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @Min(0)
   amount: number;
 
-  @IsOptional()
-  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
+  @ApiPropertyOptional({ enum: ['SAR', 'USD', 'EUR', 'EGP'] })
+  @OptionalField()
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string;
 }
 
 export class TierServiceTermsDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   quotaPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   quotaPerYear?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsBoolean()
   rolloverUnused?: boolean;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @ExactInput()
   @IsNumber()
   @Min(0)
@@ -258,19 +319,23 @@ export class TierServiceTermsDto {
 }
 
 export class AddTierServiceDto extends TierServiceTermsDto {
+  @ApiProperty()
   @IsString()
   @IsNotEmpty()
   serviceId: string;
 }
 
 export class EditTierServiceDto extends TierServiceTermsDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsBoolean()
   isActive?: boolean;
 }
 
 export class ConsumeQuotaDto {
+  @ApiProperty()
   @IsInt()
+  @Max(2147483647)
   @Min(1)
   amount: number;
 }
@@ -280,49 +345,64 @@ export class ConsumeQuotaDto {
 // ============================================
 
 export class CreateMembershipTierDto {
+  @ApiProperty()
   @IsString()
+  @Matches(/\S/)
+  @MaxLength(150)
   name: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   nameAr?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   description?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   descriptionAr?: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @Min(0)
   price: number;
-  @IsOptional() @IsBoolean() freeEnrollment?: boolean;
+  @ApiPropertyOptional() @OptionalField() @IsBoolean() freeEnrollment?: boolean;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['SAR', 'USD', 'EUR', 'EGP'] })
+  @OptionalField()
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string;
 
+  @ApiProperty({ enum: ['monthly', 'quarterly', 'yearly'] })
   @IsString()
-  @IsEnum(['monthly', 'quarterly', 'yearly'])
+  @IsIn(['monthly', 'quarterly', 'yearly'])
   billingCycle: string;
 
   // 👇 Changed from individual fields to nested quota object
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsObject()
   @ValidateNested()
   @Type(() => TierQuotaDto)
   quota?: TierQuotaDto;
 
   // 👇 Changed from Record to array of strings
-  @IsOptional()
+  @ApiPropertyOptional({ type: [String] })
+  @OptionalField()
   @IsArray()
+  @ArrayMaxSize(100)
+  @MaxLength(500, { each: true })
   @IsString({ each: true })
   benefits?: string[];
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsBoolean()
   isActive?: boolean;
 }
@@ -332,74 +412,99 @@ export class CreateMembershipTierDto {
 // ============================================
 
 export class UpdateMembershipTierDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
+  @Matches(/\S/)
+  @MaxLength(150)
   name?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   nameAr?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   description?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   descriptionAr?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   price?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['SAR', 'USD', 'EUR', 'EGP'] })
+  @OptionalField()
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP'])
   currency?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['monthly', 'quarterly', 'yearly'] })
+  @OptionalField()
   @IsString()
-  @IsEnum(['monthly', 'quarterly', 'yearly'])
+  @IsIn(['monthly', 'quarterly', 'yearly'])
   billingCycle?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   consultationsPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   opinionsPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   servicesPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   casesPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(0)
   callMinutesPerMonth?: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ type: [String] })
+  @OptionalField()
   @IsArray()
+  @ArrayMaxSize(100)
+  @MaxLength(500, { each: true })
   @IsString({ each: true })
   benefits?: string[]; // ✅ Changed from Record<string, any>
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsBoolean()
   isActive?: boolean;
 
   // 👇 Changed from individual fields to nested quota object
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsObject()
   @ValidateNested()
   @Type(() => TierQuotaDto)
   quota?: TierQuotaDto;
@@ -410,24 +515,31 @@ export class UpdateMembershipTierDto {
 // ============================================
 
 export class CreateCouponDto {
+  @ApiProperty()
   @IsString()
   code: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @Min(1)
   @Max(100)
   discountPercentage: number;
 
-  @Type(() => Date)
+  @ApiProperty()
+  @DateInput()
   @IsDate()
   validFrom: Date;
 
-  @Type(() => Date)
+  @ApiProperty()
+  @DateInput()
   @IsDate()
+  @OrderedAfter('validFrom')
   validUntil: Date;
 
+  @ApiProperty()
   @IsInt()
+  @Max(2147483647)
   @Min(1)
   usageLimit: number;
 }
@@ -437,29 +549,36 @@ export class CreateCouponDto {
 // ============================================
 
 export class UpdateCouponDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   code?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @ExactInput()
   @IsNumber()
   @Min(1)
   @Max(100)
   discountPercentage?: number;
 
-  @IsOptional()
-  @Type(() => Date)
+  @ApiPropertyOptional()
+  @OptionalField()
+  @DateInput()
   @IsDate()
   validFrom?: Date;
 
-  @IsOptional()
-  @Type(() => Date)
+  @ApiPropertyOptional()
+  @OptionalField()
+  @DateInput()
   @IsDate()
+  @OrderedAfter('validFrom')
   validUntil?: Date;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsInt()
+  @Max(2147483647)
   @Min(1)
   usageLimit?: number;
 }
@@ -469,23 +588,31 @@ export class UpdateCouponDto {
 // ============================================
 
 export class CreatePaymentDto {
+  @ApiProperty()
   @IsString()
   invoiceId: string;
 
-  @IsOptional()
-  @IsEnum(['paymob', 'moyasar', 'hyperpay', 'stripe', 'paypal'])
+  @ApiPropertyOptional({
+    enum: ['paymob', 'moyasar', 'hyperpay', 'stripe', 'paypal'],
+  })
+  @OptionalField()
+  @IsIn(['paymob', 'moyasar', 'hyperpay', 'stripe', 'paypal'])
   provider: 'paymob' | 'moyasar' | 'hyperpay' | 'stripe' | 'paypal' = 'paymob';
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
+  @ApiProperty({ enum: ['SAR', 'USD', 'EUR', 'EGP'] })
   @IsString()
-  @IsEnum(['SAR', 'USD', 'EUR', 'EGP'])
+  @IsIn(['SAR', 'USD', 'EUR', 'EGP'])
   currency: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   metadata?: Record<string, any>;
 }
 
@@ -494,6 +621,7 @@ export class CreatePaymentDto {
 // ============================================
 
 export class CompletePaymentDto {
+  @ApiProperty()
   @IsString()
   providerTxnId: string;
 }
@@ -503,61 +631,59 @@ export class CompletePaymentDto {
 // ============================================
 
 export class ListMembershipsQueryDto {
-  @IsOptional()
-  @Type(() => Boolean)
-  @IsBoolean()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @QueryBoolean()
   isActive?: boolean;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @QueryInteger()
   tierId?: number;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number = 10;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number = 0;
 }
 
 export class ListTiersQueryDto {
-  @IsOptional()
-  @IsBoolean()
-  @Type(() => Boolean)
+  @ApiPropertyOptional()
+  @OptionalField()
+  @QueryBoolean()
   isActive?: boolean;
 
-  @IsOptional()
-  @IsEnum(['monthly', 'quarterly', 'yearly'])
+  @ApiPropertyOptional({ enum: ['monthly', 'quarterly', 'yearly'] })
+  @OptionalField()
+  @IsIn(['monthly', 'quarterly', 'yearly'])
   billingCycle?: string;
 }
 
 export class ListCouponsQueryDto {
-  @IsOptional()
-  @Type(() => Boolean)
-  @IsBoolean()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @QueryBoolean()
   isActive?: boolean;
 
-  @IsOptional()
-  @Type(() => Date)
+  @ApiPropertyOptional()
+  @OptionalField()
+  @DateInput()
   @IsDate()
   validAt?: Date;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number = 10;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number = 0;
 }
 

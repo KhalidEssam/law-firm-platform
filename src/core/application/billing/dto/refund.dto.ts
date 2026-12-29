@@ -1,106 +1,129 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  QueryInteger,
+  OptionalField,
+  IsoDate,
+  OrderedAfter,
+} from '../../../../common/request-validation';
 import { ExactInput } from '../../payments/exact-input';
-import { IsIn } from 'class-validator';
+import {
+  IsIn,
+  IsString,
+  IsNumber,
+  IsUUID,
+  IsPositive,
+  MinLength,
+} from 'class-validator';
 // ============================================
 // REFUND DTOs
 // src/core/application/billing/dto/refund.dto.ts
 // ============================================
-
-import {
-  IsString,
-  IsNumber,
-  IsUUID,
-  IsOptional,
-  IsEnum,
-  IsDateString,
-  IsPositive,
-  MinLength,
-  Min,
-} from 'class-validator';
 
 // ============================================
 // INPUT DTOs
 // ============================================
 
 export class RequestRefundDto {
+  @ApiProperty({ format: 'uuid' })
   @IsUUID('4')
   requestKey: string;
   // Legacy clients may echo the authenticated account.
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
+  @ApiProperty()
   @IsString()
   @MinLength(10)
   reason: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   transactionLogId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   paymentId?: string;
 }
 
 export class ReviewRefundDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reviewNotes?: string;
 }
 
 export class ProcessRefundDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   refundReference?: string;
 }
 
 export class ListRefundsQueryDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
-  @IsOptional()
-  @IsEnum(['pending', 'approved', 'rejected', 'processed'])
+  @ApiPropertyOptional({
+    enum: ['pending', 'approved', 'rejected', 'processed'],
+  })
+  @OptionalField()
+  @IsIn(['pending', 'approved', 'rejected', 'processed'])
   status?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reviewedBy?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
   fromDate?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
+  @OrderedAfter('fromDate')
   toDate?: string;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number;
 
-  @IsOptional()
-  @IsEnum(['createdAt', 'amount', 'reviewedAt', 'processedAt'])
+  @ApiPropertyOptional({
+    enum: ['createdAt', 'amount', 'reviewedAt', 'processedAt'],
+  })
+  @OptionalField()
+  @IsIn(['createdAt', 'amount', 'reviewedAt', 'processedAt'])
   orderBy?: string;
 
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   orderDir?: string;
 }
 

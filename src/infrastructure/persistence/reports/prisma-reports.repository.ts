@@ -391,13 +391,29 @@ export class PrismaAnalyticsMetricRepository
     await this.prisma.analyticsMetric.delete({ where: { id } });
   }
 
-  async deleteOlderThan(date: Date): Promise<number> {
-    const result = await this.prisma.analyticsMetric.deleteMany({
-      where: { timestamp: { lt: date } },
+  async retain(userId: string, days: number, preview: boolean) {
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString();
+    const where = { timestamp: { lt: new Date(cutoff) } };
+    return this.prisma.$transaction(async (tx) => {
+      const matchedCount = preview
+        ? await tx.analyticsMetric.count({ where })
+        : (await tx.analyticsMetric.deleteMany({ where })).count;
+      const result = {
+        preview,
+        cutoff,
+        matchedCount,
+        deletedCount: preview ? 0 : matchedCount,
+      };
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: preview ? 'analytics.cleanup.preview' : 'analytics.cleanup',
+          details: { ...result, days },
+        },
+      });
+      return result;
     });
-    return result.count;
   }
-
   async findById(id: string): Promise<AnalyticsMetric | null> {
     const metric = await this.prisma.analyticsMetric.findUnique({
       where: { id },

@@ -53,6 +53,21 @@ function mapToResponse(policy: SLAPolicy): SLAPolicyResponseDto {
 // USE CASE: Create SLA Policy
 // ============================================
 
+function validateTimes({
+  responseTime,
+  resolutionTime,
+  escalationTime,
+}: {
+  responseTime: number;
+  resolutionTime: number;
+  escalationTime?: number | null;
+}) {
+  if (
+    resolutionTime < responseTime ||
+    (escalationTime != null && escalationTime >= resolutionTime)
+  )
+    throw new BadRequestException('Invalid SLA time order');
+}
 @Injectable()
 export class CreateSLAPolicyUseCase {
   constructor(
@@ -99,6 +114,7 @@ export class CreateSLAPolicyUseCase {
     }
 
     // Create the policy
+    validateTimes(dto);
     const policy = SLAPolicy.create({
       name: dto.name,
       requestType,
@@ -129,6 +145,8 @@ export class UpdateSLAPolicyUseCase {
     id: string,
     dto: UpdateSLAPolicyDto,
   ): Promise<SLAPolicyResponseDto> {
+    if (!Object.keys(dto).length)
+      throw new BadRequestException('Expected a policy change');
     const policy = await this.policyRepository.findById(id);
     if (!policy) {
       throw new NotFoundException(`SLA Policy not found: ${id}`);
@@ -145,17 +163,18 @@ export class UpdateSLAPolicyUseCase {
     }
 
     // Update times if provided
-    if (dto.responseTime !== undefined) {
-      policy.updateResponseTime(dto.responseTime);
-    }
-    if (dto.resolutionTime !== undefined) {
-      policy.updateResolutionTime(dto.resolutionTime);
-    }
-    if (dto.escalationTime !== undefined) {
-      policy.updateEscalationTime(dto.escalationTime);
-    }
-
-    // Update active status
+    const responseTime = dto.responseTime ?? policy.responseTime;
+    const resolutionTime = dto.resolutionTime ?? policy.resolutionTime;
+    const escalationTime =
+      dto.escalationTime === undefined
+        ? policy.escalationTime
+        : dto.escalationTime;
+    validateTimes({ responseTime, resolutionTime, escalationTime });
+    policy.updateTimes({
+      responseTime,
+      resolutionTime,
+      escalationTime: escalationTime ?? undefined,
+    });
     if (dto.isActive !== undefined) {
       dto.isActive ? policy.activate() : policy.deactivate();
     }

@@ -1,7 +1,5 @@
-import { applyDecorators } from '@nestjs/common';
-import { PartialType } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
 import {
+  IsString,
   ArrayMaxSize,
   ArrayNotEmpty,
   ArrayUnique,
@@ -12,7 +10,6 @@ import {
   IsInt,
   IsNumber,
   IsObject,
-  IsString,
   IsUUID,
   Matches,
   Max,
@@ -21,6 +18,10 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { QueryInteger } from '../../../../common/request-validation';
+import { applyDecorators } from '@nestjs/common';
+import { PartialType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import { RequestType } from '../../../domain/routing/value-objects/request-type.vo';
 import { RoutingStrategy } from '../../../domain/routing/value-objects/routing-strategy.vo';
 
@@ -100,14 +101,14 @@ export class RuleVersionDto {
   @strict() @versionField() version!: number;
 }
 export class DeleteRuleQuery {
-  @Type(() => Number) @versionField() version!: number;
+  @versionField() @QueryInteger() version!: number;
 }
 export class FilterRoutingRulesDto {
   @optional() @IsEnum(RequestType) requestType?: RequestType;
   @optional() @IsIn(['true', 'false']) isActive?: string;
   @optional() @text() search?: string;
-  @optional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
-  @optional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+  @optional() @QueryInteger(1, 100) limit?: number;
+  @optional() @QueryInteger(0, 100000) offset?: number;
 }
 export class TestRoutingRuleDto {
   @IsEnum(RequestType) requestType!: RequestType;

@@ -1,75 +1,83 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  QueryInteger,
+  OptionalField,
+  IsoDate,
+  OrderedAfter,
+} from '../../../../common/request-validation';
 import { ExactInput } from '../../payments/exact-input';
-import { IsIn } from 'class-validator';
+import { IsIn, IsString, IsNumber, IsPositive } from 'class-validator';
 // ============================================
 // MEMBERSHIP INVOICE DTOs
 // src/core/application/billing/dto/membership-invoice.dto.ts
 // ============================================
-
-import {
-  IsString,
-  IsNumber,
-  IsOptional,
-  IsEnum,
-  IsDateString,
-  IsPositive,
-  Min,
-} from 'class-validator';
 
 // ============================================
 // INPUT DTOs
 // ============================================
 
 export class CreateMembershipInvoiceDto {
+  @ApiProperty()
   @IsString()
   membershipId: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
-  @IsDateString()
+  @ApiProperty()
+  @IsoDate()
   dueDate: string;
 }
 
 export class ListMembershipInvoicesQueryDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   membershipId?: string;
 
-  @IsOptional()
-  @IsEnum(['unpaid', 'paid', 'overdue', 'cancelled'])
+  @ApiPropertyOptional({ enum: ['unpaid', 'paid', 'overdue', 'cancelled'] })
+  @OptionalField()
+  @IsIn(['unpaid', 'paid', 'overdue', 'cancelled'])
   status?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
+  @OrderedAfter('dueAfter')
   dueBefore?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
   dueAfter?: string;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number;
 
-  @IsOptional()
-  @IsEnum(['createdAt', 'dueDate', 'amount'])
+  @ApiPropertyOptional({ enum: ['createdAt', 'dueDate', 'amount'] })
+  @OptionalField()
+  @IsIn(['createdAt', 'dueDate', 'amount'])
   orderBy?: string;
 
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   orderDir?: string;
 }
 

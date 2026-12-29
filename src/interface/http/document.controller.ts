@@ -1,3 +1,22 @@
+import {
+  NoDocumentQuery,
+  DocumentParent,
+  DocumentList,
+  HistoryQuery,
+  GrantQuery,
+  DownloadQuery,
+  UploadFields,
+  UploadRequest,
+  VerifyInput,
+  RejectInput,
+  BulkVerify,
+} from './document.requests';
+import {
+  ApiConsumes,
+  ApiBody,
+  ApiExtraModels,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { DocumentAccessPolicy } from '../../core/application/document/document-access.policy';
 import type { Request } from 'express';
 // Include the Express correlationId augmentation when loading this controller in isolation.
@@ -84,6 +103,20 @@ export class DocumentController {
   // UPLOAD ENDPOINTS
   // ============================================
 
+  @ApiConsumes('multipart/form-data')
+  @ApiExtraModels(UploadRequest)
+  @ApiBody({
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(UploadRequest) },
+        {
+          type: 'object',
+          required: ['file'],
+          properties: { file: { type: 'string', format: 'binary' } },
+        },
+      ],
+    },
+  })
   @Post('upload')
   @StrictRateLimit() // 5 requests per minute - prevent abuse
   @UseInterceptors(
@@ -100,19 +133,20 @@ export class DocumentController {
       }),
     )
     file: Express.Multer.File,
-    @Body('requestType') requestType?: string,
-    @Body('requestId') requestId?: string,
-    @Body('category') category?: string,
-    @Body('description') description?: string,
-    @Body('reviewRequested') review?: string,
+    @Body()
+    {
+      requestType,
+      requestId,
+      category,
+      description,
+      reviewRequested: review,
+    }: UploadRequest,
     @Headers('idempotency-key') requestKey?: string,
   ) {
     if (!file) {
       throw new BadRequestException('File is required');
     }
 
-    if (review !== undefined && review !== 'true' && review !== 'false')
-      throw new BadRequestException();
     const result = await this.uploadDocument.execute({
       requestKey,
       reviewRequested: review === 'true',
@@ -137,6 +171,20 @@ export class DocumentController {
     return metadata(result.document!);
   }
 
+  @ApiConsumes('multipart/form-data')
+  @ApiExtraModels(UploadFields)
+  @ApiBody({
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(UploadFields) },
+        {
+          type: 'object',
+          required: ['file'],
+          properties: { file: { type: 'string', format: 'binary' } },
+        },
+      ],
+    },
+  })
   @Post('upload/:requestType/:requestId')
   @StrictRateLimit() // 5 requests per minute - prevent abuse
   @UseInterceptors(
@@ -155,17 +203,13 @@ export class DocumentController {
       }),
     )
     file: Express.Multer.File,
-    @Body('category') category?: string,
-    @Body('description') description?: string,
-    @Body('reviewRequested') review?: string,
+    @Body() { category, description, reviewRequested: review }: UploadFields,
     @Headers('idempotency-key') requestKey?: string,
   ) {
     if (!file) {
       throw new BadRequestException('File is required');
     }
 
-    if (review !== undefined && review !== 'true' && review !== 'false')
-      throw new BadRequestException();
     const result = await this.uploadDocument.execute({
       requestKey,
       reviewRequested: review === 'true',
@@ -197,7 +241,7 @@ export class DocumentController {
   @Get()
   findAll(
     @CurrentUser() actor: AuthorizationActor,
-    @Query() query: Record<string, string>,
+    @Query() query: DocumentList,
   ) {
     return this.listDocuments.execute(actor, query);
   }
@@ -206,7 +250,7 @@ export class DocumentController {
   @Permissions('documents:verify')
   pending(
     @CurrentUser() actor: AuthorizationActor,
-    @Query() query: Record<string, string>,
+    @Query() query: DocumentList,
   ) {
     return this.listDocuments.execute(actor, query, true);
   }
@@ -215,7 +259,7 @@ export class DocumentController {
     @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') type: string,
     @Param('requestId') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: NoDocumentQuery,
   ) {
     DocumentAccessPolicy.empty(query);
     return this.getDocument.getByRequest(actor, type, id);
@@ -224,7 +268,7 @@ export class DocumentController {
   findOne(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: DocumentParent,
   ) {
     return this.getDocument.execute(actor, id, query);
   }
@@ -233,28 +277,28 @@ export class DocumentController {
   getSignedUrl(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: GrantQuery,
   ) {
     return this.getDocument.getSignedUrl(actor, id, query);
   }
   @Get(':id/history') @Header('Cache-Control', 'private, no-store') history(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: HistoryQuery,
   ) {
     return this.getDocument.history(actor, id, 'history', query);
   }
   @Get(':id/versions') @Header('Cache-Control', 'private, no-store') versions(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: HistoryQuery,
   ) {
     return this.getDocument.history(actor, id, 'versions', query);
   }
   @Get(':id/reviews') @Header('Cache-Control', 'private, no-store') reviews(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: HistoryQuery,
   ) {
     return this.getDocument.history(actor, id, 'reviews', query);
   }
@@ -262,7 +306,7 @@ export class DocumentController {
   download(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: DownloadQuery,
     @Res() res: Response,
   ) {
     return this.getDocument.download(actor, id, query, res);
@@ -280,9 +324,8 @@ export class DocumentController {
   verify(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
-    @Body('notes') notes: string,
-    @Body('action') action: string,
+    @Query() query: DocumentParent,
+    @Body() { notes, action }: VerifyInput,
     @Req() req: Request,
   ) {
     return this.verifyDocument.change(
@@ -302,9 +345,8 @@ export class DocumentController {
   reject(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
-    @Body('reason') reason: string,
-    @Body('notes') notes: string,
+    @Query() query: DocumentParent,
+    @Body() { reason, notes }: RejectInput,
     @Req() req: Request,
   ) {
     return this.verifyDocument.change(
@@ -323,8 +365,8 @@ export class DocumentController {
   @Permissions('documents:verify')
   bulk(
     @CurrentUser() actor: AuthorizationActor,
-    @Body('documentIds') ids: string[],
-    @Query() query: Record<string, unknown>,
+    @Body() { documentIds: ids }: BulkVerify,
+    @Query() query: NoDocumentQuery,
   ) {
     return this.verifyDocument.verifyMultiple(actor, ids, query);
   }
@@ -334,7 +376,7 @@ export class DocumentController {
   async remove(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: DocumentParent,
     @Req() req: Request,
   ) {
     DocumentAccessPolicy.empty(req.body);
@@ -353,7 +395,7 @@ export class DocumentController {
     @CurrentUser() actor: AuthorizationActor,
     @Param('requestType') requestType: string,
     @Param('requestId') requestId: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: NoDocumentQuery,
     @Req() req: Request,
   ) {
     DocumentAccessPolicy.empty(query);
@@ -372,7 +414,7 @@ export class DocumentController {
   async restore(
     @CurrentUser() actor: AuthorizationActor,
     @Param('id') id: string,
-    @Query() query: Record<string, unknown>,
+    @Query() query: DocumentParent,
     @Req() req: Request,
   ) {
     DocumentAccessPolicy.empty(req.body);

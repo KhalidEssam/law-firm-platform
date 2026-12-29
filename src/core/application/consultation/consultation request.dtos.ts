@@ -1,3 +1,7 @@
+import {
+  QueryInteger,
+  OptionalField,
+} from '../../../common/request-validation';
 // ============================================
 // CONSULTATION REQUEST DTOs
 // Data Transfer Objects with Validation
@@ -6,7 +10,6 @@
 import {
   IsString,
   IsNotEmpty,
-  IsOptional,
   IsEnum,
   IsUUID,
   IsInt,
@@ -70,7 +73,7 @@ export class CreateConsultationRequestDTO {
     description: 'Legal category',
   })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   @Length(1, 100)
   category?: string;
 
@@ -100,7 +103,7 @@ export class CreateConsultationRequestDTO {
     description: 'Urgency level',
   })
   @IsEnum(UrgencyLevel)
-  @IsOptional()
+  @OptionalField()
   urgency?: string;
 }
 
@@ -170,9 +173,8 @@ export class ConsultationRequestResponseDTO {
 
 export class ListConsultationRequestsQueryDTO {
   @ApiPropertyOptional({ example: 1, default: 1, description: 'Page number' })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
+  @OptionalField()
+  @QueryInteger(1, 10000)
   page?: number;
 
   @ApiPropertyOptional({
@@ -180,14 +182,12 @@ export class ListConsultationRequestsQueryDTO {
     default: 10,
     description: 'Items per page',
   })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number;
 
   @ApiPropertyOptional({ example: 'createdAt', description: 'Sort by field' })
-  @IsOptional()
+  @OptionalField()
   @IsIn([
     'createdAt',
     'updatedAt',
@@ -207,15 +207,15 @@ export class ListConsultationRequestsQueryDTO {
     example: 'desc',
     description: 'Sort order',
   })
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   sortOrder?: 'asc' | 'desc';
 
   @ApiPropertyOptional({
     example: 'user-123',
     description: 'Filter by subscriber ID',
   })
-  @IsOptional()
+  @OptionalField()
   @IsString()
   subscriberId?: string;
 
@@ -223,7 +223,7 @@ export class ListConsultationRequestsQueryDTO {
     example: 'provider-789',
     description: 'Filter by provider ID',
   })
-  @IsOptional()
+  @OptionalField()
   @IsString()
   assignedProviderId?: string;
 
@@ -231,7 +231,7 @@ export class ListConsultationRequestsQueryDTO {
     enum: ConsultationStatusEnum,
     description: 'Filter by status',
   })
-  @IsOptional()
+  @OptionalField()
   @IsEnum(ConsultationStatusEnum)
   status?: string;
 
@@ -239,12 +239,12 @@ export class ListConsultationRequestsQueryDTO {
     enum: ConsultationType,
     description: 'Filter by type',
   })
-  @IsOptional()
+  @OptionalField()
   @IsEnum(ConsultationType)
   consultationType?: string;
 
   @ApiPropertyOptional({ enum: UrgencyLevel, description: 'Filter by urgency' })
-  @IsOptional()
+  @OptionalField()
   @IsEnum(UrgencyLevel)
   urgency?: string;
 
@@ -252,12 +252,12 @@ export class ListConsultationRequestsQueryDTO {
     example: 'on_time',
     description: 'Filter by SLA status',
   })
-  @IsOptional()
+  @OptionalField()
   @IsIn(['on_time', 'on_track', 'at_risk', 'breached'])
   slaStatus?: string;
 
   @ApiPropertyOptional({ example: 'contract', description: 'Search term' })
-  @IsOptional()
+  @OptionalField()
   @IsString()
   searchTerm?: string;
 }
@@ -307,7 +307,7 @@ export class CancelConsultationDTO {
     description: 'Reason for cancellation',
   })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   @Length(0, 500)
   reason?: string;
 }
@@ -394,7 +394,7 @@ export class SendMessageDTO {
     description: 'Message type',
   })
   @IsEnum(MessageTypeEnum)
-  @IsOptional()
+  @OptionalField()
   messageType?: string;
 }
 
@@ -443,7 +443,7 @@ export class AddRatingDTO {
     description: 'Optional comment',
   })
   @IsString()
-  @IsOptional()
+  @OptionalField()
   @Length(0, 1000)
   comment?: string;
 }
@@ -477,7 +477,7 @@ export class StatisticsQueryDTO {
     example: 'user-123',
     description: 'Filter statistics by subscriber ID',
   })
-  @IsOptional()
+  @OptionalField()
   @IsString()
   subscriberId?: string;
 
@@ -485,7 +485,7 @@ export class StatisticsQueryDTO {
     example: 'provider-789',
     description: 'Filter statistics by provider ID',
   })
-  @IsOptional()
+  @OptionalField()
   @IsString()
   assignedProviderId?: string;
 
@@ -493,7 +493,7 @@ export class StatisticsQueryDTO {
     enum: ConsultationStatusEnum,
     description: 'Filter statistics by status',
   })
-  @IsOptional()
+  @OptionalField()
   @IsEnum(ConsultationStatusEnum)
   status?: string;
 }

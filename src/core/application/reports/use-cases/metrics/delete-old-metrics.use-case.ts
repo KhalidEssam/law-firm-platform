@@ -1,8 +1,12 @@
+import { BadRequestException, Injectable, Inject } from '@nestjs/common';
+import {
+  requirePermission,
+  type AuthorizationActor,
+} from '../../../auth/authorization-actor';
 // ============================================
 // DELETE OLD METRICS USE CASE
 // ============================================
 
-import { Injectable, Inject } from '@nestjs/common';
 import {
   type IAnalyticsMetricRepository,
   ANALYTICS_METRIC_REPOSITORY,
@@ -15,11 +19,10 @@ export class DeleteOldMetricsUseCase {
     private readonly metricRepo: IAnalyticsMetricRepository,
   ) {}
 
-  async execute(olderThanDays: number): Promise<{ deletedCount: number }> {
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - olderThanDays);
-
-    const deletedCount = await this.metricRepo.deleteOlderThan(cutoffDate);
-    return { deletedCount };
+  async execute(actor: AuthorizationActor, days: number, preview = false) {
+    requirePermission(actor, ['system admin'], 'delete:analytics');
+    if (!Number.isInteger(days) || days < 1 || days > 3650)
+      throw new BadRequestException('Invalid retention period');
+    return this.metricRepo.retain(actor.userId, days, preview);
   }
 }

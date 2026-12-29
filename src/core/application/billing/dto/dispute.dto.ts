@@ -1,18 +1,16 @@
+import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import {
+  QueryInteger,
+  OptionalField,
+  IsoDate,
+  OrderedAfter,
+  BoundedMetadata,
+} from '../../../../common/request-validation';
+import { IsIn, IsString, MinLength } from 'class-validator';
 // ============================================
 // DISPUTE DTOs
 // src/core/application/billing/dto/dispute.dto.ts
 // ============================================
-
-import {
-  IsString,
-  IsOptional,
-  IsEnum,
-  IsDateString,
-  IsObject,
-  MinLength,
-  Min,
-  IsNumber,
-} from 'class-validator';
 
 // ============================================
 // INPUT DTOs
@@ -20,125 +18,156 @@ import {
 
 export class CreateDisputeDto {
   // Legacy clients may echo the authenticated account.
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
+  @ApiProperty()
   @IsString()
   @MinLength(5)
   reason: string;
 
+  @ApiProperty()
   @IsString()
   @MinLength(20)
   description: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   consultationId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   legalOpinionId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   serviceRequestId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   litigationCaseId?: string;
 
-  @IsOptional()
-  @IsObject()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   evidence?: Record<string, unknown>;
 
-  @IsOptional()
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
+  @ApiPropertyOptional({ enum: ['low', 'normal', 'high', 'urgent'] })
+  @OptionalField()
+  @IsIn(['low', 'normal', 'high', 'urgent'])
   priority?: string;
 }
 
 export class EscalateDisputeDto {
+  @ApiProperty()
   @IsString()
   escalatedTo: string;
 }
 
 export class ResolveDisputeDto {
+  @ApiProperty()
   @IsString()
   @MinLength(10)
   resolution: string;
 }
 
 export class UpdateDisputePriorityDto {
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
+  @ApiProperty({ enum: ['low', 'normal', 'high', 'urgent'] })
+  @IsIn(['low', 'normal', 'high', 'urgent'])
   priority: string;
 }
 
 export class AddDisputeEvidenceDto {
-  @IsObject()
+  @ApiProperty()
+  @BoundedMetadata()
   evidence: Record<string, unknown>;
 }
 
 export class ListDisputesQueryDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
-  @IsOptional()
-  @IsEnum(['open', 'under_review', 'resolved', 'escalated', 'closed'])
+  @ApiPropertyOptional({
+    enum: ['open', 'under_review', 'resolved', 'escalated', 'closed'],
+  })
+  @OptionalField()
+  @IsIn(['open', 'under_review', 'resolved', 'escalated', 'closed'])
   status?: string;
 
-  @IsOptional()
-  @IsEnum(['low', 'normal', 'high', 'urgent'])
+  @ApiPropertyOptional({ enum: ['low', 'normal', 'high', 'urgent'] })
+  @OptionalField()
+  @IsIn(['low', 'normal', 'high', 'urgent'])
   priority?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   resolvedBy?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   escalatedTo?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   consultationId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   legalOpinionId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   serviceRequestId?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   litigationCaseId?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
   fromDate?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
+  @OrderedAfter('fromDate')
   toDate?: string;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number;
 
-  @IsOptional()
-  @IsEnum(['createdAt', 'priority', 'resolvedAt', 'escalatedAt'])
+  @ApiPropertyOptional({
+    enum: ['createdAt', 'priority', 'resolvedAt', 'escalatedAt'],
+  })
+  @OptionalField()
+  @IsIn(['createdAt', 'priority', 'resolvedAt', 'escalatedAt'])
   orderBy?: string;
 
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   orderDir?: string;
 }
 

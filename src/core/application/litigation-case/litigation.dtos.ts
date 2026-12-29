@@ -1,3 +1,8 @@
+import {
+  OrderedAfter,
+  QueryInteger,
+  EmptyInput,
+} from '../../../common/request-validation';
 import { ExactInput } from '../payments/exact-input';
 import { Type, Transform } from 'class-transformer';
 import {
@@ -198,7 +203,7 @@ export class RefundDto {
 export class ReasonDto {
   @OptionalField() @Transform(trim) @IsString() @Length(1, 500) reason?: string;
 }
-export class EmptyCaseDto {}
+export class EmptyCaseDto extends EmptyInput {}
 export class CaseQuery {
   @OptionalField() @IsUUID() subscriberId?: string;
   @OptionalField() @IsUUID() assignedProviderId?: string;
@@ -216,20 +221,20 @@ export class CaseQuery {
     | 'reconciliation_required';
   @OptionalField() @IsString() @Length(1, 150) searchTerm?: string;
   @OptionalField() @IsISO8601({ strict: true }) submittedFrom?: string;
-  @OptionalField() @IsISO8601({ strict: true }) submittedTo?: string;
-  @OptionalField() @IsISO8601({ strict: true }) closedFrom?: string;
-  @OptionalField() @IsISO8601({ strict: true }) closedTo?: string;
   @OptionalField()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100000)
+  @IsISO8601({ strict: true })
+  @OrderedAfter('submittedFrom')
+  submittedTo?: string;
+  @OptionalField() @IsISO8601({ strict: true }) closedFrom?: string;
+  @OptionalField()
+  @IsISO8601({ strict: true })
+  @OrderedAfter('closedFrom')
+  closedTo?: string;
+  @OptionalField()
+  @QueryInteger(1, 10000)
   page?: number;
   @OptionalField()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @QueryInteger(1, 100)
   limit?: number;
   @OptionalField()
   @IsIn([

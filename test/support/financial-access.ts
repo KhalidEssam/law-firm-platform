@@ -82,6 +82,17 @@ async function paymentMethods({ post, get, put, remove, unchanged }: Checks) {
   const root = '/payment-methods';
   const body = { type: 'wallet', details: { walletId: 'private-wallet' } };
   const original = await get('owner', root + '/my-default');
+  await get(
+    'owner',
+    root + '/my-methods?includeInactive=false&sortBy=lastUsedAt',
+  );
+  await get('owner', root + '/my-methods?sortBy=details', 400);
+  await get(
+    'admin',
+    root + '?createdFrom=2026-01-02&createdTo=2026-01-01',
+    400,
+  );
+  await get('admin', root + '?limit=01', 400);
   for (const details of [
     { token: 'forged' },
     { cvv: '111' },
@@ -178,9 +189,10 @@ async function reporting({
       dashboard + '/provider/summary?providerId=' + other.id,
       404,
     );
-    await get('provider', dashboard + '/provider/summary', 404);
+    await get('provider', dashboard + '/provider/summary', 400);
   });
-  const report = await post('staff', financial, { generatedBy: ids.other });
+  await post('staff', financial, { generatedBy: ids.other }, 400);
+  const report = await post('staff', financial);
   assert.equal(report.generatedBy, ids.staff);
   assert.equal(report.status, 'completed', JSON.stringify(report));
   const item = reports + '/' + report.id;

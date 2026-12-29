@@ -39,7 +39,11 @@ export class ListDocumentsUseCase {
     @Inject(DOCUMENT_REPOSITORY)
     private readonly repository: IDocumentRepository,
   ) {}
-  async execute(actor: Actor, query: Record<string, string>, queue = false) {
+  async execute(
+    actor: Actor,
+    query: Record<string, string | undefined>,
+    queue = false,
+  ) {
     requireActiveActor(actor);
     if (Object.values(query).some((v) => typeof v !== 'string'))
       throw new BadRequestException();
@@ -64,7 +68,7 @@ export class ListDocumentsUseCase {
           (s) => s === verificationStatus,
         )) ||
       (isVerified !== undefined && !['true', 'false'].includes(isVerified)) ||
-      searchTerm?.length > 200 ||
+      (searchTerm?.length ?? 0) > 200 ||
       (queue &&
         [uploadedBy, category, verificationStatus, isVerified, searchTerm].some(
           (v) => v !== undefined,

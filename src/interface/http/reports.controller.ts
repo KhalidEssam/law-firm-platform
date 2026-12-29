@@ -18,11 +18,7 @@ import {
 } from '@nestjs/common';
 import { Roles } from '../../auth/roles.decorator';
 import { Permissions } from '../../auth/permissions.decorator';
-import {
-  ReportType,
-  JobStatus,
-  MetricType,
-} from '../../core/domain/reports/value-objects/report.vo';
+import { ReportType } from '../../core/domain/reports/value-objects/report.vo';
 
 // Report Use Cases
 import {
@@ -52,12 +48,18 @@ import {
 // DTOs
 import {
   ReportListQueryDto,
-  type RecordMetricDto,
-  type RecordMetricBatchDto,
+  ProviderQuery,
+  ProviderReport,
+  OperationalReport,
+  ComplianceReport,
+  RecordMetricDto,
+  RecordMetricBatchDto,
   MetricQueryDto,
-  type AggregateMetricDto,
-  type TimeSeriesQueryDto,
-} from '../../core/application/reports/dto/reports.dto';
+  AggregateMetricDto,
+  TimeSeriesQueryDto,
+  MetricName,
+  CleanupQuery,
+} from './reports.requests';
 import { ReportParametersData } from '../../core/domain/reports/value-objects/report.vo';
 // ============================================
 // REPORTS CONTROLLER
@@ -90,33 +92,8 @@ export class ReportsController {
   @Get()
   async list(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('reportType') reportType?: string,
-    @Query('status') status?: string,
-    @Query('generatedBy') generatedBy?: string,
-    @Query('generatedAfter') generatedAfter?: string,
-    @Query('generatedBefore') generatedBefore?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-    @Query('orderBy') orderBy?: string,
-    @Query('orderDirection') orderDirection?: string,
+    @Query() query: ReportListQueryDto,
   ) {
-    if (
-      reportType !== undefined &&
-      !Object.values(ReportType).includes(reportType as ReportType)
-    )
-      throw new BadRequestException('Invalid report type');
-    const query: ReportListQueryDto = {
-      reportType: reportType as ReportType,
-      status: status as JobStatus,
-      generatedBy,
-      generatedAfter,
-      generatedBefore,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-      orderBy: orderBy as 'generatedAt' | 'name' | 'reportType',
-      orderDirection: orderDirection as 'asc' | 'desc',
-    };
-
     return this.listReports.execute(actor, query);
   }
 
@@ -174,14 +151,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.CREATED)
   async generateFinancial(
     @CurrentUser() actor: AuthorizationActor,
-    @Body()
-    body: {
-      name?: string;
-      startDate?: string;
-      endDate?: string;
-      providerId?: string;
-      format?: 'json' | 'csv' | 'pdf' | 'excel';
-    },
+    @Body() body: ProviderReport,
   ) {
     const parameters: ReportParametersData = {
       startDate: body.startDate,
@@ -207,14 +177,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.CREATED)
   async generateOperational(
     @CurrentUser() actor: AuthorizationActor,
-    @Body()
-    body: {
-      name?: string;
-      startDate?: string;
-      endDate?: string;
-      requestType?: string;
-      format?: 'json' | 'csv' | 'pdf' | 'excel';
-    },
+    @Body() body: OperationalReport,
   ) {
     const parameters: ReportParametersData = {
       startDate: body.startDate,
@@ -240,14 +203,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.CREATED)
   async generatePerformance(
     @CurrentUser() actor: AuthorizationActor,
-    @Body()
-    body: {
-      name?: string;
-      startDate?: string;
-      endDate?: string;
-      providerId?: string;
-      format?: 'json' | 'csv' | 'pdf' | 'excel';
-    },
+    @Body() body: ProviderReport,
   ) {
     if (body.providerId !== undefined)
       throw new BadRequestException(
@@ -277,14 +233,7 @@ export class ReportsController {
   @HttpCode(HttpStatus.CREATED)
   async generateCompliance(
     @CurrentUser() actor: AuthorizationActor,
-    @Body()
-    body: {
-      name?: string;
-      startDate?: string;
-      endDate?: string;
-      includeDetails?: boolean;
-      format?: 'json' | 'csv' | 'pdf' | 'excel';
-    },
+    @Body() body: ComplianceReport,
   ) {
     const parameters: ReportParametersData = {
       startDate: body.startDate,
@@ -356,23 +305,7 @@ export class AnalyticsController {
   @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Get('metrics')
-  async query(
-    @Query('metricName') metricName?: string,
-    @Query('metricType') metricType?: string,
-    @Query('startDate') startDate?: string,
-    @Query('endDate') endDate?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string,
-  ) {
-    const query: MetricQueryDto = {
-      metricName,
-      metricType: metricType as MetricType,
-      startDate,
-      endDate,
-      limit: limit ? parseInt(limit, 10) : undefined,
-      offset: offset ? parseInt(offset, 10) : undefined,
-    };
-
+  async query(@Query() query: MetricQueryDto) {
     return this.queryMetrics.execute(query);
   }
 
@@ -393,7 +326,7 @@ export class AnalyticsController {
   @Roles('system admin', 'platform admin', 'manager')
   @Permissions('read:analytics')
   @Get('metrics/:metricName/summary')
-  async getSummary(@Param('metricName') metricName: string) {
+  async getSummary(@Param() { metricName }: MetricName) {
     return this.getMetricSummary.execute(metricName);
   }
 
@@ -431,9 +364,15 @@ export class AnalyticsController {
   @Roles('system admin')
   @Permissions('delete:analytics')
   @Delete('metrics/cleanup')
-  async cleanup(@Query('olderThanDays') olderThanDays: string) {
-    const days = parseInt(olderThanDays, 10) || 90;
-    return this.deleteOldMetrics.execute(days);
+  async cleanup(
+    @CurrentUser() actor: AuthorizationActor,
+    @Query() query: CleanupQuery,
+  ) {
+    return this.deleteOldMetrics.execute(
+      actor,
+      query.olderThanDays,
+      query.preview,
+    );
   }
 }
 
@@ -497,7 +436,7 @@ export class DashboardController {
   @Get('provider/summary')
   async getProviderSummary(
     @CurrentUser() actor: AuthorizationActor,
-    @Query('providerId') providerId: string,
+    @Query() { providerId }: ProviderQuery,
   ) {
     const total = await this.queryMetrics.providerAssignments(
       actor,

@@ -1,3 +1,8 @@
+import { requestFlows } from './support/request-flows';
+import {
+  verifyHttpContracts,
+  verifySchemas,
+} from './support/request-contracts';
 import { exactMoney } from './support/exact-money';
 import { fixtureSettlement } from './support/refund-fixtures';
 import { RefundWorker } from '../src/core/application/billing/refunds/refund.worker';
@@ -35,17 +40,19 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03/04/05 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03, FIN-01/02/03/04/05 and NEST-02 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
       const h = await startApp(db);
       try {
         verifyRegistration(h);
+        verifySchemas(h);
         const a = await actors(db, h);
         const c = assertions(db, h, a);
 
         if (
+          !process.argv.includes('--contracts-only') &&
           !process.argv.includes('--money-only') &&
           !process.argv.includes('--provider-only') &&
           !process.argv.includes('--entitlements-only') &&
@@ -55,6 +62,10 @@ test(
         )
           await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--contracts-only')) {
+          await requestFlows(c);
+          return;
+        }
         if (process.argv.includes('--money-only')) {
           await exactMoney(c);
           return;
@@ -99,6 +110,8 @@ test(
         await entitlements(c);
         await exactMoney(c);
         c.summary();
+        await requestFlows(c);
+        verifyHttpContracts(h);
       } finally {
         await h.close();
       }
@@ -252,7 +265,35 @@ async function memberships(c: Checks) {
   });
   c.h.evidence.simulate = true;
   await post('owner', path + '/renew', { durationInMonths: 1 });
+  for (const autoRenew of ['false', 'true', 0, null])
+    await patch('owner', path + '/auto-renew', { autoRenew }, 400);
   await patch('owner', path + '/auto-renew', { autoRenew: false });
+  assert.equal(
+    (await db.membership.findUniqueOrThrow({ where: { id } })).autoRenew,
+    false,
+  );
+  await get('staff', root + '/admin/list?isActive=false&tierId=' + tierId);
+  await get('staff', root + '/admin/list?isActive=maybe', 400);
+  await get('staff', root + '/admin/expiring?includeAutoRenew=false&days=30');
+  await get('staff', root + '/admin/expiring?days=3days', 400);
+  await get('anonymous', tiers + '/1e0', 400);
+  await post(
+    'staff',
+    tiers,
+    {
+      name: 'Invalid',
+      price: 10,
+      billingCycle: 'monthly',
+      quota: { unknown: 5 },
+    },
+    400,
+  );
+  await post(
+    'staff',
+    tiers,
+    { name: 'Invalid', price: 10, billingCycle: 'monthly', isActive: 'false' },
+    400,
+  );
   await db.membershipCoupon.create({
     data: {
       code: 'OWNERSHIP',
@@ -677,6 +718,7 @@ async function opinions(c: Checks) {
   );
   await get('admin', base);
   await get('admin', base + '/statistics');
+  await put('owner', path, { subject: null }, 400);
   await put('owner', path, { subject: 'Amended contract provisions' });
   await post('owner', path + '/submit');
   await post('admin', path + '/assign', { lawyerId: ids.provider });

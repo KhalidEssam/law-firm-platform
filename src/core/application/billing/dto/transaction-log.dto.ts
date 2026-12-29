@@ -1,158 +1,190 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  QueryInteger,
+  OptionalField,
+  IsoDate,
+  OrderedAfter,
+  BoundedMetadata,
+} from '../../../../common/request-validation';
 import { ExactInput } from '../../payments/exact-input';
-import { IsIn } from 'class-validator';
+import { IsIn, IsString, IsNumber, IsPositive } from 'class-validator';
 // ============================================
 // TRANSACTION LOG DTOs
 // src/core/application/billing/dto/transaction-log.dto.ts
 // ============================================
-
-import {
-  IsString,
-  IsNumber,
-  IsOptional,
-  IsEnum,
-  IsDateString,
-  IsPositive,
-  IsObject,
-  Min,
-} from 'class-validator';
 
 // ============================================
 // INPUT DTOs
 // ============================================
 
 export class CreateTransactionLogDto {
+  @ApiProperty()
   @IsString()
   userId: string;
 
-  @IsEnum(['subscription', 'wallet_topup', 'service_payment', 'refund'])
+  @ApiProperty({
+    enum: ['subscription', 'wallet_topup', 'service_payment', 'refund'],
+  })
+  @IsIn(['subscription', 'wallet_topup', 'service_payment', 'refund'])
   type: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   reference?: string;
 
-  @IsOptional()
-  @IsObject()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   metadata?: Record<string, unknown>;
 }
 
 export class CreateSubscriptionPaymentDto {
+  @ApiProperty()
   @IsString()
   userId: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
+  @ApiProperty()
   @IsString()
   membershipId: string;
 
-  @IsOptional()
-  @IsObject()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   metadata?: Record<string, unknown>;
 }
 
 export class CreateWalletTopupDto {
   // Legacy clients may echo the authenticated account.
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
+  @ApiProperty()
   @IsString()
   paymentMethodId: string;
 
-  @IsOptional()
-  @IsObject()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   metadata?: Record<string, unknown>;
 }
 
 export class CreateServicePaymentDto {
   // Legacy clients may echo the authenticated account.
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
+  @ApiProperty()
   @ExactInput()
   @IsNumber()
   @IsPositive()
   amount: number;
 
-  @IsOptional()
+  @ApiPropertyOptional({ enum: ['EGP', 'USD', 'EUR', 'SAR'] })
+  @OptionalField()
   @IsString()
   @IsIn(['EGP', 'USD', 'EUR', 'SAR'])
   currency?: string;
 
+  @ApiProperty()
   @IsString()
   serviceRequestId: string;
 
-  @IsOptional()
-  @IsObject()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @BoundedMetadata()
   metadata?: Record<string, unknown>;
 }
 
 export class ListTransactionLogsQueryDto {
-  @IsOptional()
+  @ApiPropertyOptional()
+  @OptionalField()
   @IsString()
   userId?: string;
 
-  @IsOptional()
-  @IsEnum(['subscription', 'wallet_topup', 'service_payment', 'refund'])
+  @ApiPropertyOptional({
+    enum: ['subscription', 'wallet_topup', 'service_payment', 'refund'],
+  })
+  @OptionalField()
+  @IsIn(['subscription', 'wallet_topup', 'service_payment', 'refund'])
   type?: string;
 
-  @IsOptional()
-  @IsEnum(['pending', 'paid', 'failed', 'refunded', 'partially_refunded'])
+  @ApiPropertyOptional({
+    enum: ['pending', 'paid', 'failed', 'refunded', 'partially_refunded'],
+  })
+  @OptionalField()
+  @IsIn(['pending', 'paid', 'failed', 'refunded', 'partially_refunded'])
   status?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
   fromDate?: string;
 
-  @IsOptional()
-  @IsDateString()
+  @ApiPropertyOptional()
+  @OptionalField()
+  @IsoDate()
+  @OrderedAfter('fromDate')
   toDate?: string;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(1)
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @OptionalField()
+  @QueryInteger(1, 100)
   limit?: number;
 
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
+  @ApiPropertyOptional({ minimum: 0, maximum: 100000 })
+  @OptionalField()
+  @QueryInteger(0, 100000)
   offset?: number;
 
-  @IsOptional()
-  @IsEnum(['createdAt', 'amount'])
+  @ApiPropertyOptional({ enum: ['createdAt', 'amount'] })
+  @OptionalField()
+  @IsIn(['createdAt', 'amount'])
   orderBy?: string;
 
-  @IsOptional()
-  @IsEnum(['asc', 'desc'])
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @OptionalField()
+  @IsIn(['asc', 'desc'])
   orderDir?: string;
 }
 
