@@ -1,0 +1,13 @@
+next-env.d.ts
+test-results/
+playwright-report/
+.env*
+!.env.example
+.next/
+node_modules/
+.agents/
+.codex/
+.open-next/
+.wrangler/
+.dev.vars*
+*.tsbuildinfo

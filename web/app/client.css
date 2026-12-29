@@ -1,0 +1,565 @@
+/* The client pages share the public masthead. Staff also use the underlying
+   queue and form styles, so the client presentation stays inside this frame. */
+.client-space {
+  overflow-wrap: anywhere;
+}
+.client-space .intro {
+  padding-block: 6px clamp(72px, 6.6vw, 102px);
+}
+.client-space .intro .river {
+  bottom: max(-3.2vw, -60px);
+  mask-image: linear-gradient(transparent 57%, #0006 78%, #000c 93%);
+}
+.client-space .intro::after {
+  height: clamp(10px, 1.2vw, 19px);
+}
+.client-tools,
+.client-trail,
+.client-trail a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.client-tools {
+  width: min(90%, 1400px);
+  margin: 0 auto clamp(10px, 1.5vw, 24px);
+  justify-content: space-between;
+  color: #f3dfbd;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+.client-trail {
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.client-trail svg {
+  color: var(--gold);
+}
+.client-trail a {
+  min-height: 44px;
+  min-width: 44px;
+}
+.client-tools .logout {
+  color: #f3dfbd;
+  white-space: nowrap;
+  font: inherit;
+  gap: 8px;
+}
+.client-trail a:hover,
+.client-tools .logout:hover {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.client-space h1 {
+  margin: 0 auto;
+  width: min(90%, 980px);
+  color: #fff8eb;
+  font-size: clamp(2.8rem, 4.35vw, 4.65rem);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.14;
+}
+.client-space :is(.panel, .portal) h2 {
+  font-size: clamp(1.85rem, 2.4vw, 2.5rem);
+  font-weight: 445;
+  letter-spacing: -0.018em;
+  line-height: 1.2;
+  text-align: match-parent;
+}
+.client-space .portal {
+  width: min(90%, 1120px);
+  padding-block: clamp(29px, 3.4vw, 54px) clamp(52px, 6vw, 94px);
+}
+.client-space .portal:has(> .record-shortcuts) {
+  padding-top: 0;
+}
+.client-space .portal:not(.records):not(:has(.matter-grid)) {
+  max-width: 1000px;
+}
+.client-space .portal:has(> .intake) {
+  max-width: 800px;
+}
+.client-space .portal > .portal-line:first-child,
+.client-space .portal > section:first-child > .portal-line:first-child {
+  margin-top: 0;
+}
+.client-space .account-grid aside,
+.client-space .record-shortcuts {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 clamp(14px, 2.5vw, 44px);
+  padding: 0;
+  margin: 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #d9cebc;
+}
+.client-space :is(.account-grid aside, .record-shortcuts) a {
+  min-height: 64px;
+  padding: 10px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 0.96rem;
+  font-weight: 560;
+  position: relative;
+}
+.client-space :is(.account-grid aside, .record-shortcuts) a::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--bronze);
+  scale: 0 1;
+}
+.client-space
+  :is(.account-grid aside, .record-shortcuts)
+  a:is([aria-current], :hover, :focus-visible) {
+  color: var(--ink);
+  background: transparent;
+}
+.client-space
+  :is(.account-grid aside, .record-shortcuts)
+  a:is([aria-current], :hover, :focus-visible)::after {
+  scale: 1;
+}
+.client-space :is(.account-grid aside, .record-shortcuts, .service-link) svg {
+  color: var(--bronze);
+  stroke-width: 1.5;
+}
+
+/* A single reading order for services, followed by recent matters. */
+.service-tiles {
+  margin: clamp(30px, 3.25vw, 54px) auto clamp(42px, 4.5vw, 72px);
+}
+.service-tiles > h2 {
+  margin-bottom: 16px;
+}
+.service-tile,
+.service-link {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.service-tile {
+  border-block-start: 1px solid var(--line);
+}
+.service-tile:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.service-link {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 4px;
+}
+.service-link h3 {
+  font-weight: 440;
+  font-size: clamp(1.36rem, 1.85vw, 1.95rem);
+}
+.service-link > svg:last-child {
+  margin-inline-start: auto;
+}
+.service-link:hover h3 {
+  color: var(--brass);
+}
+.service-tile > .text-link {
+  margin-inline-start: 14px;
+  padding-inline: 18px;
+  border: 1px solid #c5ac83;
+  border-radius: 30px;
+}
+.service-tile > .text-link:hover {
+  background: #f6eddb;
+  text-decoration: none;
+}
+.client-space .service-tile .portal-box {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  flex: 1;
+}
+.client-space .service-tile [role='alert'] p {
+  margin: 0;
+}
+.client-space .portal-box {
+  border-radius: 10px;
+  box-shadow: 0 5px 20px #142a4005;
+}
+.client-space .portal-box.queue {
+  border-inline: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.client-space .matter-row {
+  padding-inline: 6px;
+}
+.client-space .matter-row strong {
+  font-weight: 600;
+}
+.client-space .minutes {
+  background: #10263b;
+  border-radius: 8px;
+  line-height: 1.9;
+}
+.client-space .portal-box:is(.next-steps, .intake) {
+  border-top: 3px solid #c39d64;
+}
+.client-space .quote {
+  background: #fbf3e4;
+}
+.client-space .events li {
+  line-height: 1.75;
+}
+.client-space .facts:last-child {
+  margin-bottom: 0;
+}
+.client-space .facts > div {
+  border-bottom: 0;
+}
+.client-space .facts dd {
+  font-weight: 550;
+}
+[dir='rtl'] .client-space :is(.facts dd, .matter-row strong, .portal-line h2) {
+  text-align: right;
+}
+.client-space .record-nav {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.client-space .record-nav a {
+  border-radius: 6px;
+  font-weight: 540;
+}
+
+.client-space .record-line .record-copy strong {
+  font-weight: 600;
+}
+.client-space .record-body .notice {
+  padding-block: 22px;
+}
+.client-space .record-body .notice p {
+  font-size: 1rem;
+  line-height: 1.75;
+}
+.client-space .action {
+  min-height: 49px;
+  padding: 12px 24px;
+  border-radius: 32px;
+}
+.client-space .text-link,
+.client-space .pager a {
+  color: var(--brass);
+}
+.client-space .record-button,
+.client-space .tabs a {
+  border-radius: 24px;
+}
+.client-space
+  :is(.account, .portal)
+  :is(input:not([type='checkbox']), select, textarea) {
+  border: 1px solid #918776;
+  background: #fffefa;
+  border-radius: 6px;
+  min-height: 46px;
+}
+.client-space :is(.account, .portal) [aria-invalid='true'] {
+  border-color: #ab3729;
+}
+.client-space :is(input, textarea, select):focus-visible {
+  outline: 2px solid #7a581b;
+  outline-offset: 2px;
+}
+.client-space input[type='checkbox'] {
+  accent-color: var(--ink);
+}
+.client-space :is(.record-expand, .next-steps details) summary {
+  color: var(--ink);
+}
+.client-space :is(.record-expand, .next-steps details)[open] summary {
+  color: var(--brass);
+}
+.client-space .panel .actions .action {
+  margin-top: 0;
+}
+.client-space .portal .work-nav {
+  display: flex;
+  flex-wrap: nowrap;
+}
+html[dir='ltr'] .client-space .portal h2 > bdi:dir(rtl) {
+  font: 530 0.87em/1.55 var(--body);
+  letter-spacing: normal;
+}
+.client-space
+  :is(.panel, .request-form, .record-control, .next-steps)
+  > :is([role='alert'], [role='status']),
+.client-space .admin-alert,
+.client-space .admin-result {
+  padding: 14px;
+  border-radius: 6px;
+  line-height: 1.65;
+  color: #17513f;
+  background: #e6f0eb;
+}
+.client-space
+  :is(.panel, .request-form, .record-control, .next-steps)
+  > :is([role='alert'], .busy[role='status']),
+.client-space .admin-alert {
+  color: #892619;
+  background: #faeae4;
+}
+.client-space :is(.desk-bar, .records) progress {
+  grid-column: 1/-1;
+  width: 100%;
+  min-width: 0;
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  appearance: none;
+  background: #e8e2d7;
+}
+.client-space :is(.desk-bar, .records) progress::-webkit-progress-bar {
+  background: transparent;
+}
+.client-space :is(.desk-bar, .records) progress::-webkit-progress-value {
+  background: #29435b;
+  border-radius: 8px;
+}
+.client-space :is(.desk-bar, .records) progress::-moz-progress-bar {
+  background: #29435b;
+  border-radius: 8px;
+}
+
+[dir='rtl'] .client-trail .lucide-chevron-right {
+  transform: scaleX(-1);
+}
+[dir='rtl'] .client-space :is(h1, h2, h3) {
+  letter-spacing: normal;
+  line-height: 1.55;
+  font-weight: 530;
+}
+[dir='rtl'] .client-space h1 {
+  font-size: clamp(2rem, 3.5vw, 3.8rem);
+}
+[dir='rtl'] .client-space :is(.panel, .portal) h2 {
+  font-size: clamp(1.46rem, 2vw, 2.1rem);
+}
+[dir='rtl'] .service-link h3 {
+  font-size: clamp(1.15rem, 1.55vw, 1.55rem);
+}
+[dir='rtl'] .client-space .portal-box p {
+  line-height: 1.9;
+}
+@media (max-width: 1080px) {
+  .client-space .record-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 8px;
+  }
+  .client-space .portal .record-shortcuts a {
+    min-height: 48px;
+  }
+}
+@media (max-width: 680px) {
+  .client-space .portal .work-nav a {
+    flex: 1;
+    min-width: 0;
+    min-height: 58px;
+  }
+  .client-space .intro {
+    padding-block: 3px 59px;
+  }
+  .client-space .intro .river {
+    width: max(100%, 510px);
+    bottom: -12px;
+    mask-image: linear-gradient(transparent 51%, #000c 94%);
+  }
+  .client-tools {
+    font-size: 0.81rem;
+    gap: 5px;
+    margin-bottom: 9px;
+  }
+  .client-trail,
+  .client-tools .logout,
+  .client-trail a {
+    gap: 5px;
+    line-height: 1.5;
+  }
+  .client-trail:has(a:nth-of-type(2)) > svg,
+  .client-tools .logout svg {
+    display: none;
+  }
+  .client-space h1 {
+    font-size: clamp(2.1rem, 8vw, 2.95rem);
+  }
+  [dir='rtl'] .client-space h1 {
+    font-size: clamp(1.65rem, 6.8vw, 2.35rem);
+  }
+  .client-space :is(.portal, .panel) h2 {
+    font-size: 1.65rem;
+  }
+  [dir='rtl'] .client-space :is(.portal, .panel) h2 {
+    font-size: 1.34rem;
+  }
+  .client-space .account-grid aside {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+  }
+  .client-space .record-shortcuts {
+    gap: 0;
+  }
+  .client-space :is(.account-grid aside, .record-shortcuts) a {
+    flex-direction: column;
+    justify-content: flex-start;
+    text-align: center;
+    padding: 9px 2px;
+    gap: 4px;
+    font-size: clamp(0.77rem, 3.3vw, 0.9rem);
+    line-height: 1.4;
+  }
+  .service-tile {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    padding-block: 14px;
+  }
+  .service-link {
+    padding: 4px 0;
+    gap: 12px;
+  }
+  .service-link > svg:first-child {
+    width: 21px;
+  }
+  .service-tile:has(> .text-link) .service-link > svg:last-child {
+    display: none;
+  }
+  .service-link h3 {
+    font-size: 1.22rem;
+  }
+  [dir='rtl'] .service-link h3 {
+    font-size: 1.04rem;
+  }
+  .portal .service-link small {
+    font-size: 0.81rem;
+  }
+  .service-tile > .text-link {
+    margin: 0;
+    padding-inline: 10px;
+    font-size: 0.84rem;
+    gap: 4px;
+  }
+  .service-tile > .portal-box {
+    min-width: 100%;
+    padding-inline-start: 32px;
+  }
+  .client-space .portal-box {
+    padding: 18px;
+  }
+  .client-space .queue {
+    padding: 0;
+  }
+  .client-space .portal-box p.minutes {
+    padding: 16px;
+  }
+  .client-space .filters select {
+    min-width: 0;
+    flex: 1 1 45%;
+  }
+  .client-space .action {
+    font-size: 0.94rem;
+    padding-inline: 20px;
+    max-width: 100%;
+  }
+}
+@media (max-width: 380px) {
+  .client-trail:has(a:nth-of-type(3)) a:first-of-type,
+  .client-trail:has(a:nth-of-type(3)) a:nth-of-type(2) svg {
+    display: none;
+  }
+  .service-tile > .text-link {
+    padding-inline: 7px;
+  }
+  .service-tile > .text-link svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .client-space h1,
+  .client-space .panel,
+  .client-space .portal > :not(.record-shortcuts) {
+    animation: client-arrival 0.53s var(--settle) backwards;
+  }
+  .client-space :is(.panel, .record-layout, .service-tiles) {
+    animation-delay: 70ms;
+  }
+  .client-space :is(.account-grid aside, .record-shortcuts) a::after {
+    transition: scale 0.34s var(--settle);
+  }
+  .client-space
+    :is(.account-step, .matter-row, .service-link)
+    > svg:last-child {
+    transition: translate 0.34s var(--settle);
+  }
+  .client-space
+    :is(.account-step, .matter-row, .service-link):hover
+    > svg:last-child {
+    translate: 4px;
+  }
+  [dir='rtl']
+    .client-space
+    :is(.account-step, .matter-row, .service-link):hover
+    > svg:last-child {
+    translate: -4px;
+  }
+  .client-space details::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 0.3s var(--settle),
+      content-visibility 0.3s allow-discrete;
+  }
+  .client-space details[open]::details-content {
+    block-size: auto;
+    overflow-clip-margin: 10px;
+  }
+  .client-space
+    :is(.panel, .request-form, .record-control, .next-steps)
+    > :is([role='alert'], [role='status']),
+  .client-space .admin-alert,
+  .client-space .admin-result {
+    animation: client-arrival 0.35s var(--settle) backwards;
+  }
+  .client-space
+    :is(.next-steps, .record-mobile, .record-expand)
+    summary
+    .lucide-chevron-down {
+    transition: transform 0.3s var(--settle);
+  }
+  .client-space :is(.desk-bar, .records) progress {
+    transform-origin: left;
+    animation: progress-enter 0.55s var(--settle) 0.1s backwards;
+  }
+  [dir='rtl'] .client-space :is(.desk-bar, .records) progress {
+    transform-origin: right;
+  }
+}
+@keyframes progress-enter {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes client-arrival {
+  from {
+    translate: 0 9px;
+  }
+}

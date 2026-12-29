@@ -1,0 +1,45 @@
+{
+  "name": "target-firm-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3011",
+    "build": "next build",
+    "build:worker": "opennextjs-cloudflare build",
+    "preview:worker": "opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare deploy",
+    "start": "next start --hostname 127.0.0.1 --port 3011",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@auth0/nextjs-auth0": "^4.35.0",
+    "@fontsource-variable/dm-sans": "^5.2.0",
+    "@fontsource-variable/newsreader": "^5.2.0",
+    "@fontsource-variable/noto-sans-arabic": "^5.2.0",
+    "jose": "^6.3.1",
+    "lucide-react": "latest",
+    "motion": "^15.0.3",
+    "next": "^16.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "server-only": "0.0.1",
+    "zod": "^4.3.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@opennextjs/cloudflare": "1.21.2",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^9.39.0",
+    "eslint-config-next": "^16.1.0",
+    "prettier": "^3.6.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "wrangler": "4.177.0"
+  }
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="#ecc686">
+  <title>Target firm LLC</title>
+  <rect width="32" height="32" rx="7" fill="#06182a"/>
+  <path d="M16 2 19 5 18 6H27L29 11 25 10H18V23Q18 27 23 28H9Q14 27 14 23V10H7L3 11 5 6H14L13 5Z"/>
+  <path fill-rule="evenodd" d="M7 9 2 19C2 24 12 24 12 19ZM7 13.5 4.5 19H9.5ZM25 9 20 19C20 24 30 24 30 19ZM25 13.5 22.5 19H27.5Z"/>
+</svg>

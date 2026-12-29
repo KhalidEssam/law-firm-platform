@@ -1,0 +1,91 @@
+# Target firm LLC | Web delivery and access map
+
+Baseline 5eb9163. [Product brief](WEB-BRIEF.md) and [route inventory](API-index.md) accompany this plan. Milestones 1–7 have local frontend implementations with the limits recorded for each area. See the [identity verification notes](AUTHENTICATION.md), [client portal coverage](CLIENT-PORTAL.md), [personal records coverage](PERSONAL-RECORDS.md) and [catalog investigation](CATALOG-401.md) for live integration limits. See [professional workspace coverage](PROFESSIONAL.md) for individual assignments and the ACCESS-04 organization restrictions. The [support operations notes](SUPPORT-OPERATIONS.md) cover ticket queues, workload and reporting. See [administration and publishing coverage](ADMINISTRATION.md) for shipped actions, read-only views and remaining release gates. Paths in the first column belong to Next. API paths are relative to the Nest origin, without an /api prefix. In a group, braces list alternatives. A grant prefix followed by a list expands to a separate permission per action.
+
+## Common gates for every milestone
+
+- Require a server session and an active local principal on private screens, except explicitly allowed onboarding states. Require an eligible role, **all** operation grants effective in both signed claims and current local assignments, and the application relationship and transition checks. Match normalized guard names, e.g. system_admin becomes system admin. Never translate platform to platform admin, or subscriber to client. Recheck at the API on each action. Unknown capability means no control.
+- One workspace switcher lists only verified account capabilities. Resolve self, organization and assignee IDs server-side. On switch, revocation, logout or reassignment, discard lists, counts, open records and action state. Scope pagination and filters before totals. No shared response caching, client token storage, private analytics, raw error logging or database access. Use explicit DTOs and bearer access tokens for the API audience.
+- All screens need keyboard operation, visible focus, meaningful headings, phone and desktop layouts, accessible loading, empty and retry states, English and Arabic directions, localized dates with zone and original currency. Confirm destructive actions. Map 400 to field feedback, 401 to sign-in for private views, 403 to denied, 404 to unavailable without disclosure, 409 to reload and recheck, 429 to backoff and 503 to integration unavailable. Never claim success before a confirmed outcome.
+- For every private milestone test owner, unrelated actor, eligible and former assignee, staff with and without each grant, stale claims, suspended and expired sessions. Assert denials have no effects, repeat after reload and workspace changes. Require staging evidence for AUTH-04 and relevant ACCESS checks. See [ownership matrix](../../docs/AUTH_04_OWNERSHIP_MATRIX.md), [signed contract](../../test/support/authorization-matrix.ts), [release issues](../../docs/AUDIT_FINDINGS_AND_FIXES.md), [finance](../../docs/ACCESS_01_VERIFICATION_REPORT.md), [routing](../../docs/ACCESS_02_VERIFICATION_REPORT.md) and [notifications](../../docs/ACCESS_03_VERIFICATION_REPORT.md). Review controller registration and DTOs again before each milestone.
+
+## 1 · Public information and entry
+
+| Web pages | Audience and action | Release check |
+|---|---|---|
+| /, /about, /services | Everyone. Home, firm introduction, service chooser. /services/[service] maps known slugs to canonical pages. | Responsive firm mark, call link and locale switch persist. Unknown paths show 404. |
+| /consultations, /legal-opinions, /litigation, /calls | Everyone. Explain each path, prepare for intake, continue to /sign-in or call. | Preserve service selection. Collect no private matter content. Never POST a generic request. |
+| /memberships, /memberships/[id] | Everyone. GET /memberships/tiers, /:id, /:id/services and /:id/services/:serviceId/quota under that collection. | Active only. Verify {tiers}, {tier}, {tierServices}, {quota} including null, omitted limits, empty list, 404, 429 and outage. Service IDs have no public labels. No checkout. |
+| /contact, /help, /sign-in | Everyone. Direct tel:+201107260038, service guidance, selected service handoff. | Without approved identity integration show explicit unavailability and real phone fallback. No submission or session simulation. |
+| /privacy, /terms, /accessibility | Later public release after approved policies and accessibility review. | Obtain approved bilingual text and review dates before linking. |
+| /professionals, /professionals/[id] | Later directory via /provider-profiles and approved specialization fields. | ACCESS-04 blocks public projections and cross-organization data. |
+
+## 2 · Identity and account
+
+| Web pages | Actor and API | Acceptance and dependencies |
+|---|---|---|
+| /sign-in, /auth/login, /auth/callback, /sign-out, /session-expired, /recovery | Auth0 web client, server code exchange and secure HttpOnly session. GET /users/me first-login for user, partner, platform or system admin. | Verify issuer, audience, state, nonce, PKCE, expiry and logout. Allow only known local continuations. Test recovery and denied callback. Tenant, historical linking and staging approval required. First-login GET can provision a user. |
+| /onboarding, /pending, /unlinked, /suspended, /access-denied | Resolve identity before workspace entry. Only supported pending actions. | /users/me returns {user} without status or effective grants. Obtain authoritative capability/status contract first. Never infer status from email or invent a reason for 403. |
+| /account/profile, /account/mobile | user self PATCH /users/me permitted profile fields, POST /users/me/{send-mobile-otp,verify-mobile-otp}. | Test pending scope, allowlist, expiry, resend limits and wrong phone. ID-01/02/03 gates. |
+| /account/security | user self, direct API-origin /account/login-methods with no query, token, ID, target or referrer. | [Hosted settings](../../docs/AUTH_02_CLIENT_AND_STAGING.md) owns reauthentication, primary, linking, unlinking and relinking. Verify separate session, disabled settings, popup failure and recovery. |
+
+## 3 · Client matters
+
+/portal and /portal/requests combine only allowed personal queues. For each row build the list, /new, /[id] and /[id]/timeline under the web path. Use collection POST for creation, GET /:id for detail and returned history only. Show next action, current professional, payment state and attachments only as projected. No generic creation endpoint.
+
+| Web path | Actor, collection and grants | Acceptance and dependencies |
+|---|---|---|
+| /portal/consultations | subscriber, /consultation-requests/my/consultations. consultation:read, create, send-message, upload-document, cancel, dispute, rate. | Reload message thread and status through completion. Allow rating after completion. CASE-01 and file gates. |
+| /portal/opinions | client, /legal-opinion-requests/my-requests. opinion:read, create, update for draft PUT, submit and cancel. | Track research, review and revisions. Only released result visible. Revision decision stays with admin. CASE-02. |
+| /portal/litigation | subscriber, /litigation-cases/my-cases. case:read, create, update for edits, accept-quote and owner cancel. | Verify parties, latest quote version, stale acceptance, evidence, activation, closure and refund projection. CASE-03 and finance gates. |
+| /portal/calls | subscriber, /call-requests/subscriber/:subscriberId and /minutes. call:read, create, update for reschedule and DELETE cancellation. | Show scheduled zone, attendance, duration, minutes, safe time-limited join access only. Test overlaps and usage once. CALL-01/02. |
+
+## 4 · Personal records and support
+
+| Web pages | Actor and API | Acceptance and dependencies |
+|---|---|---|
+| /portal/documents | Authorized owner, /documents, /request/:requestType/:requestId, /:id/signed-url, /upload with parent. documents:delete plus parent policy for removal. | DOC-01–04 block unsafe links, uploads and deletion. Check audience, expiry, content, size, review history and deleted parent. |
+| /portal/membership, /portal/usage | user, partner, platform or system admin self GET /memberships/me and /:id/quota/:resource. user or system admin self status, service-usage, summary, remaining, change-history. user owner renew, auto-renew, pause, resume, reactivate, change-tier, upgrade, downgrade, cancel and coupons. | Compare catalog with owned usage. MEM-01–05 and FIN-01–05 block unsafe changes. Test paused time, proration, renewal, quota windows, concurrency and verified entitlements. |
+| /portal/billing, /portal/invoices/[id], /portal/transactions | user, partner, platform or system admin owner /billing/invoices/membership/:membershipId, /billing/invoices/:id and /billing/transactions/user/:userId, summary, total-spent, detail. | Reconcile totals per currency and owner. Receipts only when supported. No settlement, top-up, unverified payments or invented evidence. |
+| /portal/payment-methods | subscriber, partner, platform or admin self /payment-methods/my-methods and /my-default. read:payment-methods, write:payment-methods for changes/default, delete:payment-methods for removal. | FIN-04 and DATA-01. Mask instruments. Require verified gateway flow before add. Never collect card data. |
+| /portal/refunds, /portal/disputes | Same owners as invoices. /billing/{refunds,disputes}/user/:userId, detail, POST request and own dispute evidence. | Check linked transaction, history, review and partial balance. FIN-03, file gates. |
+| /portal/support, /portal/support/new, /portal/support/[id] | user, /support-tickets/user/:userId, POST collection, GET/PATCH /:id and reopen. read:support-tickets, create:support-tickets, update:support-tickets respectively. | SUP-01. Preserve complaints, public history and permitted attachments. No independent reply or note API confirmed. |
+| /portal/notifications, /account/preferences | Self only including admins. /notifications, /user/:userId/unread/count, /:id/read or unread, read-all and deletion. /notifications/preferences/user/:userId including channel, initialize, reset. | ACCESS-03. Verify counts and opt-outs, confirm bulk changes and warn reset/deletion restores defaults. Reject other IDs. |
+
+## 5 · Professional work
+
+| Web pages | Actor, API and actions | Acceptance and dependencies |
+|---|---|---|
+| /work, /work/assignments, /work/calendar | Union of eligible assigned queues below. Calendar uses provider upcoming calls and availability. /dashboard/provider/summary requires provider or provider admin and read:dashboard. | Verify loss on reassignment. No organization dashboard before ACCESS-04. Apply PROV-01 and respective client milestone gates. |
+| /work/consultations/[id] | provider, /consultation-requests/assigned/me. consultation:read, update for in-progress, send-message, upload-document, complete. | Verify assigned thread, audience and completion reload. |
+| /work/opinions/[id] | lawyer or provider, /legal-opinion-requests/my-assignments. opinion:read, update for start-research, start-drafting and submit-for-review. | Verify revision versions and draft isolation. |
+| /work/cases/[id] | provider or lawyer, /litigation-cases/my-assignments. case:read, update for send-quote. | Preserve quote versions. No assignee activation or settlement. |
+| /work/calls/[id] | provider or lawyer, /call-requests/provider/:providerId. call:read, schedule for scheduling, rescheduling and link, conduct for start, end and no-show. | Test conflict, restricted join, attendance and completion. |
+| /work/profile, /work/team | /provider-profiles for provider (creation also user), /provider-users for provider_admin. create/update/delete grants on provider-profile or provider-user respectively. | ACCESS-04. Require verified organization scope, two-tenant tests and redaction. |
+| /work/services, /work/availability, /work/specializations | provider or provider_admin on /provider-services and /provider-schedules, create/update/delete grants on provider-service or provider-schedule. provider or admin on /provider-specializations with provider-specializations:create, update, delete. | ACCESS-04. Test collisions, capacity and distinction between expertise and certification. |
+
+## 6 · Support operations
+
+| Web pages | Actor and API | Acceptance and dependencies |
+|---|---|---|
+| /support/queue, /support/workload | support agent self /support-tickets/assigned/:agentId and /agent/:agentId/workload with read:support-tickets. Supervisors (platform, admin, system admin) may inspect authorized workload. | SUP-01. Recheck assignment on detail, filter and reassignment. |
+| /support/queue, /support/statistics | Supervisors with both report:support-tickets and read:support-tickets for collection, overdue, requiring-attention and statistics. | Test filters, periods, pagination and empty results. |
+| /support/tickets/[id] | /support-tickets/:id. read:support-tickets. Assigned support agent with update:support-tickets starts progress and resolves. Supervisors use assign:support-tickets to assign, manage:support-tickets for priority, close and reopen. System admin alone with delete:support-tickets for deletion. | Race reassignment against resolution. Keep staff information separate. Hold notes and replies until supported. |
+
+## 7 · Administration and publishing
+
+| Web pages | Actor, API and grants | Acceptance and dependencies |
+|---|---|---|
+| /admin, /admin/analytics | system admin, platform admin or manager. /dashboard/admin/summary requires read:dashboard, read:reports and read:analytics. /analytics/metrics, aggregate, timeseries use read:analytics. | RPT-01/02. Verify filters, scope and missing metrics. No ingestion or cleanup jobs. |
+| /admin/users, /admin/roles | system admin /users read:users, update:users for status, verification and restore, delete:users. platform search/detail only with read:users. /admin/roles admin, system_admin or platform_admin read:users for listings, update:users for assign, remove and sync. | ID-01. Verify registration and revocation. Keep separate /roles roles:read and system admin roles:assign flow out pending reconciliation. |
+| /admin/providers, /admin/specializations | system_admin or platform_admin /provider-profiles/:id approve:provider-profile or reject:provider-profile. admin /specializations with specializations:create, update, delete. | ACCESS-04 and PROV-01. Verify public fields, certification and inactive entries. |
+| /admin/memberships, /admin/tiers | system admin or platform /memberships/admin/list and expiring read:memberships, statistics and distributions read:statistics. System admin update:memberships for permitted management. System admin create/update/delete:tiers and corresponding :tier-services under /memberships. | Check plan, quota and inactive service visibility, history and refund boundaries. MEM and FIN gates. |
+| /admin/requests, /admin/assignments | Module collections with corresponding :read and :assign. admin consultations and opinions, admin or platform litigation, those two or system admin calls. opinion:manage for estimate, revision, completion or rejection. case:manage for activation, close or staff cancel. call:manage for staff cancellation. | Validate state, actor, assignment and stale records. No manual payment flags. Generic service limited to supported routing actions. |
+| /admin/billing, /admin/refunds, /admin/disputes | system admin or platform /billing/{invoices,transactions,refunds,disputes}, read:<resource>. approve:refunds for review, process:refunds separately, update:disputes for review, escalate, priority, resolve and close. | ACCESS-01 and FIN gates. No direct settlement, refund posting without evidence or verification controls. Test separation of duties. |
+| /admin/reports | /reports read:reports for system admin, platform admin, manager or finance admin. Financial reads also read:financial-reports excluding manager alone, generation adds create:financial-reports. Operational/performance generation first three with create:reports. Compliance generation system admin, platform admin or compliance officer with create:reports. First two delete:reports. | Verify type-specific read separately from generation, date range, totals and export safety. RPT-01/02. |
+| /admin/sla | system admin or platform /sla/policies and /sla/daily-report. System admin manage:sla for policy changes and activation. | SLA-01. Verify counts, policy edits and duplicate prevention. Exclude seed and status jobs. |
+| /admin/routing, /admin/assignments | admin or system admin /admin/routing. routing:read for rules and references, create, update, test, statistics separately. routing:workload plus all five feature reads. routing:assign or routing:reassign plus feature role and consultation:assign, opinion:assign, case:assign, call:assign or service:assign as applicable. | ACCESS-02. POST auto-assign only requestId and requestType. Reassign adds newProviderId and reason (1–500 nonblank). Handle success false, reassignment and redaction. |
+| /admin/notifications/send | admin or system admin POST /notifications notification:send or /notifications/templated notification:send-templated. | ACCESS-03 and MSG-01. Validate recipient relationship. No caller-selected email, event type or channels. Distinguish stored from accepted, suppressed, unavailable and failed email. |
+| /admin/templates | admin or system admin /notifications/templates with template:read, create, update, render independently. | Verify bilingual bodies, variables, immutable code/channel and preview without dispatch. |
+
+Rules and templates start inactive at version 1. Edit only inactive drafts. System admin alone toggles or deletes with routing:activate / routing:delete or template:activate / template:delete. Numeric version in edit and toggle bodies, query version for inactive deletion. Reload on 409. Test revoked grants and stale versions before release. Keep routing:automate, notification:dispatch, verify:payment-methods, record:payment-methods and other system tasks outside human workflows. Verify staged grant reconciliation, auditing and delivery before enabling staff writes.
