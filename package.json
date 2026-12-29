@@ -20,6 +20,8 @@
     "verify:auth:staging": "node scripts/auth0/verify-staging.cjs",
     "auth:catalog": "node --require ts-node/register prisma/authorization-catalog.ts",
     "auth:manifest": "node --require ts-node/register scripts/auth0/catalog-manifest.ts",
+    "auth:action-roles": "node --require ts-node/register scripts/auth0/action-roles.ts",
+    "test:auth:actions": "node --test test/reauth-actions.test.cjs test/api-actions.test.cjs",
     "auth:provision:plan": "node --require ts-node/register scripts/auth0/provision.ts plan",
     "auth:provision:apply": "node --require ts-node/register scripts/auth0/provision.ts apply",
     "auth:provision:verify": "node --require ts-node/register scripts/auth0/provision.ts verify",

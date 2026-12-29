@@ -4,6 +4,9 @@ export interface JwtPayload {
   sub: string;
   iss: string;
   email?: string;
+  email_verified?: boolean;
+  'https://exoln.com/email'?: string;
+  'https://exoln.com/email_verified'?: boolean;
   'https://exoln.com/roles'?: string[];
   permissions?: string[];
   'https://exoln.com/login_at'?: number;
@@ -20,6 +23,7 @@ export interface VerifiedIdentity {
   readonly loginAt?: number;
   readonly issuer: string;
   readonly email?: string;
+  readonly emailVerified?: boolean;
   readonly roles: readonly string[];
   readonly permissions: readonly string[];
 }

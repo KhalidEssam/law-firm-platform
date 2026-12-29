@@ -11,6 +11,7 @@ import {
   type IdentityResolver,
 } from '../core/application/auth/ports/identity-resolver.port';
 import { IdentityStore } from '../core/application/auth/ports/identity-store.port';
+import { JwtStrategy } from './jwt.strategy';
 import {
   IdentityChallengeStore,
   IdentityProofVerifier,
@@ -237,6 +238,18 @@ describe('AUTH-01 authenticated requests', () => {
   });
 
   const http = () => request(app.getHttpServer());
+
+  it('strips internal machine grants and unknown values from development human claims after signature validation', async () => {
+    links.mockResolvedValue([]);
+    const actual = await app.get(JwtStrategy).validate({
+      iss: 'https://rwaq.eu.auth0.com/',
+      sub,
+      'https://exoln.com/roles': ['user', 'system', 'unrecognized', 'user'],
+      permissions: ['read:users', 'notification:dispatch', 'unknown'],
+    });
+    expect(actual.roles).toEqual(['user']);
+    expect(actual.permissions).toEqual(['read:users']);
+  });
 
   it('rejects a revoked target on the direct Auth0 role assignment route', async () => {
     links
@@ -648,6 +661,79 @@ describe('AUTH-01 authenticated requests', () => {
     expect(membership).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'passes paired email verification (%s) to isolated onboarding',
+    async (verified) => {
+      links.mockResolvedValue([]);
+      const email = 'client@example.org';
+      await http()
+        .get('/users/me')
+        .set(
+          'Authorization',
+          token({
+            email,
+            'https://exoln.com/email': email,
+            'https://exoln.com/email_verified': verified,
+          }),
+        )
+        .expect(200);
+      expect(sync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email,
+          emailVerified: verified,
+          auth0Id: sub,
+        }),
+      );
+    },
+  );
+  it('reads a namespaced address without assuming verification', async () => {
+    links.mockResolvedValue([]);
+    await http()
+      .get('/users/me')
+      .set(
+        'Authorization',
+        token({ 'https://exoln.com/email': 'client@example.org' }),
+      )
+      .expect(200);
+    expect(sync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: 'client@example.org',
+        emailVerified: false,
+      }),
+    );
+  });
+  it.each([
+    { 'https://exoln.com/email': 'other@example.org' },
+    { 'https://exoln.com/email': ['client@example.org'] },
+    { 'https://exoln.com/email_verified': true },
+    {
+      'https://exoln.com/email': 'client@example.org',
+      'https://exoln.com/email_verified': 'true',
+    },
+    {
+      'https://exoln.com/email': 'client@example.org',
+      'https://exoln.com/email_verified': true,
+      email_verified: false,
+    },
+    { 'https://exoln.com/login_at': 1.1 },
+    { 'https://exoln.com/session_started_at': -1 },
+    { 'https://exoln.com/login_at': Math.floor(Date.now() / 1000) + 3600 },
+    { [roleClaim]: ['user', false] },
+    { permissions: [{}] },
+  ])(
+    'rejects invalid or conflicting claims before identity resolution %#',
+    async (invalid) => {
+      await http()
+        .get('/users/me')
+        .set(
+          'Authorization',
+          token({ email: 'client@example.org', ...invalid }),
+        )
+        .expect(401);
+      expect(links).not.toHaveBeenCalled();
+      expect(sync).not.toHaveBeenCalled();
+    },
+  );
   it('limits first login to the explicitly marked profile endpoint', async () => {
     links.mockResolvedValue([]);
     const auth = token({ email: 'client@example.org' });
@@ -1253,13 +1339,17 @@ describe('AUTH-01 authenticated requests', () => {
         { [session]: now - 40 },
         { [session]: now - 100 },
         { [login]: now - 100 },
-        { iat: now - 100 },
-        { [session]: String(now) },
       ]) {
         await http()
           .get('/users/me')
           .set('Authorization', token({ ...fresh, ...override }))
           .expect(403);
+      }
+      for (const override of [{ iat: now - 100 }, { [session]: String(now) }]) {
+        await http()
+          .get('/users/me')
+          .set('Authorization', token({ ...fresh, ...override }))
+          .expect(401);
       }
       await http()
         .get('/users/me')

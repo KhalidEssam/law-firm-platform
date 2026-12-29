@@ -63,7 +63,7 @@ test('Actions deny missing, malformed or unsupported MFA evidence', () => {
   }
 });
 
-test('application access token uses the original authentication time even after an MFA or token refresh', () => {
+test('application access token uses the original authentication time even after an MFA or token refresh', async () => {
   const login =
     require('../scripts/auth0/linked-login-time').onExecutePostLogin;
   const claims = {};
@@ -75,32 +75,36 @@ test('application access token uses the original authentication time even after 
     },
   };
   const event = {
-    resource_server: { identifier: 'api' },
-    secrets: { API_AUDIENCE: 'api' },
+    resource_server: { identifier: 'urn:target-firm:api' },
+    client: { client_id: 'wnhANeyKCqSEBZQKOtcBmW7wP8v24SOk' },
+    transaction: { protocol: 'oidc-basic-profile' },
+    user: { user_id: 'auth0|fixture' },
     authentication: {
       methods: [{ name: 'mfa', timestamp: '2026-01-02T00:00:00Z' }],
     },
   };
-  login(event, api);
+  await login(event, api);
   assert.deepEqual(claims, {});
   event.authentication.methods.push({
     name: 'federated',
     timestamp: '2026-01-01T00:00:00Z',
   });
-  login(event, api);
+  await login(event, api);
   assert.deepEqual(claims, { 'https://exoln.com/login_at': 1767225600 });
 });
 
-test('login Action uses the original session and fails closed on unbound refreshes', () => {
+test('login Action uses the original session and fails closed on unbound refreshes', async () => {
   const login =
     require('../scripts/auth0/linked-login-time').onExecutePostLogin;
   const session = { id: 'current', created_at: '2026-01-01T00:01:00Z' };
-  const read = (extra) => {
+  const read = async (extra) => {
     const result = {};
-    login(
+    await login(
       {
-        resource_server: { identifier: 'api' },
-        secrets: { API_AUDIENCE: 'api' },
+        resource_server: { identifier: 'urn:target-firm:api' },
+        client: { client_id: 'wnhANeyKCqSEBZQKOtcBmW7wP8v24SOk' },
+        transaction: { protocol: 'oidc-basic-profile' },
+        user: { user_id: 'auth0|fixture' },
         session,
         ...extra,
       },
@@ -114,32 +118,35 @@ test('login Action uses the original session and fails closed on unbound refresh
     );
     return result['https://exoln.com/session_started_at'];
   };
-  assert.equal(read({}), 1767225660);
+  assert.equal(await read({}), 1767225660);
   assert.equal(
-    read({ session: { id: 'current', created_at: 'broken' } }),
+    await read({ session: { id: 'current', created_at: 'broken' } }),
     undefined,
   );
   const refresh = { transaction: { protocol: 'oauth2-refresh-token' } };
-  assert.equal(read(refresh), undefined);
+  assert.equal(await read(refresh), undefined);
   const token = { session_id: 'current', created_at: '2026-01-01T00:00:00Z' };
-  assert.equal(read({ ...refresh, refresh_token: token }), 1767225600);
+  assert.equal(await read({ ...refresh, refresh_token: token }), 1767225600);
   assert.equal(
-    read({
+    await read({
       ...refresh,
       refresh_token: { ...token, created_at: '2026-01-01T01:00:00Z' },
     }),
     1767225660,
   );
   assert.equal(
-    read({ ...refresh, refresh_token: { ...token, session_id: 'other' } }),
+    await read({
+      ...refresh,
+      refresh_token: { ...token, session_id: 'other' },
+    }),
     undefined,
   );
   assert.equal(
-    read({ ...refresh, refresh_token: { ...token, created_at: 'bad' } }),
+    await read({ ...refresh, refresh_token: { ...token, created_at: 'bad' } }),
     undefined,
   );
   assert.equal(
-    read({ ...refresh, refresh_token: token, session: undefined }),
+    await read({ ...refresh, refresh_token: token, session: undefined }),
     undefined,
   );
 });

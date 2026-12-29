@@ -396,8 +396,12 @@ async function identities({ h, db, tokens, ids, get, post, remove }: Checks) {
     where: { userId: ids[who], providerUserId: h.identitySubject },
   });
   const path = root + '/' + added.id;
+  // The login must follow linking and cannot postdate issuance of its JWT.
+  await new Promise((resolve) =>
+    setTimeout(resolve, 1001 - (Date.now() % 1000)),
+  );
   const next = h.sign(h.identitySubject, ['user'], [], {
-    'https://exoln.com/login_at': Math.floor(Date.now() / 1000) + 1,
+    'https://exoln.com/login_at': Math.floor(Date.now() / 1000),
   });
   const promote = await proof(path + '/primary-challenge', {}, next);
   await request(server)

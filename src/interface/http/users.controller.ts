@@ -172,6 +172,7 @@ export class UserController {
     const user = await this.syncAuth0User.execute({
       auth0Id: principal.sub,
       email: principal.email,
+      emailVerified: principal.emailVerified === true,
       username: principal.email,
       roles: [...principal.roles],
     });

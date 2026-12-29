@@ -1,40 +1,37 @@
-// Auth0 post-login Action for ordinary API clients. Preserve the time of
-// authentication across refreshes. Never substitute the current clock.
-exports.onExecutePostLogin = (event, api) => {
-  const audience = event.secrets.API_AUDIENCE;
-  if (!audience || event.resource_server?.identifier !== audience) return;
-  const authentication = new Set([
-    'pwd',
-    'federated',
-    'passkey',
-    'sms',
-    'email',
-  ]);
-  const times = (event.authentication?.methods ?? [])
-    .filter((method) => authentication.has(method.name))
-    .map((method) => Date.parse(method.timestamp))
-    .filter(Number.isFinite);
-  if (times.length)
-    api.accessToken.setCustomClaim(
-      'https://exoln.com/login_at',
-      Math.floor(Math.max(...times) / 1000),
-    );
-  // Never treat refresh time, MFA time or the current clock as a new session.
-  const session = event.session;
-  if (!session?.id || typeof session.created_at !== 'string') return;
-  let started = Date.parse(session.created_at);
-  const refresh = event.refresh_token;
-  if (event.transaction?.protocol === 'oauth2-refresh-token' || refresh) {
-    if (
-      refresh?.session_id !== session.id ||
-      typeof refresh.created_at !== 'string'
-    )
-      return;
-    started = Math.min(started, Date.parse(refresh.created_at));
+exports.onExecutePostLogin = async function(event, api) {
+  const protocol = event.transaction?.protocol;
+  if (
+    event.resource_server?.identifier !== 'urn:target-firm:api' ||
+    event.client?.client_id !== 'wnhANeyKCqSEBZQKOtcBmW7wP8v24SOk' ||
+    !['oidc-basic-profile', 'oauth2-refresh-token'].includes(protocol) ||
+    !event.user?.user_id
+  ) return;
+  const ns = 'https://exoln.com/';
+  // Accept UTC authentication evidence only. The clock is never a fallback.
+  function seconds(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(value)) return 0;
+    const ms = Date.parse(value);
+    if (!(ms > 0 && ms <= Date.now())) return 0;
+    if (new Date(ms).toISOString().slice(0, 19) !== value.slice(0, 19)) return 0;
+    return Math.floor(ms / 1000);
   }
-  if (Number.isFinite(started))
-    api.accessToken.setCustomClaim(
-      'https://exoln.com/session_started_at',
-      Math.floor(started / 1000),
-    );
+  const session = event.session;
+  const refresh = event.refresh_token;
+  let start = seconds(session?.created_at);
+  if (typeof session?.id !== 'string' || !session.id.trim()) start = 0;
+  if (protocol === 'oauth2-refresh-token' || refresh) {
+    if (!start || refresh?.session_id !== session.id) return;
+    start = Math.min(start, seconds(refresh.created_at));
+    if (!start) return;
+  }
+  const primary = ['pwd', 'federated', 'passkey', 'sms', 'email'];
+  const methods = event.authentication?.methods;
+  let login = 0;
+  if (Array.isArray(methods)) {
+    for (const method of methods) {
+      if (primary.includes(method?.name)) login = Math.max(login, seconds(method.timestamp));
+    }
+  }
+  if (login) api.accessToken.setCustomClaim(ns + 'login_at', login);
+  if (start) api.accessToken.setCustomClaim(ns + 'session_started_at', start);
 };
