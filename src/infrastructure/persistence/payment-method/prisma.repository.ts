@@ -2,7 +2,18 @@
 // PAYMENT METHOD PRISMA REPOSITORY
 // Infrastructure Layer - Database Adapter
 // ============================================
-import { Injectable, ConflictException } from '@nestjs/common';
+import {
+  displayLabel,
+  methodEvent,
+  withdraw,
+  verifiedMethod,
+  usableMethod,
+} from '../../../core/application/payment-method/method-policy';
+import {
+  Injectable,
+  ForbiddenException,
+  ConflictException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   IPaymentMethodRepository,
@@ -19,6 +30,7 @@ import {
   PaymentMethodType,
   PaymentMethodTypeEnum,
   PaymentMethodDetailsFactory,
+  expiry,
   PaymentNickname,
   // CardDetails,
 } from '../../../core/domain/payment-method/value-objects/payment-method.vo';
@@ -41,9 +53,9 @@ class PaymentMethodTypeMapper {
     [PaymentMethodTypeEnum.WALLET]: PrismaPaymentMethodType.wallet,
     [PaymentMethodTypeEnum.BANK_TRANSFER]:
       PrismaPaymentMethodType.bank_transfer,
-    [PaymentMethodTypeEnum.GOOGLE_PAY]: PrismaPaymentMethodType.wallet,
-    [PaymentMethodTypeEnum.APPLE_PAY]: PrismaPaymentMethodType.wallet,
-    [PaymentMethodTypeEnum.MADA]: PrismaPaymentMethodType.wallet,
+    [PaymentMethodTypeEnum.GOOGLE_PAY]: PrismaPaymentMethodType.google_pay,
+    [PaymentMethodTypeEnum.APPLE_PAY]: PrismaPaymentMethodType.apple_pay,
+    [PaymentMethodTypeEnum.MADA]: PrismaPaymentMethodType.mada,
   };
 
   private static readonly toDomainMap: Record<
@@ -76,49 +88,123 @@ class PaymentMethodTypeMapper {
 @Injectable()
 export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
   constructor(private readonly prisma: PrismaService) {}
-  private readonly versions = new WeakMap<PaymentMethod, Date | null>();
-
-  async save(paymentMethod: PaymentMethod): Promise<PaymentMethod> {
-    const data = this.toPrisma(paymentMethod);
-
-    const created = await this.prisma.paymentMethod.create({
-      data,
-    });
-
-    return this.toDomain(created);
-  }
-
-  async update(paymentMethod: PaymentMethod): Promise<PaymentMethod> {
-    const data = this.toPrisma(paymentMethod);
-
-    const previous = this.versions.get(paymentMethod);
-    if (previous === undefined)
-      throw new ConflictException('Reload payment method');
-    const userId = paymentMethod.userId.getValue(),
-      id = paymentMethod.id.getValue();
-    data.updatedAt = new Date(
-      Math.max(Date.now(), (previous?.getTime() ?? 0) + 1),
-    );
+  private readonly versions = new WeakMap<PaymentMethod, PrismaPaymentMethod>();
+  async save(method: PaymentMethod) {
+    const data = this.toPrisma(method);
     return this.prisma.$transaction(async (tx) => {
-      if (paymentMethod.isDefault) {
-        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      const created = await tx.paymentMethod.create({
+        data: { ...data, state: 'unverified', isDefault: false },
+      });
+      await methodEvent(tx, created.userId, 'created', {
+        methodId: created.id,
+      });
+      return this.toDomain(created);
+    });
+  }
+  async update(method: PaymentMethod, actorId?: string) {
+    const previous = this.versions.get(method);
+    if (!previous) throw new ConflictException('Reload payment method');
+    const { id, userId, revision } = previous;
+    const data = this.toPrisma(method);
+    const edited = method.credentialsChanged;
+    const revoke = method.isDeleted() || edited || !!previous.deletedAt;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
+      if (
+        actorId &&
+        !(await tx.userRole.findFirst({
+          where: {
+            userId: actorId,
+            deletedAt: null,
+            user: { deletedAt: null, profileStatus: 'active' },
+            role: {
+              name: 'system_admin',
+              deletedAt: null,
+              permissions: {
+                some: {
+                  deletedAt: null,
+                  permission: {
+                    name: 'recover:payment-methods',
+                    deletedAt: null,
+                  },
+                },
+              },
+            },
+          },
+        }))
+      )
+        throw new ForbiddenException();
+      if (method.isDefault) {
+        if (
+          revoke ||
+          !(await tx.paymentMethod.findFirst({
+            where: { id, userId, revision, ...usableMethod() },
+          }))
+        )
+          throw new ConflictException('Payment method unavailable');
         await tx.paymentMethod.updateMany({
           where: { userId, isDefault: true, id: { not: id } },
-          data: { isDefault: false, updatedAt: data.updatedAt },
+          data: {
+            isDefault: false,
+            revision: { increment: 1 },
+            updatedAt: new Date(),
+          },
         });
       }
+      if (revoke) await withdraw(tx, id);
       const result = await tx.paymentMethod.updateMany({
-        where: { id, userId, updatedAt: previous },
-        data,
+        where: { id, userId, revision },
+        data: {
+          ...data,
+          revision: { increment: 1 },
+          updatedAt: new Date(),
+          ...(revoke
+            ? {
+                state:
+                  previous.state === 'unverified' ? 'unverified' : 'revoked',
+                isDefault: false,
+              }
+            : {}),
+        },
       });
       if (result.count !== 1)
         throw new ConflictException('Payment method changed');
+      const kind = actorId
+        ? 'recovered'
+        : method.isDeleted()
+          ? 'removed'
+          : previous.deletedAt
+            ? 'restored'
+            : edited
+              ? 'details_changed'
+              : method.isDefault && !previous.isDefault
+                ? 'default'
+                : previous.isActive !== method.isActive
+                  ? method.isActive
+                    ? 'activated'
+                    : 'deactivated'
+                  : 'updated';
+      await methodEvent(tx, userId, kind, {
+        methodId: id,
+        actorId: actorId ?? userId,
+      });
       return this.toDomain(
         await tx.paymentMethod.findUniqueOrThrow({ where: { id } }),
+        !revoke && method.isVerified,
       );
     });
   }
-
+  private async hydrate(rows: PrismaPaymentMethod[]) {
+    const verified = new Set(
+      (
+        await this.prisma.paymentMethod.findMany({
+          where: { id: { in: rows.map((x) => x.id) }, ...verifiedMethod() },
+          select: { id: true },
+        })
+      ).map((x) => x.id),
+    );
+    return rows.map((row) => this.toDomain(row, verified.has(row.id)));
+  }
   async findById(
     id: PaymentMethodId,
     scope?: { ownerId?: string; includeDeleted?: boolean },
@@ -133,7 +219,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
 
     if (!paymentMethod?.details) return null;
 
-    return this.toDomain(paymentMethod);
+    return (await this.hydrate([paymentMethod]))[0];
   }
 
   async findByUserId(
@@ -159,7 +245,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     ]);
 
     return {
-      data: data.map((pm) => this.toDomain(pm)),
+      data: await this.hydrate(data),
       pagination: this.buildPaginationMeta(page, limit, total),
     };
   }
@@ -169,13 +255,13 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       where: {
         userId: userId.getValue(),
         isDefault: true,
-        deletedAt: null,
+        ...usableMethod(),
       },
     });
 
     if (!paymentMethod) return null;
 
-    return this.toDomain(paymentMethod);
+    return this.toDomain(paymentMethod, true);
   }
 
   async findActiveByUserId(
@@ -205,7 +291,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     ]);
 
     return {
-      data: data.map((pm) => this.toDomain(pm)),
+      data: await this.hydrate(data),
       pagination: this.buildPaginationMeta(page, limit, total),
     };
   }
@@ -236,7 +322,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     ]);
 
     return {
-      data: data.map((pm) => this.toDomain(pm)),
+      data: await this.hydrate(data),
       pagination: this.buildPaginationMeta(page, limit, total),
     };
   }
@@ -257,107 +343,62 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
 
     // This is a simplified version - in production, you'd query JSON fields properly
     // For now, we'll fetch all cards and filter in memory (not ideal for large datasets)
-    const allCards = await this.prisma.paymentMethod.findMany({
-      where: {
-        type: { in: ['credit_card', 'debit_card'] },
-        deletedAt: null,
-      },
-      orderBy: { [sortBy]: sortOrder },
-    });
-
-    // Filter expiring cards
-    const expiringCards = allCards.filter((pm) => {
-      try {
-        const details = pm.details;
-        if (!details || typeof details !== 'object' || Array.isArray(details))
-          return false;
-
-        const detailsObj = details as Record<string, any>;
-        if (!detailsObj.data || typeof detailsObj.data !== 'object')
-          return false;
-
-        const expiryMonth = parseInt(detailsObj.data.expiryMonth);
-        const expiryYear = parseInt(detailsObj.data.expiryYear);
-
-        if (!expiryMonth || !expiryYear) return false;
-
-        const expiryDate = new Date(expiryYear, expiryMonth - 1, 1);
-        const now = new Date();
-
-        return expiryDate > now && expiryDate <= thresholdDate;
-      } catch {
-        return false;
-      }
-    });
-
-    const total = expiringCards.length;
-    const paginatedData = expiringCards.slice(skip, skip + limit);
-
+    const where: Prisma.PaymentMethodWhereInput = {
+      deletedAt: null,
+      type: { in: ['credit_card', 'debit_card'] },
+      expiresAt: { gt: new Date(), lte: thresholdDate },
+    };
+    const [data, total] = await Promise.all([
+      this.prisma.paymentMethod.findMany({
+        where,
+        orderBy: { [sortBy]: sortOrder },
+        skip,
+        take: limit,
+      }),
+      this.prisma.paymentMethod.count({ where }),
+    ]);
     return {
-      data: paginatedData.map((pm) => this.toDomain(pm)),
+      data: await this.hydrate(data),
       pagination: this.buildPaginationMeta(page, limit, total),
     };
   }
-
-  async findAll(
-    filters: PaymentMethodFilters,
-    pagination: PaginationParams,
-  ): Promise<PaginatedResult<PaymentMethod>> {
-    const page = Number(pagination.page) || 1;
-    const limit = Number(pagination.limit) || 10;
-    const skip = (page - 1) * limit;
-    const sortBy = pagination.sortBy || 'createdAt';
-    const sortOrder = pagination.sortOrder || 'desc';
-
-    const where: any = {};
-
-    if (filters.userId) {
-      where.userId = filters.userId;
-    }
-
-    if (filters.type) {
-      if (Array.isArray(filters.type)) {
-        where.type = { in: filters.type };
-      } else {
-        where.type = filters.type;
-      }
-    }
-
-    if (filters.isDefault !== undefined) {
-      where.isDefault = filters.isDefault;
-    }
-
-    if (filters.isVerified !== undefined) {
-      where.details = { path: ['isVerified'], equals: filters.isVerified };
-    }
-
-    if (filters.isActive !== undefined) {
-      where.isActive = filters.isActive;
-    }
-
-    if (filters.createdFrom || filters.createdTo) {
-      where.createdAt = {};
-      if (filters.createdFrom) {
-        where.createdAt.gte = filters.createdFrom;
-      }
-      if (filters.createdTo) {
-        where.createdAt.lte = filters.createdTo;
-      }
-    }
-
-    if (filters.lastUsedFrom || filters.lastUsedTo) {
-      where.lastUsedAt = {};
-      if (filters.lastUsedFrom) {
-        where.lastUsedAt.gte = filters.lastUsedFrom;
-      }
-      if (filters.lastUsedTo) {
-        where.lastUsedAt.lte = filters.lastUsedTo;
-      }
-    }
-
-    // Deleted methods are only available through explicit restoration.
-    where.deletedAt = null;
-
+  private filters(
+    f: PaymentMethodFilters = {},
+  ): Prisma.PaymentMethodWhereInput {
+    return {
+      deletedAt: null,
+      userId: f.userId,
+      isActive: f.isActive,
+      isDefault: f.isDefault,
+      ...(f.type
+        ? {
+            type: {
+              in: (Array.isArray(f.type) ? f.type : [f.type]).map(
+                PaymentMethodTypeMapper.toPrismaFromString,
+              ),
+            },
+          }
+        : {}),
+      ...(f.isVerified === undefined
+        ? {}
+        : f.isVerified
+          ? { AND: verifiedMethod() }
+          : { NOT: verifiedMethod() }),
+      ...(f.lastUsedFrom || f.lastUsedTo
+        ? { lastUsedAt: { gte: f.lastUsedFrom, lte: f.lastUsedTo } }
+        : {}),
+      ...(f.createdFrom || f.createdTo
+        ? { createdAt: { gte: f.createdFrom, lte: f.createdTo } }
+        : {}),
+    };
+  }
+  async findAll(filters: PaymentMethodFilters, pagination: PaginationParams) {
+    const page = Number(pagination.page) || 1,
+      limit = Number(pagination.limit) || 10,
+      skip = (page - 1) * limit,
+      sortBy = pagination.sortBy || 'createdAt',
+      sortOrder = pagination.sortOrder || 'desc';
+    const where = this.filters(filters);
     const [data, total] = await Promise.all([
       this.prisma.paymentMethod.findMany({
         where,
@@ -369,37 +410,37 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     ]);
 
     return {
-      data: data.map((pm) => this.toDomain(pm)),
+      data: await this.hydrate(data),
       pagination: this.buildPaginationMeta(page, limit, total),
     };
   }
 
-  async delete(id: PaymentMethodId): Promise<boolean> {
-    try {
-      await this.prisma.paymentMethod.update({
-        where: { id: id.getValue() },
-        data: {
-          deletedAt: new Date(),
-          isActive: false,
-        },
-      });
-      return true;
-    } catch {
-      return false;
-    }
+  async delete(id: PaymentMethodId) {
+    const method = await this.findById(id);
+    if (!method || method.isDefault) return false;
+    method.softDelete();
+    await this.update(method);
+    return true;
   }
-
-  async hardDelete(id: PaymentMethodId): Promise<boolean> {
-    try {
-      await this.prisma.paymentMethod.delete({
+  async hardDelete(id: PaymentMethodId) {
+    return this.prisma.$transaction(async (tx) => {
+      const method = await tx.paymentMethod.findUnique({
         where: { id: id.getValue() },
       });
+      if (!method) return false;
+      if (
+        method.state !== 'unverified' ||
+        method.isDefault ||
+        (await tx.transactionLog.count({ where: { reference: method.id } }))
+      )
+        throw new ConflictException('Retain financial history');
+      await methodEvent(tx, method.userId, 'purged', { methodId: method.id });
+      await tx.paymentMethod.delete({
+        where: { id: method.id, revision: method.revision },
+      });
       return true;
-    } catch {
-      return false;
-    }
+    });
   }
-
   async exists(id: PaymentMethodId): Promise<boolean> {
     const count = await this.prisma.paymentMethod.count({
       where: { id: id.getValue() },
@@ -412,7 +453,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       where: {
         userId: userId.getValue(),
         isDefault: true,
-        deletedAt: null,
+        ...usableMethod(),
       },
     });
     return count > 0;
@@ -428,152 +469,55 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
   }
 
   async count(filters?: PaymentMethodFilters): Promise<number> {
-    const where: any = { deletedAt: null };
-
-    if (filters?.userId) {
-      where.userId = filters.userId;
-    }
-
-    if (filters?.type) {
-      if (Array.isArray(filters.type)) {
-        where.type = { in: filters.type };
-      } else {
-        where.type = filters.type;
-      }
-    }
-
-    if (filters?.isDefault !== undefined) {
-      where.isDefault = filters.isDefault;
-    }
-
-    if (filters?.isVerified !== undefined) {
-      where.details = { path: ['isVerified'], equals: filters.isVerified };
-    }
-
-    if (filters?.isActive !== undefined) {
-      where.isActive = filters.isActive;
-    }
-
-    return await this.prisma.paymentMethod.count({ where });
+    return this.prisma.paymentMethod.count({ where: this.filters(filters) });
   }
-
   async getStatistics(
     filters?: PaymentMethodFilters,
   ): Promise<PaymentMethodStatistics> {
-    const where: any = {};
-
-    if (filters?.userId) {
-      where.userId = filters.userId;
-    }
-
-    if (filters?.type) {
-      if (Array.isArray(filters.type)) {
-        where.type = { in: filters.type };
-      } else {
-        where.type = filters.type;
-      }
-    }
-
-    const [total, paymentMethods] = await Promise.all([
-      this.prisma.paymentMethod.count({ where }),
-      this.prisma.paymentMethod.findMany({
+    const where = this.filters(filters);
+    const count = (extra: Prisma.PaymentMethodWhereInput) =>
+      this.prisma.paymentMethod.count({ where: { AND: [where, extra] } });
+    const now = new Date();
+    const [
+      total,
+      active,
+      verified,
+      expired,
+      expiringSoon,
+      defaultMethods,
+      groups,
+      failures,
+    ] = await Promise.all([
+      count({}),
+      count({ isActive: true }),
+      count(verifiedMethod(now)),
+      count({ expiresAt: { lte: now } }),
+      count({
+        expiresAt: { gt: now, lte: new Date(now.getTime() + 30 * 86400000) },
+      }),
+      count({ isDefault: true, ...usableMethod(now) }),
+      this.prisma.paymentMethod.groupBy({ where, by: ['type'], _count: true }),
+      this.prisma.paymentMethod.aggregate({
         where,
-        select: {
-          type: true,
-          isActive: true,
-          isDefault: true,
-          deletedAt: true,
-          details: true,
-        },
+        _sum: { failedAttempts: true },
       }),
     ]);
-    const byType: Record<string, number> = {};
-    let active = 0;
-    let inactive = 0;
-    let verified = 0;
-    let unverified = 0;
-    let deleted = 0;
-    let defaultMethods = 0;
-    let totalFailedAttempts = 0;
-    let expiringSoon = 0;
-    let expired = 0;
-
-    const now = new Date();
-    const thirtyDaysFromNow = new Date();
-    thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
-
-    for (const pm of paymentMethods) {
-      // Count by type
-      byType[pm.type] = (byType[pm.type] || 0) + 1;
-
-      // Extract details JSON
-      const details = pm.details as any;
-      const isVerified = details?.isVerified ?? false;
-
-      // Count by status
-      if (pm.isActive) active++;
-      else inactive++;
-
-      if (isVerified) verified++;
-      else unverified++;
-
-      if (pm.deletedAt) deleted++;
-
-      if (pm.isDefault) defaultMethods++;
-
-      // Check expiry for cards
-      if (['credit_card', 'debit_card', 'mada'].includes(pm.type)) {
-        try {
-          const details = pm.details as any;
-          if (details && details.data) {
-            const expiryMonth = parseInt(details.data.expiryMonth);
-            const expiryYear = parseInt(details.data.expiryYear);
-
-            if (expiryMonth && expiryYear) {
-              const expiryDate = new Date(expiryYear, expiryMonth - 1, 1);
-
-              if (expiryDate <= now) {
-                expired++;
-              } else if (expiryDate <= thirtyDaysFromNow) {
-                expiringSoon++;
-              }
-            }
-          }
-        } catch {
-          // Skip invalid data
-        }
-      }
-    }
-
-    // Get total failed attempts from details JSON
-    for (const pm of paymentMethods) {
-      try {
-        const details = pm.details as any;
-        if (details && details.failedAttempts) {
-          totalFailedAttempts += details.failedAttempts;
-        }
-      } catch {
-        // Skip invalid data
-      }
-    }
-
     return {
       total,
-      byType,
+      byType: Object.fromEntries(groups.map((g) => [g.type, g._count])),
       byStatus: {
         active,
-        inactive,
+        inactive: total - active,
         verified,
-        unverified,
-        deleted,
+        unverified: total - verified,
+        deleted: 0,
       },
-      totalFailedAttempts,
+      totalFailedAttempts: failures._sum.failedAttempts ?? 0,
       expiringSoon,
       expired,
       defaultMethods,
     };
   }
-
   async unsetAllDefaultsForUser(userId: UserId): Promise<void> {
     await this.prisma.paymentMethod.updateMany({
       where: {
@@ -599,9 +543,6 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     const enrichedDetails = {
       ...detailsJson,
       nickname: paymentMethod.nickname?.getValue(),
-      isVerified: paymentMethod.isVerified,
-      lastUsedAt: paymentMethod.lastUsedAt?.toISOString(),
-      failedAttempts: paymentMethod.failedAttempts,
     };
 
     return {
@@ -609,6 +550,15 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       userId: paymentMethod.userId.getValue(),
       type: paymentMethod.type.getValue(),
       details: enrichedDetails,
+      expiresAt:
+        detailsJson.type === 'card'
+          ? expiry(
+              (detailsJson.data as { expiryMonth?: string }).expiryMonth,
+              (detailsJson.data as { expiryYear?: string }).expiryYear,
+            )
+          : null,
+      failedAttempts: paymentMethod.failedAttempts,
+      lastUsedAt: paymentMethod.lastUsedAt,
       isDefault: paymentMethod.isDefault,
       isActive: paymentMethod.isActive,
       createdAt: paymentMethod.createdAt,
@@ -617,34 +567,56 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
     };
   }
 
-  private toDomain(prisma: PrismaPaymentMethod): PaymentMethod {
+  private toDomain(
+    prisma: PrismaPaymentMethod,
+    isVerified = false,
+  ): PaymentMethod {
     const type = PaymentMethodType.create(prisma.type);
-    const detailsJson = prisma.details as any;
-    if (!detailsJson) throw new ConflictException('Incomplete payment method');
-
-    // Extract payment method details
-    const details = PaymentMethodDetailsFactory.fromJSON({
-      type: detailsJson.type,
-      data: detailsJson.data,
-    });
-
-    // Extract extra fields stored in details JSON
-    const nickname = detailsJson.nickname
+    const detailsJson = prisma.details as {
+      data?: unknown;
+      nickname?: string;
+    } | null;
+    let details;
+    try {
+      const fields = detailsJson?.data as Record<string, unknown> | undefined;
+      for (const key of [
+        'walletProvider',
+        'bankName',
+        'cardNumber',
+        'accountNumber',
+      ]) {
+        if (fields?.[key] !== undefined && !displayLabel(fields[key], 64))
+          throw new Error('Invalid legacy display metadata');
+      }
+      details = PaymentMethodDetailsFactory.create(
+        prisma.type as PaymentMethodTypeEnum,
+        detailsJson?.data ?? {},
+      );
+    } catch {
+      details = PaymentMethodDetailsFactory.create(
+        prisma.type as PaymentMethodTypeEnum,
+        {},
+      );
+      isVerified = false;
+    }
+    const nickname = displayLabel(detailsJson?.nickname)
       ? PaymentNickname.create(detailsJson.nickname)
       : undefined;
-    const isVerified = detailsJson.isVerified === true;
-    const lastUsedAt = detailsJson.lastUsedAt
-      ? new Date(detailsJson.lastUsedAt)
-      : undefined;
-    const failedAttempts = detailsJson.failedAttempts ?? 0;
-
+    const { failedAttempts } = prisma,
+      lastUsedAt = prisma.lastUsedAt ?? undefined;
     const entity = PaymentMethod.reconstitute({
       id: PaymentMethodId.create(prisma.id),
       userId: UserId.create(prisma.userId),
       type,
       details,
       nickname,
-      isDefault: prisma.isDefault,
+      isDefault: prisma.isDefault && isVerified,
+      verificationState:
+        prisma.expiresAt && prisma.expiresAt <= new Date()
+          ? 'expired'
+          : prisma.state === 'verified' && !isVerified
+            ? 'review'
+            : prisma.state,
       isVerified,
       isActive: prisma.isActive,
       lastUsedAt,
@@ -653,7 +625,7 @@ export class PrismaPaymentMethodRepository implements IPaymentMethodRepository {
       updatedAt: prisma.updatedAt || prisma.createdAt,
       deletedAt: prisma.deletedAt || undefined,
     });
-    this.versions.set(entity, prisma.updatedAt);
+    this.versions.set(entity, prisma);
     return entity;
   }
 

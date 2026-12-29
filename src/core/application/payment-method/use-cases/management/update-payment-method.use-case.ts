@@ -2,7 +2,13 @@
 // UPDATE PAYMENT METHOD USE CASE
 // ============================================
 
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import { displayDetails, displayLabel } from '../../method-policy';
+import {
+  Injectable,
+  BadRequestException,
+  Inject,
+  NotFoundException,
+} from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethod } from '../../../../domain/payment-method/entities/payment-method.entities';
 import {
@@ -38,13 +44,26 @@ export class UpdatePaymentMethodUseCase {
       throw new NotFoundException('Payment method not found');
     }
 
+    if (command.details !== undefined) {
+      if (!paymentMethod.isCard())
+        throw new BadRequestException('Replace this method instead');
+      displayDetails(
+        paymentMethod.type.getValue(),
+        command.details,
+        command.nickname,
+      );
+    }
     if (command.nickname !== undefined) {
+      if (!displayLabel(command.nickname))
+        throw new BadRequestException('Invalid nickname');
       paymentMethod.updateNickname(command.nickname);
     }
 
     // Update card details if provided (for card renewal)
     if (command.details && paymentMethod.isCard()) {
       const newCardDetails = CardDetails.create(command.details);
+      if (newCardDetails.isExpired())
+        throw new BadRequestException('Valid expiry required');
       paymentMethod.updateCardDetails(newCardDetails);
     }
 

@@ -12,7 +12,7 @@ import {
   type RawBodyRequest,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsEnum, IsUUID } from 'class-validator';
+import { IsEnum, IsUUID, IsOptional, Equals } from 'class-validator';
 import { PaymentSource } from '@prisma/client';
 import { Public } from '../../auth/decorators/public.decorator';
 import { LocalGrants } from '../../auth/decorators/local-grants.decorator';
@@ -20,6 +20,7 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import type { AuthorizationActor } from '../../core/application/auth/authorization-actor';
 import { PaymentService } from '../../core/application/payments/payment.service';
 class CheckoutDto {
+  @IsOptional() @Equals('save_card') cardConsent?: 'save_card';
   @IsEnum(PaymentSource) sourceType!: PaymentSource;
   @IsUUID() sourceId!: string;
 }
@@ -33,7 +34,13 @@ export class PaymentsController {
     @Body() data: CheckoutDto,
     @Headers('idempotency-key') key: string,
   ) {
-    return this.service.create(actor, data.sourceType, data.sourceId, key);
+    return this.service.create(
+      actor,
+      data.sourceType,
+      data.sourceId,
+      key,
+      data.cardConsent,
+    );
   }
   @Get('intents/:id')
   @LocalGrants(true)

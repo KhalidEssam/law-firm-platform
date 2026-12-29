@@ -9,6 +9,7 @@ import {
   PaymentMethodType,
   PaymentMethodDetails,
   CardDetails,
+  expiry,
   WalletDetails,
   BankTransferDetails,
   PaymentNickname,
@@ -22,6 +23,7 @@ export interface PaymentMethodProps {
   nickname?: PaymentNickname;
   isDefault: boolean;
   isVerified: boolean;
+  verificationState?: string;
   isActive: boolean;
   lastUsedAt?: Date;
   failedAttempts: number;
@@ -45,6 +47,10 @@ export interface PaymentMethodProps {
  * - Verification required before use
  */
 export class PaymentMethod {
+  private changed = false;
+  get credentialsChanged() {
+    return this.changed;
+  }
   private constructor(private readonly props: PaymentMethodProps) {
     this.validate();
   }
@@ -95,11 +101,6 @@ export class PaymentMethod {
 
   private validate(): void {
     // Card expiration validation
-    if (this.props.details instanceof CardDetails) {
-      if (this.props.details.isExpired()) {
-        throw new Error('Payment method card is expired');
-      }
-    }
 
     // Cannot be default if not verified
     if (this.props.isDefault && !this.props.isVerified) {
@@ -193,20 +194,6 @@ export class PaymentMethod {
    */
   removeDefault(): void {
     this.props.isDefault = false;
-    this.props.updatedAt = new Date();
-  }
-
-  /**
-   * Verify payment method
-   */
-  verify(): void {
-    if (this.props.isVerified) {
-      throw new Error('Payment method is already verified');
-    }
-
-    // Reset failed attempts on successful verification
-    this.props.isVerified = true;
-    this.props.failedAttempts = 0;
     this.props.updatedAt = new Date();
   }
 
@@ -305,6 +292,7 @@ export class PaymentMethod {
       throw new Error('Cannot update to expired card');
     }
 
+    this.changed = true;
     this.props.details = newDetails;
     this.props.isVerified = false; // Require re-verification
     this.props.isDefault = false;
@@ -322,6 +310,7 @@ export class PaymentMethod {
     }
 
     this.props.isActive = false;
+    this.props.isVerified = false;
     this.props.deletedAt = new Date();
     this.props.updatedAt = new Date();
   }
@@ -335,6 +324,8 @@ export class PaymentMethod {
     }
 
     if (this.props.failedAttempts >= 3) throw new Error('Recovery required');
+    this.props.isVerified = false;
+    this.props.isDefault = false;
     this.props.deletedAt = undefined;
     this.props.isActive = true;
     this.props.updatedAt = new Date();
@@ -371,11 +362,8 @@ export class PaymentMethod {
 
     if (!data.expiryMonth || !data.expiryYear) return false;
 
-    const expiryDate = new Date(
-      parseInt(data.expiryYear),
-      parseInt(data.expiryMonth) - 1,
-      1,
-    );
+    const expiryDate = expiry(data.expiryMonth, data.expiryYear);
+    if (!expiryDate) return false;
 
     const thirtyDaysFromNow = new Date();
     thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
@@ -468,6 +456,7 @@ export class PaymentMethod {
       maskedDetails: this.getMaskedDetails(),
       isDefault: this.props.isDefault,
       isVerified: this.props.isVerified,
+      verificationState: this.props.verificationState,
       isActive: this.props.isActive,
       canBeUsed: this.canBeUsed(),
       isExpiringSoon: this.isExpiringSoon(),

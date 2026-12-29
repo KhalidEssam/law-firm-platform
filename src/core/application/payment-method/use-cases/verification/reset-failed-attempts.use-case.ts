@@ -39,8 +39,10 @@ export class ResetFailedAttemptsUseCase {
 
     paymentMethod.resetFailedAttempts();
 
-    if (!paymentMethod.isActive) paymentMethod.activate();
-    const updated = await this.repository.update(paymentMethod);
+    const updated = await this.repository.update(
+      paymentMethod,
+      command.actor.userId,
+    );
     return {
       id: updated.id.getValue(),
       failedAttempts: updated.failedAttempts,

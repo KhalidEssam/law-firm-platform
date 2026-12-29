@@ -66,7 +66,10 @@ export interface PaymentMethodStatistics {
 export interface IPaymentMethodRepository {
   save(paymentMethod: PaymentMethod): Promise<PaymentMethod>;
 
-  update(paymentMethod: PaymentMethod): Promise<PaymentMethod>;
+  update(
+    paymentMethod: PaymentMethod,
+    actorId?: string,
+  ): Promise<PaymentMethod>;
 
   findById(
     id: PaymentMethodId,

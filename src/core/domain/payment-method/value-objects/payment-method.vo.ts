@@ -1,3 +1,14 @@
+export function expiry(month?: string, year?: string) {
+  if (
+    !month ||
+    !year ||
+    !/^(0?[1-9]|1[012])$/.test(month) ||
+    !/^20\d\d$/.test(year)
+  )
+    return null;
+  return new Date(Date.UTC(Number(year), Number(month), 1));
+}
+
 // ============================================
 // PAYMENT METHOD VALUE OBJECTS - ALL IN ONE
 // Domain Layer - Immutable Value Objects
@@ -132,7 +143,6 @@ export interface CardDetailsData {
   brand?: string; // visa, mastercard, amex, mada
   bankName?: string;
   issuerCountry?: string;
-  token?: string; // Tokenized card from payment gateway
 }
 
 export class CardDetails {
@@ -152,23 +162,12 @@ export class CardDetails {
     }
 
     // Validate expiry month
-    if (this.data.expiryMonth) {
-      const month = parseInt(this.data.expiryMonth);
-      if (month < 1 || month > 12) {
-        throw new Error('Invalid expiry month');
-      }
-    }
+    if (
+      (this.data.expiryMonth || this.data.expiryYear) &&
+      !expiry(this.data.expiryMonth, this.data.expiryYear)
+    )
+      throw new Error('Invalid expiry');
 
-    // Validate expiry year
-    if (this.data.expiryYear) {
-      const year = parseInt(this.data.expiryYear);
-      const currentYear = new Date().getFullYear();
-      if (year < currentYear || year > currentYear + 20) {
-        throw new Error('Invalid expiry year');
-      }
-    }
-
-    // Validate card holder name
     if (this.data.cardHolderName) {
       if (
         this.data.cardHolderName.length < 2 ||
@@ -203,16 +202,10 @@ export class CardDetails {
   }
 
   isExpired(): boolean {
-    if (!this.data.expiryMonth || !this.data.expiryYear) return false;
-
-    const now = new Date();
-    const expiryDate = new Date(
-      parseInt(this.data.expiryYear),
-      parseInt(this.data.expiryMonth) - 1,
-      1,
+    return (
+      (expiry(this.data.expiryMonth, this.data.expiryYear)?.getTime() ?? 0) <=
+      Date.now()
     );
-
-    return expiryDate < now;
   }
 
   getExpiryString(): string {

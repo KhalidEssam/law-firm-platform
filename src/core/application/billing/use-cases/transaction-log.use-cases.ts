@@ -76,11 +76,13 @@ export class CreateWalletTopupUseCase {
     return this.access.write(actor, 'transaction.topup', async (db) => {
       const userId = selfId(actor, dto.userId);
       await requireSource(db, 'payment_method', dto.paymentMethodId, userId);
+      if (dto.currency !== undefined && dto.currency !== CurrencyEnum.EGP)
+        throw new BadRequestException('Saved card requires EGP');
       const transaction = TransactionLog.createWalletTopup({
         userId,
         amount: Money.create({
           amount: dto.amount,
-          currency: dto.currency ?? CurrencyEnum.SAR,
+          currency: CurrencyEnum.EGP,
         }),
         reference: dto.paymentMethodId,
         metadata: {

@@ -81,6 +81,8 @@ export async function payments(c: Checks) {
     if (tamper) body.obj.amount_cents++;
     return client.post('/payments/webhooks/paymob').query({ hmac }).send(body);
   }
+  const priorOrders = g.orders.size,
+    firstOrder = 100 + priorOrders;
   const first = await payment(),
     key = randomUUID();
   await client
@@ -107,19 +109,33 @@ export async function payments(c: Checks) {
   assert.equal(replay.body.clientSecret, undefined);
   await start(first).expect(409);
   await start(randomUUID(), key).expect(409);
-  assert.equal(g.orders.size, 1);
+  assert.equal(g.orders.size, priorOrders + 1);
   await client.get(url + '/' + intent).expect(401);
   await client
     .get(url + '/' + intent)
     .set('Authorization', tokens.other)
     .expect(404);
-  await notify(100, '', true).expect(401);
-  assert.equal(await db.paymentProviderEvent.count(), 0);
-  await notify(100).expect(202);
-  await notify(100).expect(202);
-  assert.equal(await db.paymentProviderEvent.count(), 1);
-  const t = g.transaction(100);
-  g.answers.set(100, { ...t, is_auth: true, is_standalone_payment: false });
+  await notify(firstOrder, '', true).expect(401);
+  assert.equal(
+    await db.paymentProviderEvent.count({
+      where: { orderId: String(firstOrder) },
+    }),
+    0,
+  );
+  await notify(firstOrder).expect(202);
+  await notify(firstOrder).expect(202);
+  assert.equal(
+    await db.paymentProviderEvent.count({
+      where: { orderId: String(firstOrder) },
+    }),
+    1,
+  );
+  const t = g.transaction(firstOrder);
+  g.answers.set(firstOrder, {
+    ...t,
+    is_auth: true,
+    is_standalone_payment: false,
+  });
   await worker.run();
   const state = async (id: string) =>
     (await db.paymentIntent.findUniqueOrThrow({ where: { id } })).state;
@@ -128,9 +144,9 @@ export async function payments(c: Checks) {
     await db.paymentSettlement.count({ where: { intentId: intent } }),
     0,
   );
-  g.answers.set(100, t);
+  g.answers.set(firstOrder, t);
   g.failDelivery = true;
-  await notify(100, '1').expect(202);
+  await notify(firstOrder, '1').expect(202);
   await worker.run();
   assert.equal(await state(intent), 'settled');
   const receipt = await client
@@ -152,19 +168,30 @@ export async function payments(c: Checks) {
     (await db.membership.findUniqueOrThrow({ where: { id: m.id } })).isActive,
     m.isActive,
   );
-  assert.equal(g.deliveries.size, 0);
+  const delivery = await db.paymentOutbox.findFirstOrThrow({
+    where: { settlementId: settlement.id },
+  });
+  assert.equal(g.deliveries.has(delivery.id), false);
+  assert.equal(delivery.deliveredAt, null);
   g.failDelivery = false;
   await db.paymentOutbox.updateMany({ data: { nextCheck: new Date(0) } });
-  await notify(100, '2').expect(202);
+  await notify(firstOrder, '2').expect(202);
   await worker.run();
-  assert.equal(g.deliveries.size, 1);
+  assert.equal(g.deliveries.has(delivery.id), true);
   assert.equal(
     await db.transactionLog.count({ where: { reference: first } }),
     1,
   );
-  assert.equal(await db.paymentOutbox.count(), 1);
-  g.answers.set(100, { ...t, is_refunded: true, refunded_amount_cents: 100 });
-  await notify(100, '3').expect(202);
+  assert.equal(
+    await db.paymentOutbox.count({ where: { settlementId: settlement.id } }),
+    1,
+  );
+  g.answers.set(firstOrder, {
+    ...t,
+    is_refunded: true,
+    refunded_amount_cents: 100,
+  });
+  await notify(firstOrder, '3').expect(202);
   await worker.run();
   assert.equal(await state(intent), 'reconciliation_required');
   assert.equal(

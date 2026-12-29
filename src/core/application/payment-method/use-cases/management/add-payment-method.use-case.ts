@@ -2,6 +2,7 @@
 // ADD PAYMENT METHOD USE CASE
 // ============================================
 
+import { displayDetails } from '../../method-policy';
 import { Injectable, Inject, BadRequestException } from '@nestjs/common';
 import { type IPaymentMethodRepository } from '../../../../domain/payment-method/port/payment-method.repository';
 import { PaymentMethod } from '../../../../domain/payment-method/entities/payment-method.entities';
@@ -33,6 +34,7 @@ export class AddPaymentMethodUseCase {
         'Verify the payment method before choosing it as default',
       );
     const userId = UserId.create(command.userId);
+    displayDetails(command.type, command.details, command.nickname);
     const type = PaymentMethodType.create(command.type);
 
     // Create payment method details based on type

@@ -34,7 +34,7 @@ async function authorizeFixtures(c: Checks) {
   assert.deepEqual(repeat.before, repeat.after);
 }
 test(
-  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03 via signed JWTs and PostgreSQL',
+  'AUTH-04, ACCESS-01 through ACCESS-04 DOC-01/02/03 and FIN-01/02/03/04 via signed JWTs and PostgreSQL',
   { timeout: 220000 },
   async () => {
     await database(process.argv.includes('--local-rollback'), async (db) => {
@@ -47,11 +47,16 @@ test(
         if (
           !process.argv.includes('--provider-only') &&
           !process.argv.includes('--entitlements-only') &&
+          !process.argv.includes('--methods-only') &&
           !process.argv.includes('--payments-only') &&
           !process.argv.includes('--document-only')
         )
           await c.denials();
         await authorizeFixtures(c);
+        if (process.argv.includes('--methods-only')) {
+          await financialAccess(c);
+          return;
+        }
         if (process.argv.includes('--entitlements-only')) {
           await entitlements(c);
           return;
@@ -380,21 +385,10 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   await patch('staff', invoices + '/' + (await issue()).id + '/paid');
   await patch('staff', invoices + '/' + (await issue()).id + '/overdue');
   await remove('staff', invoices + '/' + (await issue()).id);
-  const card = await db.paymentMethod.create({
-    data: { userId: ids.owner, type: 'wallet', isActive: true },
+  const card = await db.paymentMethod.findFirstOrThrow({
+    where: { userId: ids.owner, state: 'verified', isDefault: true },
   });
   const method = '/payment-methods/' + card.id;
-  await get('other', method, 404);
-  await db.paymentMethod.update({
-    where: { id: card.id },
-    data: {
-      details: {
-        type: 'wallet',
-        isVerified: true,
-        data: { walletId: 'owned' },
-      },
-    },
-  });
   await get('owner', method);
   await get('other', method, 404);
   const request = await db.serviceRequest.create({
@@ -420,7 +414,14 @@ async function billing(c: Checks, m: Awaited<ReturnType<typeof memberships>>) {
   });
   const sub = (await post('staff', tx + '/subscription', subscription))
     .transaction;
+  await post(
+    'owner',
+    tx + '/wallet-topup',
+    { ...wallet, currency: 'SAR' },
+    400,
+  );
   const top = (await post('owner', tx + '/wallet-topup', wallet)).transaction;
+  assert.equal(top.currency, 'EGP');
   const paid = (await post('owner', tx + '/service-payment', service))
     .transaction;
   await patch('staff', tx + '/' + top.id + '/failed');

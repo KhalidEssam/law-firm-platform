@@ -11,6 +11,29 @@ export interface LogContext {
   [key: string]: any;
 }
 
+// The callback contains a token, and rejected requests can still contain card data.
+export const paymentRedactions = [
+  '',
+  'req.',
+  'message.',
+  'message.req.',
+].flatMap((prefix) =>
+  [
+    'body',
+    'rawBody',
+    'query.hmac',
+    'details',
+    'obj',
+    'providerTokenId',
+    'fingerprint',
+    'clientSecret',
+    'cardNumber',
+    'cvv',
+    'accountNumber',
+    'token',
+  ].map((field) => prefix + field),
+);
+
 @Injectable({ scope: Scope.TRANSIENT })
 export class PinoLoggerService implements LoggerService {
   private logger: Logger;
@@ -80,11 +103,7 @@ export class PinoLoggerService implements LoggerService {
           '*.phoneNumber',
           '*.ssn',
           '*.creditCard',
-          'body.password',
-          'body.email',
-          'body.phoneNumber',
-          'req.body.password',
-          'req.body.email',
+          ...paymentRedactions,
           'req.headers.authorization',
         ],
         censor: '[REDACTED]',

@@ -7,6 +7,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsString,
   IsObject,
+  IsEmpty,
+  MaxLength,
   IsOptional,
   IsBoolean,
   IsNumber,
@@ -15,113 +17,26 @@ import {
   Max,
   IsDateString,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Type, Transform } from 'class-transformer';
 
 // ============================================
 // ADD PAYMENT METHOD
 // ============================================
 
 export class CardDetailsDto {
-  @ApiProperty({ example: '1234', description: 'Last 4 digits of card' })
-  @IsString()
-  @IsOptional()
-  cardNumber?: string;
-
-  @ApiProperty({ example: 'John Doe' })
-  @IsString()
-  @IsOptional()
-  cardHolderName?: string;
-
-  @ApiProperty({ example: '12' })
-  @IsString()
-  @IsOptional()
-  expiryMonth?: string;
-
-  @ApiProperty({ example: '2025' })
-  @IsString()
-  @IsOptional()
-  expiryYear?: string;
-
-  @ApiProperty({ example: 'visa', description: 'Card brand' })
-  @IsString()
-  @IsOptional()
-  brand?: string;
-
-  @ApiProperty({ example: 'Al Rajhi Bank' })
-  @IsString()
-  @IsOptional()
-  bankName?: string;
-
-  @ApiProperty({ example: 'SA' })
-  @IsString()
-  @IsOptional()
-  issuerCountry?: string;
-
-  @ApiProperty({ example: 'tok_abc123' })
-  @IsString()
-  @IsOptional()
-  token?: string;
+  @IsOptional() @IsString() cardNumber?: string;
+  @IsOptional() @IsString() brand?: string;
+  @IsOptional() @IsString() expiryMonth?: string;
+  @IsOptional() @IsString() expiryYear?: string;
 }
-
 export class WalletDetailsDto {
-  @ApiProperty({ example: 'stc_pay' })
-  @IsString()
-  @IsOptional()
-  walletProvider?: string;
-
-  @ApiProperty({ example: 'wallet_123' })
-  @IsString()
-  @IsOptional()
-  walletId?: string;
-
-  @ApiProperty({ example: '+966501234567' })
-  @IsString()
-  @IsOptional()
-  phoneNumber?: string;
-
-  @ApiProperty({ example: 'user@example.com' })
-  @IsString()
-  @IsOptional()
-  email?: string;
-
-  @ApiProperty({ example: true })
-  @IsBoolean()
-  @IsOptional()
-  verified?: boolean;
+  @IsOptional() @IsString() walletId?: string;
+  @IsOptional() @IsString() walletProvider?: string;
 }
-
 export class BankTransferDetailsDto {
-  @ApiProperty({ example: 'John Doe' })
-  @IsString()
-  @IsOptional()
-  accountHolderName?: string;
-
-  @ApiProperty({ example: '1234', description: 'Last 4 digits' })
-  @IsString()
-  @IsOptional()
-  accountNumber?: string;
-
-  @ApiProperty({ example: 'Al Rajhi Bank' })
-  @IsString()
-  @IsOptional()
-  bankName?: string;
-
-  @ApiProperty({ example: '80' })
-  @IsString()
-  @IsOptional()
-  bankCode?: string;
-
-  @ApiProperty({ example: 'SA0380000000608010167519' })
-  @IsString()
-  @IsOptional()
-  iban?: string;
-
-  @ApiProperty({ example: 'RJHISARI' })
-  @IsString()
-  @IsOptional()
-  swiftCode?: string;
+  @IsOptional() @IsString() accountNumber?: string;
+  @IsOptional() @IsString() bankName?: string;
 }
-
 export class AddPaymentMethodDto {
   @ApiProperty({
     example: 'credit_card',
@@ -145,6 +60,7 @@ export class AddPaymentMethodDto {
   @ApiPropertyOptional({ example: 'My Visa Card' })
   @IsString()
   @IsOptional()
+  @MaxLength(50)
   nickname?: string;
 
   @ApiPropertyOptional({ example: false })
@@ -161,6 +77,7 @@ export class UpdatePaymentMethodDto {
   @ApiPropertyOptional({ example: 'My Primary Card' })
   @IsString()
   @IsOptional()
+  @MaxLength(50)
   nickname?: string;
 
   // @ApiPropertyOptional({ type: 'object', description: 'Updated card details (for card renewal)' })
@@ -174,10 +91,8 @@ export class UpdatePaymentMethodDto {
 // ============================================
 
 export class VerifyPaymentMethodDto {
-  @ApiPropertyOptional({ example: '123456' })
-  @IsString()
-  @IsOptional()
-  verificationCode?: string;
+  @IsEmpty()
+  verificationCode?: never;
 }
 
 // ============================================
@@ -199,7 +114,9 @@ export class GetMyPaymentMethodsDto {
   })
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'false' ? false : obj[key] === 'true' ? true : obj[key],
+  )
   includeInactive?: boolean;
 
   @ApiPropertyOptional({ example: 1, default: 1 })
@@ -237,6 +154,8 @@ export class GetMyPaymentMethodsDto {
 // ============================================
 
 export class ListPaymentMethodsDto {
+  @IsOptional() @IsDateString() lastUsedFrom?: string;
+  @IsOptional() @IsDateString() lastUsedTo?: string;
   @ApiPropertyOptional({ example: 'user-uuid-123' })
   @IsString()
   @IsOptional()
@@ -261,19 +180,25 @@ export class ListPaymentMethodsDto {
   @ApiPropertyOptional({ example: true })
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'false' ? false : obj[key] === 'true' ? true : obj[key],
+  )
   isDefault?: boolean;
 
   @ApiPropertyOptional({ example: true })
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'false' ? false : obj[key] === 'true' ? true : obj[key],
+  )
   isVerified?: boolean;
 
   @ApiPropertyOptional({ example: true })
   @IsBoolean()
   @IsOptional()
-  @Type(() => Boolean)
+  @Transform(({ obj, key }) =>
+    obj[key] === 'false' ? false : obj[key] === 'true' ? true : obj[key],
+  )
   isActive?: boolean;
 
   @ApiPropertyOptional({ example: 'visa' })

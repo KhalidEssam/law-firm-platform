@@ -32,9 +32,11 @@ export async function fingerprint(
   beforeFinance = false,
   beforeEntitlements = false,
   beforeRefunds = false,
+  beforeMethods = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter((t) => !beforeMethods || !/^PaymentMethod.+/.test(t))
     .filter((t) => !beforeRefunds || t !== 'RefundEvent')
     .filter(
       (t) =>
@@ -101,6 +103,8 @@ export async function database(
           const sql = readFileSync(join(root, name, 'migration.sql'), 'utf8');
           if (name.endsWith('_document_history'))
             await rehearseHistory(client, sql);
+          if (name.endsWith('_fin04_methods'))
+            await rehearseMethods(client, sql);
           await client.query(sql);
         }
       } finally {
@@ -169,6 +173,11 @@ export async function database(
         { ready: boolean }[]
       >`SELECT to_regclass('"RefundEvent"') IS NOT NULL AS ready`
     )[0].ready;
+    const methodsPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"PaymentMethodEvent"') IS NOT NULL AS ready`
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
@@ -177,6 +186,7 @@ export async function database(
       financePending,
       entitlementsPending,
       refundPending,
+      methodsPending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -276,6 +286,20 @@ export async function database(
               .filter(Boolean))
               await tx.$executeRawUnsafe(statement);
           }
+          if (methodsPending) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261230100000_fin04_methods/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(/;(?=(?:[^$]*\$fin\$[^$]*\$fin\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter(Boolean))
+              await tx.$executeRawUnsafe(statement);
+          }
           const scoped = new Proxy(tx, {
             get(target, key) {
               if (key === '$transaction')
@@ -320,6 +344,7 @@ export async function database(
         financePending,
         entitlementsPending,
         refundPending,
+        methodsPending,
       ),
       before,
     );
@@ -586,5 +611,25 @@ async function rehearsePayments(tx: Prisma.TransactionClient) {
     .filter(Boolean)) {
     if (!statement.includes('ALTER TYPE "Currency" ADD VALUE'))
       await tx.$executeRawUnsafe(statement);
+  }
+}
+
+async function rehearseMethods(client: Client, sql: string) {
+  await client.query('BEGIN');
+  try {
+    await client.query(`INSERT INTO "User" (id,email,username,"updatedAt") VALUES ('legacy-card','legacy-card@example.invalid','fixture',now());
+ INSERT INTO "PaymentMethod"(id,"userId",type,"isActive","isDefault",details)
+ SELECT n::text,'legacy-card','credit_card',true,true,'{"isVerified":true}'::jsonb FROM generate_series(1,2) n`);
+    await client.query(sql);
+    const result = await client.query(
+      `SELECT count(*)::int AS n FROM "PaymentMethod" WHERE state='legacy' AND NOT "isDefault"`,
+    );
+    assert.equal(result.rows[0].n, 2);
+    assert.equal(
+      (await client.query('SELECT * FROM "PaymentMethodEvent"')).rowCount,
+      2,
+    );
+  } finally {
+    await client.query('ROLLBACK');
   }
 }

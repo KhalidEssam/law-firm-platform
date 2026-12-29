@@ -12,9 +12,11 @@ import { isUUID } from 'class-validator';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   requireActiveActor,
+  requirePermission,
   type AuthorizationActor,
 } from '../auth/authorization-actor';
 import { GATEWAY, type Gateway } from '../../domain/payments/gateway';
+import { CardVerificationService } from '../payment-method/card-verification.service';
 import { snapshot } from './payment-source';
 
 export function enabled(gateway: Gateway | null): gateway is Gateway {
@@ -39,17 +41,30 @@ function view(intent: PaymentIntent) {
 export class PaymentService {
   constructor(
     private readonly db: PrismaService,
+    private readonly cards: CardVerificationService,
     @Inject(GATEWAY) private readonly gateway: Gateway | null,
   ) {}
   async get(actor: AuthorizationActor, id: string) {
     requireActiveActor(actor);
     const intent = await this.db.paymentIntent.findFirst({
       where: { id, userId: actor.userId },
-      include: { settlement: { select: { id: true } } },
+      include: {
+        settlement: { select: { id: true } },
+        attempts: {
+          select: {
+            cardConsent: {
+              select: {
+                verification: { select: { state: true, methodId: true } },
+              },
+            },
+          },
+        },
+      },
     });
     if (!intent) throw new NotFoundException();
     return {
       ...view(intent),
+      cardVerification: intent.attempts[0]?.cardConsent?.verification,
       settlementReference:
         intent.state === 'settled' ? intent.settlement?.id : undefined,
     };
@@ -59,22 +74,35 @@ export class PaymentService {
     sourceType: PaymentSource,
     sourceId: string,
     requestKey: string,
+    cardConsent?: 'save_card',
   ) {
     requireActiveActor(actor);
+    if (cardConsent !== undefined)
+      requirePermission(
+        actor,
+        ['subscriber', 'partner', 'platform', 'admin'],
+        'write:payment-methods',
+      );
     if (!isUUID(requestKey, '4'))
       throw new BadRequestException('A UUID v4 Idempotency-Key is required');
     const gateway = this.gateway;
     if (!enabled(gateway)) throw new ServiceUnavailableException();
+    if (
+      cardConsent !== undefined &&
+      (cardConsent !== 'save_card' || !gateway.vault || !gateway.verifyToken)
+    )
+      throw new BadRequestException('Card saving unavailable');
     const { userId } = actor;
     const replay = async () => {
       const existing = await this.db.paymentAttempt.findUnique({
         where: { userId_requestKey: { userId, requestKey } },
-        include: { intent: true },
+        include: { intent: true, cardConsent: true },
       });
       if (!existing) return;
       if (
         existing.intent.sourceType !== sourceType ||
-        existing.intent.sourceId !== sourceId
+        existing.intent.sourceId !== sourceId ||
+        existing.cardConsent?.scope !== cardConsent
       )
         throw new ConflictException('Key already used');
       return view(existing.intent);
@@ -102,6 +130,22 @@ export class PaymentService {
             data: {
               userId,
               requestKey,
+              ...(cardConsent
+                ? {
+                    cardConsent: {
+                      create: {
+                        scope: cardConsent,
+                        userId,
+                        verification: {
+                          create: {
+                            expiresAt: new Date(Date.now() + 86400000),
+                            delivery: { create: {} },
+                          },
+                        },
+                      },
+                    },
+                  }
+                : {}),
               ...gateway.account,
               nextCheck: new Date(Date.now() + 120000),
               intent: {
@@ -137,6 +181,7 @@ export class PaymentService {
     // Never retry a remote creation on an ambiguous timeout.
     try {
       const checkout = await gateway.createCheckout({
+        ...(cardConsent ? { saveCardFor: userId } : {}),
         amountMinor: attempt.intent.amountMinor,
         currency: attempt.intent.currency,
         reference: attempt.id,
@@ -163,6 +208,16 @@ export class PaymentService {
   async receive(raw: Buffer | undefined, signature: string) {
     if (!enabled(this.gateway)) throw new ServiceUnavailableException();
     if (!raw) throw new UnauthorizedException();
+    let noticeToken;
+    try {
+      noticeToken = this.gateway.verifyToken?.(raw, signature);
+    } catch {
+      throw new UnauthorizedException();
+    }
+    if (noticeToken) {
+      await this.cards.receive(noticeToken);
+      return { accepted: true };
+    }
     let event: ReturnType<Gateway['verifyWebhook']>;
     try {
       event = this.gateway.verifyWebhook(raw, signature);

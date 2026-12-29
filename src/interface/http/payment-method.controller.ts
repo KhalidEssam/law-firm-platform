@@ -164,7 +164,7 @@ export class PaymentMethodController {
   @Permissions('verify:payment-methods')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Confirm payment method verification (system only)',
+    summary: 'Recheck saved card evidence (system only)',
   })
   @ApiResponse({
     status: 503,
@@ -341,6 +341,8 @@ export class PaymentMethodController {
         isVerified: query.isVerified,
         isActive: query.isActive,
         searchTerm: query.searchTerm,
+        lastUsedFrom: query.lastUsedFrom,
+        lastUsedTo: query.lastUsedTo,
         createdFrom: query.createdFrom,
         createdTo: query.createdTo,
       },
@@ -417,10 +419,12 @@ export class PaymentMethodController {
   @ApiOperation({ summary: 'Mark payment method as used (Internal)' })
   @ApiResponse({ status: 204, description: 'Payment method marked as used' })
   async markAsUsed(
+    @Body('eventId') eventId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ): Promise<void> {
     await this.markPaymentMethodAsUsedUseCase.execute({
+      eventId,
       paymentMethodId: id,
       actor: user,
     });
@@ -435,12 +439,12 @@ export class PaymentMethodController {
   async recordFailedAttempt(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body('reason') reason?: string,
+    @Body('eventId') eventId: string,
   ): Promise<any> {
     return await this.recordFailedPaymentAttemptUseCase.execute({
       paymentMethodId: id,
       actor: user,
-      reason,
+      eventId,
     });
   }
 }

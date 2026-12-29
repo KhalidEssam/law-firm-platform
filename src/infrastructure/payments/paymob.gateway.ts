@@ -1,25 +1,30 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   type Gateway,
+  type CardVault,
   type Evidence,
 } from '../../core/domain/payments/gateway';
 
 // An authenticated test transport must query Paymob independently of the callback.
 // No production credentials, HTTP transport or provider registration in this build.
 export interface PaymobSandbox {
-  intention(data: {
-    amount: number;
-    currency: 'EGP';
-    payment_methods: number[];
-    special_reference: string;
-    notification_url: string;
-    billing_data: {
-      first_name: string;
-      last_name: string;
-      email: string;
-      phone_number: string;
-    };
-  }): Promise<unknown>;
+  vault?: CardVault;
+  intention(
+    data: {
+      amount: number;
+      currency: 'EGP';
+      payment_methods: number[];
+      special_reference: string;
+      notification_url: string;
+      billing_data: {
+        first_name: string;
+        last_name: string;
+        email: string;
+        phone_number: string;
+      };
+    },
+    saveCardFor?: string,
+  ): Promise<unknown>;
   inquire(orderId: string, transactionId?: string): Promise<unknown>;
 }
 type Fields = Record<string, unknown>;
@@ -101,18 +106,70 @@ export class PaymobGateway implements Gateway {
     )
       throw Error('Invalid EGP amount');
     const result = fields(
-      await this.transport.intention({
-        amount: Number(input.amountMinor),
-        currency: 'EGP',
-        payment_methods: [Number(this.account.integrationId)],
-        special_reference: input.reference,
-        notification_url: this.config.notificationUrl,
-        billing_data: this.config.billing,
-      }),
+      await this.transport.intention(
+        {
+          amount: Number(input.amountMinor),
+          currency: 'EGP',
+          payment_methods: [Number(this.account.integrationId)],
+          special_reference: input.reference,
+          notification_url: this.config.notificationUrl,
+          billing_data: this.config.billing,
+        },
+        input.saveCardFor,
+      ),
     );
     return {
       orderId: id(result.intention_order_id),
       clientSecret: str(result.client_secret),
+    };
+  }
+  get vault() {
+    return this.transport.vault;
+  }
+  verifyToken(raw: Buffer, signature: string) {
+    if (
+      !raw.length ||
+      raw.length > 65536 ||
+      typeof signature !== 'string' ||
+      !/^[a-f0-9]{128}$/i.test(signature)
+    )
+      throw Error('Invalid callback');
+    const body = fields(JSON.parse(raw.toString('utf8')));
+    if (body.type !== 'TOKEN') return null;
+    const t = fields(body.obj);
+    const orderId = id(t.order_id),
+      providerTokenId = id(t.id),
+      merchant = id(t.merchant_id),
+      pan = str(t.masked_pan),
+      token = str(t.token);
+    const canonical = [
+      str(t.card_subtype),
+      str(t.created_at),
+      str(t.email),
+      providerTokenId,
+      pan,
+      merchant,
+      orderId,
+      token,
+    ].join('');
+    const mac = createHmac('sha512', this.config.hmac)
+      .update(canonical)
+      .digest();
+    if (
+      !timingSafeEqual(mac, Buffer.from(signature, 'hex')) ||
+      merchant !== this.account.merchant ||
+      !/^([xX* -]+)\d{4}$/.test(pan)
+    )
+      throw Error('Invalid card notice');
+    // The test vault retains the credential. Persist only non-chargeable identifiers.
+    return {
+      orderId,
+      providerTokenId,
+      lastFour: pan.slice(-4),
+      fingerprint: createHmac('sha256', this.config.hmac)
+        .update('card:' + token)
+        .digest('hex'),
+      eventKey: createHash('sha256').update(mac).digest('hex'),
     };
   }
   verifyWebhook(raw: Buffer, signature: string) {

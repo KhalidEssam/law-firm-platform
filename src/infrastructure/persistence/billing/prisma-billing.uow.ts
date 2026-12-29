@@ -1,3 +1,4 @@
+import { usableMethod } from '../../../core/application/payment-method/method-policy';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -44,6 +45,14 @@ class PrismaBillingTransaction
   async lockSource(kind: BillingSource, id: string, ownerId?: string) {
     // Only invoice staff may look up an unscoped membership. Every other source requires its payer.
     if (!id || (!ownerId && kind !== 'membership')) return false;
+    if (kind === 'payment_method') {
+      await this.db
+        .$queryRaw`SELECT id FROM "PaymentMethod" WHERE id=${id} AND "userId"=${ownerId} FOR SHARE`;
+      return !!(await this.db.paymentMethod.findFirst({
+        where: { id, userId: ownerId, ...usableMethod() },
+        select: { id: true },
+      }));
+    }
     const tables = {
       consultation: Prisma.sql`"ConsultationRequest"`,
       legal_opinion: Prisma.sql`"LegalOpinionRequest"`,
@@ -53,9 +62,7 @@ class PrismaBillingTransaction
     const source =
       kind === 'membership'
         ? Prisma.sql`SELECT id FROM "Membership" WHERE id=${id} ${ownerId === undefined ? Prisma.empty : Prisma.sql`AND "userId"=${ownerId}`}`
-        : kind === 'payment_method'
-          ? Prisma.sql`SELECT id FROM "PaymentMethod" WHERE id=${id} AND "userId"=${ownerId} AND "isActive" AND "deletedAt" IS NULL AND "details"->'isVerified' = 'true'::jsonb AND COALESCE("details"->'failedAttempts', '0'::jsonb) IN ('0'::jsonb,'1'::jsonb,'2'::jsonb)`
-          : Prisma.sql`SELECT id FROM ${tables[kind]} WHERE id=${id} AND "subscriberId"=${ownerId} AND "deletedAt" IS NULL`;
+        : Prisma.sql`SELECT id FROM ${tables[kind]} WHERE id=${id} AND "subscriberId"=${ownerId} AND "deletedAt" IS NULL`;
     const rows = await this.db.$queryRaw<{ id: string }[]>`${source} FOR SHARE`;
     return rows.length === 1;
   }

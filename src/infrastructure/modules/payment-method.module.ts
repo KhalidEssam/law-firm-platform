@@ -3,6 +3,7 @@
 // Module Registration with All Dependencies
 // ============================================
 
+import { PaymentsModule } from './payments.module';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../prisma/prisma.module';
 
@@ -35,7 +36,7 @@ import {
 } from '../../core/application/payment-method/use-cases/payment-method.use-cases';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, PaymentsModule],
   controllers: [PaymentMethodController],
   providers: [
     // Repository

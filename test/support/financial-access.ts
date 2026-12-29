@@ -1,3 +1,4 @@
+import { savedCards } from './saved-cards';
 import { approvedPublicRoutes } from '../../src/auth/public-routes';
 import assert from 'node:assert/strict';
 import { RequestMethod } from '@nestjs/common';
@@ -57,6 +58,7 @@ export async function financialAccess(c: Checks) {
       }
   });
   assert.equal(endpoints.size, 36);
+  await savedCards(c);
   await paymentMethods(c);
   await reporting(c);
   const covered = new Set(
@@ -65,41 +67,28 @@ export async function financialAccess(c: Checks) {
       .map((m) => m.route),
   );
   const closed = [...endpoints].filter((k) => !covered.has(k));
-  assert.deepEqual(closed, ['POST /payment-methods/:id/verify']);
+  assert.deepEqual(closed, []);
   console.log(
     'ACCESS-01 public allowlist',
     approvedPublicRoutes.length,
     'protected additions',
     endpoints.size,
-    'gateway disabled',
+    'uncovered',
     closed,
   );
 }
 
-async function paymentMethods({
-  db,
-  ids,
-  post,
-  get,
-  put,
-  remove,
-  unchanged,
-}: Checks) {
+async function paymentMethods({ post, get, put, remove, unchanged }: Checks) {
   const root = '/payment-methods';
   const body = { type: 'wallet', details: { walletId: 'private-wallet' } };
-  const original = await db.paymentMethod.create({
-    data: {
-      userId: ids.owner,
-      type: 'wallet',
-      isActive: true,
-      isDefault: true,
-      details: {
-        type: 'wallet',
-        data: { walletId: 'existing' },
-        isVerified: true,
-      },
-    },
-  });
+  const original = await get('owner', root + '/my-default');
+  for (const details of [
+    { token: 'forged' },
+    { cvv: '111' },
+    { cardNumber: '0000000000000000' },
+    { isVerified: true },
+  ])
+    await post('owner', root, { type: 'credit_card', details }, 400);
   const created = await post('owner', root, body);
   assert.equal(created.isVerified, false);
   assert.equal(created.details, undefined);
@@ -107,6 +96,7 @@ async function paymentMethods({
   await unchanged(async () => {
     await post('owner', root, { ...body, setAsDefault: true }, 400);
     await post('owner', path + '/set-default', {}, 400);
+    await post('admin', path + '/verify', {}, 403);
     for (const action of [
       'verify',
       'reset-failed-attempts',
@@ -118,7 +108,7 @@ async function paymentMethods({
       'operator',
       path + '/verify',
       { verificationCode: '123456' },
-      503,
+      400,
     );
     await post(
       'owner',
@@ -142,34 +132,8 @@ async function paymentMethods({
   await get('owner', path, 404);
   await post('owner', path + '/restore');
   await get('owner', path);
-  await db.paymentMethod.update({
-    where: { id: created.id },
-    data: { details: { type: 'wallet', data: body.details, isVerified: true } },
-  });
-  await post('owner', path + '/set-default');
-  assert.equal(
-    await db.paymentMethod.count({
-      where: { userId: ids.owner, isDefault: true },
-    }),
-    1,
-  );
-  assert.equal((await get('owner', root + '/my-default')).id, created.id);
-  await post('operator', path + '/mark-as-used');
-  for (let i = 1; i <= 3; i++)
-    assert.equal(
-      (await post('operator', path + '/record-failed-attempt')).failedAttempts,
-      i,
-    );
-  await unchanged(async () => {
-    await post('owner', path + '/activate', {}, 403);
-    await post('owner', path + '/reset-failed-attempts', {}, 403);
-    await post('owner', path + '/set-default', {}, 400);
-    await post('platform', path + '/record-failed-attempt', {}, 403);
-  });
-  assert.equal(
-    (await post('staff', path + '/reset-failed-attempts')).failedAttempts,
-    0,
-  );
+  await post('owner', path + '/set-default', {}, 400);
+  assert.equal((await get('owner', root + '/my-default')).id, original.id);
   for (const url of [root + '/my-methods', path])
     assert.ok(
       !JSON.stringify(await get('owner', url)).includes('private-wallet'),

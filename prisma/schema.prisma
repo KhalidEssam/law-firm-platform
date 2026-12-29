@@ -711,7 +711,87 @@ model MembershipCouponRedemption {
   @@index([membershipId])
 }
 
+enum MethodState {
+  legacy
+  unverified
+  pending
+  verified
+  failed
+  expired
+  revoked
+  review
+}
+
+model PaymentMethodConsent {
+  attemptId String @id
+  attempt PaymentAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict)
+  userId String
+  scope String
+  createdAt DateTime @default(now())
+  withdrawnAt DateTime?
+  verification PaymentMethodVerification?
+}
+
+model PaymentMethodVerification {
+  attemptId String @id
+  consent PaymentMethodConsent @relation(fields:[attemptId],references:[attemptId],onDelete:Restrict)
+  state MethodState @default(pending)
+  methodId String? @unique
+  method PaymentMethod? @relation(fields:[methodId],references:[id],onDelete:Restrict)
+  token PaymentMethodToken?
+  delivery PaymentMethodDelivery?
+  expiresAt DateTime
+  verifiedAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model PaymentMethodToken {
+  attemptId String @id
+  verification PaymentMethodVerification @relation(fields:[attemptId],references:[attemptId],onDelete:Restrict)
+  provider String
+  environment String
+  merchant String
+  integrationId String
+  providerTokenId String
+  fingerprint String
+  eventKey String @unique
+  lastFour String
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+
+  @@unique([provider, environment, merchant, providerTokenId])
+  @@unique([provider, environment, merchant, fingerprint])
+}
+
+model PaymentMethodDelivery {
+  attemptId String @id
+  verification PaymentMethodVerification @relation(fields:[attemptId],references:[attemptId],onDelete:Restrict)
+  nextCheck DateTime? @default(now())
+  attempts Int @default(0)
+  @@index([nextCheck])
+}
+
+model PaymentMethodEvent {
+  id String @id @default(uuid())
+  userId String
+  actorId String
+  methodId String?
+  attemptId String?
+  kind String
+  eventKey String? @unique
+  createdAt DateTime @default(now())
+  @@index([methodId,createdAt])
+}
+
 model PaymentMethod {
+  verification PaymentMethodVerification?
+  state MethodState @default(legacy)
+  expiresAt DateTime?
+  lastUsedAt DateTime?
+  failedAttempts Int @default(0)
+  revision Int @default(0)
+  @@index([state,expiresAt])
+  @@index([userId,lastUsedAt])
   id        String            @id @default(uuid())
   userId    String
   type      PaymentMethodType
@@ -2347,6 +2427,7 @@ model PaymentIntent {
 }
 
 model PaymentAttempt {
+  cardConsent PaymentMethodConsent?
   id             String                  @id @default(uuid())
   intentId       String
   intent         PaymentIntent           @relation(fields: [intentId], references: [id], onDelete: Restrict)

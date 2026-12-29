@@ -36,7 +36,10 @@ export interface Evidence extends Account {
 }
 export interface Gateway {
   readonly account: Account;
+  readonly vault?: CardVault;
+  verifyToken?(raw: Buffer, signature: string): CardNotice | null;
   createCheckout(input: {
+    saveCardFor?: string;
     reference: string;
     amountMinor: bigint;
     currency: string;
@@ -67,4 +70,30 @@ export function minor(amount: number, currency: string): bigint | null {
   )
     return null;
   return BigInt(scaled.toFixed(0));
+}
+
+export interface CardNotice {
+  orderId: string;
+  providerTokenId: string;
+  lastFour: string;
+  fingerprint: string;
+  eventKey: string;
+}
+export interface CardProof extends CardNotice, Account {
+  customerId: string;
+  reference: string;
+  transactionId: string;
+  type: 'credit_card' | 'debit_card';
+  expiryMonth: string;
+  expiryYear: string;
+  active: boolean;
+}
+export interface MethodOutcome extends Account {
+  providerTokenId: string;
+  eventId: string;
+  outcome: 'used' | 'failed';
+}
+export interface CardVault {
+  lookup(orderId: string, providerTokenId: string): Promise<CardProof | null>;
+  outcome(eventId: string): Promise<MethodOutcome | null>;
 }
