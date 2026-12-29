@@ -100,18 +100,22 @@ export async function startApp(
     roles: string[],
     permissions: string[],
     extra: Record<string, unknown> = {},
+    options: { issuer?: string; audience?: string; expiresIn?: number } = {},
   ) =>
     'Bearer ' +
-    jwt.sign({
-      sub,
-      ...(sub === 'worker@clients'
-        ? { azp: 'worker', gty: 'client-credentials' }
-        : { azp: 'web', 'https://exoln.com/roles': roles }),
-      scope: ['openid', ...permissions].join(' '),
-      permissions,
-      'https://exoln.com/login_at': Math.floor(Date.now() / 1000) - 5,
-      ...extra,
-    });
+    jwt.sign(
+      {
+        sub,
+        ...(sub === 'worker@clients'
+          ? { azp: 'worker', gty: 'client-credentials' }
+          : { azp: 'web', 'https://exoln.com/roles': roles }),
+        scope: ['openid', ...permissions].join(' '),
+        permissions,
+        'https://exoln.com/login_at': Math.floor(Date.now() / 1000) - 5,
+        ...extra,
+      },
+      options,
+    );
   const effects: { name: string; payload: unknown }[] = [];
   const sender = {
     fail: false,

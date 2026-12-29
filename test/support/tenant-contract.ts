@@ -6,8 +6,27 @@ import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import type { Harness } from './authenticated-test-app';
 import type { JwtPayload } from '../../src/auth/types/authenticated-user.types';
+import { delegated } from './staging-plan';
 
-export const delegated = 'read:support-tickets';
+// Call only after Passport has verified the exact bearer. Never print its claims.
+function evidence(
+  token: string,
+  expected?: { subject: string; clientId: string },
+) {
+  const claims = new JwtService().decode<JwtPayload>(token.slice(7));
+  assert.ok(claims['https://exoln.com/login_at']);
+  assert.ok(claims['https://exoln.com/session_started_at']);
+  if (expected) {
+    assert.ok(
+      claims.sub === expected.subject && claims.azp === expected.clientId,
+    );
+    assert.ok(claims['https://exoln.com/email_verified'] === true);
+    assert.deepEqual(claims['https://exoln.com/roles'], ['user']);
+    assert.deepEqual(claims.permissions, [delegated]);
+    assert.ok(claims.scope?.split(' ').includes(delegated));
+  }
+  return claims;
+}
 
 // Both test issuers pass through the actual Nest Passport/JWKS path.
 // All account activation and revocation below is confined to test databases.
@@ -17,6 +36,9 @@ export async function tenantContract(
   access: string,
   refreshed: string,
   idToken: string,
+  afterRevocation: () => Promise<string>,
+  expected?: { subject: string; clientId: string },
+  insufficient: string[] = [],
 ) {
   const api = request(h.app.getHttpServer() as Server);
   const get = async (path: string, bearer: string, status: number) => {
@@ -32,11 +54,11 @@ export async function tenantContract(
       );
   };
   await get('/users/me', idToken, 401);
+  const before = await db.user.count();
   await get('/users/me', access, 200);
-  // Read claims only after the API verified this exact token.
-  const claims = new JwtService().decode<JwtPayload>(access.slice(7));
-  assert.ok(claims['https://exoln.com/login_at']);
-  assert.ok(claims['https://exoln.com/session_started_at']);
+  const claims = evidence(access, expected);
+  await get('/users/me', access, 200);
+  assert.equal(await db.user.count(), before + 1);
   const link = await db.userIdentity.findUniqueOrThrow({
     where: {
       issuer_providerUserId: { issuer: claims.iss, providerUserId: claims.sub },
@@ -44,6 +66,7 @@ export async function tenantContract(
     include: { user: { include: { roles: { include: { role: true } } } } },
   });
   const userId = link.userId;
+  assert.equal(await db.userIdentity.count({ where: { userId } }), 1);
   assert.equal(link.user.profileStatus, 'pending');
   assert.deepEqual(
     link.user.roles.map((r) => r.role.name),
@@ -57,6 +80,7 @@ export async function tenantContract(
   await get('/users/me/identities', access, 200);
   const tickets = '/support-tickets/user/' + userId;
   await get(tickets, access, 200);
+  for (const token of insufficient) await get(tickets, token, 403);
   const other = await db.user.create({
     data: {
       username: randomUUID(),
@@ -66,19 +90,24 @@ export async function tenantContract(
   });
   await get('/support-tickets/user/' + other.id, access, 404);
   await get(tickets, refreshed, 200);
-  const refresh = new JwtService().decode<JwtPayload>(refreshed.slice(7));
+  const refresh = evidence(refreshed, expected);
   assert.ok(refresh.sub === claims.sub && refresh.iss === claims.iss);
   for (const name of [
     'https://exoln.com/session_started_at',
     'https://exoln.com/login_at',
   ] as const)
-    assert.ok(refresh[name] && refresh[name] <= claims[name]!);
+    assert.ok(refresh[name] === claims[name]);
   await db.userRole.updateMany({
     where: { userId },
     data: { deletedAt: new Date() },
   });
   await get('/users/me/identities', access, 403);
   await get(tickets, refreshed, 403);
+  const latest = await afterRevocation();
+  await get(tickets, latest, 403);
+  // A permission loss in a different principal must not satisfy this check.
+  const revoked = evidence(latest, expected);
+  assert.ok(revoked.sub === claims.sub && revoked.iss === claims.iss);
   await get('/users/me', access, 403);
   assert.equal(
     await db.userRole.count({ where: { userId, deletedAt: null } }),
@@ -87,29 +116,53 @@ export async function tenantContract(
 }
 
 export async function localTenantContract(db: PrismaClient, h: Harness) {
-  const sub = 'auth0|' + randomUUID();
-  const seconds = Math.floor(Date.now() / 1000) - 5;
-  const extra = {
-    'https://exoln.com/email': randomUUID() + '@example.test',
-    'https://exoln.com/email_verified': true,
-    'https://exoln.com/session_started_at': seconds,
-    'https://exoln.com/login_at': seconds,
-  };
-  const mint = (options: Record<string, unknown>) =>
-    h.sign(sub, ['user', 'system_admin'], [delegated], {
-      ...extra,
-      ...options,
-    });
-  await tenantContract(
-    db,
-    h,
-    mint({}),
-    mint({ gty: 'refresh_token' }),
-    mint({ azp: 'management' }),
-  );
   const api = request(h.app.getHttpServer() as Server);
-  // A newly announced kid must trigger another JWKS fetch, then reach local revocation.
-  await api.get('/users/me').set('Authorization', h.rotate(sub)).expect(403);
+  for (const provider of ['auth0', 'google-oauth2']) {
+    const sub = provider + '|' + randomUUID();
+    const seconds = Math.floor(Date.now() / 1000) - 5;
+    const extra = {
+      'https://exoln.com/email': randomUUID() + '@example.test',
+      'https://exoln.com/email_verified': true,
+      'https://exoln.com/session_started_at': seconds,
+      'https://exoln.com/login_at': seconds,
+    };
+    // Exercise both the least-privileged hosted contract and a local excess-role fixture.
+    const minimal = provider === 'google-oauth2';
+    const mint = (options: Record<string, unknown>) =>
+      h.sign(sub, minimal ? ['user'] : ['user', 'system_admin'], [delegated], {
+        ...extra,
+        ...options,
+      });
+    for (const options of [
+      { issuer: 'https://other.invalid/' },
+      { audience: 'another-api' },
+      { expiresIn: -1 },
+    ]) {
+      await api
+        .get('/users/me')
+        .set(
+          'Authorization',
+          h.sign(sub, ['user'], [delegated], extra, options),
+        )
+        .expect(401);
+    }
+    await api
+      .get('/users/me')
+      .set('Authorization', mint({ azp: 'management' }))
+      .expect(401);
+    await tenantContract(
+      db,
+      h,
+      mint({}),
+      mint({ gty: 'refresh_token' }),
+      h.sign(sub, ['user'], [], extra, { audience: 'web' }),
+      () => Promise.resolve(mint({ gty: 'refresh_token', jti: randomUUID() })),
+      minimal ? { subject: sub, clientId: 'web' } : undefined,
+      [mint({ scope: 'openid' }), mint({ permissions: [] })],
+    );
+    // A newly announced kid must trigger another JWKS fetch, then reach local revocation.
+    await api.get('/users/me').set('Authorization', h.rotate(sub)).expect(403);
+  }
   await api
     .get('/users/me')
     .set(

@@ -3,39 +3,23 @@ import { startApp } from './support/authenticated-test-app';
 // Interactive, isolated staging only. No token files, Management API writes or shared callbacks.
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { auth0Config } from '../src/config/auth0';
-import { delegated, tenantContract } from './support/tenant-contract';
+import { tenantContract } from './support/tenant-contract';
+import { origin, redirect, scope, stagingConfig } from './support/staging-plan';
+import { parseCallback, withRotation } from './support/staging-flow';
 
-const origin = 'http://127.0.0.1:47861';
-const redirect = origin + '/callback';
+let stage = 'staging issuer and Native client preflight';
 async function run() {
-  const domain = process.env.AUTH0_STAGING_DOMAIN;
-  const clientId = process.env.AUTH0_STAGING_CLIENT_ID;
-  if (
-    !domain ||
-    !clientId ||
-    !/^https:\/\/[a-z0-9-]+-staging(?:-[a-z0-9]+)?\.eu\.auth0\.com$/.test(
-      domain,
-    )
-  ) {
-    console.error(
-      'An isolated EU staging origin and its PKCE client are required.',
-    );
-    process.exitCode = 1;
-    return;
-  }
-  const { issuer, audience } = auth0Config({
-    AUTH0_DOMAIN: domain,
-    AUTH0_ALLOWED_CLIENT_IDS: clientId,
-    AUTH0_AUDIENCE: 'urn:target-firm:api',
-  });
-  if (clientId.includes(',')) throw new Error();
+  const { domain, clientId, issuer, audience } = stagingConfig(process.env);
+  const mode = process.argv[2] ?? '--interactive';
+  if (!['--interactive', '--fresh', '--sso'].includes(mode)) throw new Error();
+  stage = 'loopback PKCE sign-in';
   const oidc = await import('openid-client');
   const config = new oidc.Configuration(
     {
       issuer,
       authorization_endpoint: issuer + 'authorize',
       token_endpoint: issuer + 'oauth/token',
+      revocation_endpoint: issuer + 'oauth/revoke',
       jwks_uri: issuer + '.well-known/jwks.json',
     },
     clientId,
@@ -48,7 +32,9 @@ async function run() {
     state = oidc.randomState(),
     nonce = oidc.randomNonce();
   const authorize = oidc.buildAuthorizationUrl(config, {
-    scope: 'openid email offline_access ' + delegated,
+    scope,
+    ...(mode === '--fresh' ? { prompt: 'login', max_age: '0' } : {}),
+    ...(mode === '--sso' ? { prompt: 'none' } : {}),
     response_type: 'code',
     audience,
     state,
@@ -77,12 +63,14 @@ async function run() {
           return res.writeHead(400).end();
         if (req.url === '/start')
           return res.writeHead(302, { Location: authorize.href }).end();
-        const url = new URL(origin + (req.url ?? ''));
-        if (
-          url.pathname !== '/callback' ||
-          url.searchParams.get('state') !== state
-        )
-          return res.writeHead(400).end();
+        const url = parseCallback(req.url ?? '', state);
+        if (url === null) {
+          reject(new Error('Authorization declined or interaction required'));
+          return res
+            .writeHead(400)
+            .end('Sign-in failed. Check the verification process.');
+        }
+        if (!url) return res.writeHead(400).end();
         res
           .writeHead(200, { 'Content-Type': 'text/plain' })
           .end(
@@ -95,36 +83,55 @@ async function run() {
     server.close();
     server.closeAllConnections();
   }
+  stage = 'authorization code exchange and signed ID token';
   const first = await oidc.authorizationCodeGrant(config, callback, {
     pkceCodeVerifier: pkce,
     expectedState: state,
     expectedNonce: nonce,
     idTokenExpected: true,
+    ...(mode === '--fresh' ? { maxAge: 0 } : {}),
   });
-  if (!first.id_token || !first.refresh_token) throw new Error();
-  const renewed = await oidc.refreshTokenGrant(config, first.refresh_token);
-  // Staging identity data only reaches this process and a newly created disposable cluster.
-  await database(false, async (db) => {
-    const h = await startApp(db, { domain, clientId });
-    try {
-      await tenantContract(
-        db,
-        h,
-        'Bearer ' + first.access_token,
-        'Bearer ' + renewed.access_token,
-        'Bearer ' + first.id_token,
-      );
-    } finally {
-      await h.close();
-    }
-  });
+  stage = 'refresh rotation';
+  await withRotation(
+    first,
+    (token) => oidc.refreshTokenGrant(config, token),
+    async (renewed, afterRevocation) => {
+      const subject = first.claims()?.sub;
+      if (!first.id_token || !subject) throw new Error();
+      stage = 'NestJS JWKS, Action evidence and disposable PostgreSQL';
+      await database(false, async (db) => {
+        const h = await startApp(db, { domain, clientId });
+        try {
+          await tenantContract(
+            db,
+            h,
+            'Bearer ' + first.access_token,
+            renewed,
+            'Bearer ' + first.id_token,
+            afterRevocation,
+            { subject, clientId },
+          );
+        } finally {
+          await h.close();
+        }
+      });
+    },
+    async (token) => {
+      const previous = stage;
+      stage = 'refresh token cleanup (review disposable grant manually)';
+      await oidc.tokenRevocation(config, token, {
+        token_type_hint: 'refresh_token',
+      });
+      stage = previous;
+    },
+  );
   console.log(
     'Hosted staging access, refresh, ID-token rejection and local authorization passed.',
   );
 }
 void run().catch(() => {
   console.error(
-    'Staging verification failed. Check PKCE, grants, Actions, session evidence and disposable PostgreSQL.',
+    'Staging verification stopped at ' + stage + '. No hosted pass recorded.',
   );
   process.exitCode = 1;
 });
