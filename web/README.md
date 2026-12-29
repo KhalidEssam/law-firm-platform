@@ -4,7 +4,9 @@ The Next.js App Router site covers the seven frontend milestones in the [page an
 
 ## Public deployment
 
-[Target firm LLC on Cloudflare Workers](https://target-firm-web.khaledesam384.workers.dev/) serves the public site with Auth0 hosted sign-in and the catalog fallback. The signed-in landing screen keeps private records and workspace access disabled until the law-firm API is connected. It uses the Next.js server through [OpenNext](https://opennext.js.org/cloudflare/get-started) for language switching, routing and access checks. The Worker uses encrypted environment bindings for authentication.
+[Target firm LLC on Cloudflare Workers](https://target-firm.rwaq.app/) serves the public site with Auth0 hosted sign-in and the catalog fallback. The signed-in landing screen keeps private records and workspace access disabled until the law-firm API is connected. It uses the Next.js server through [OpenNext](https://opennext.js.org/cloudflare/get-started) for language switching, routing and access checks. The Worker uses encrypted environment bindings for authentication.
+
+Cloudflare serves `target-firm.rwaq.app` as a Worker Custom Domain. The old Workers address redirects page links to the custom domain. Start a new login on the custom domain if you previously used the old address.
 
 Deploy manually from `web/` on the `web/target-firm` branch using Node 22 and a Wrangler account with access to `target-firm-web`. Build from a clean checkout without local environment files. Stop any local Next server using this build directory before rebuilding.
 
@@ -14,7 +16,7 @@ npm run build:worker
 npm run preview:worker
 ```
 
-Check the local Worker URL in a second terminal with `node tests/check-deployment.mjs http://127.0.0.1:8787`. After checking the bundle and stopping the preview, run `npm run deploy` to publish it. Verify the hosted login release with `node tests/check-deployment.mjs https://target-firm-web.khaledesam384.workers.dev https://rwaq.eu.auth0.com`. A GitHub push alone does not deploy.
+Check the local Worker URL in a second terminal with `node tests/check-deployment.mjs http://127.0.0.1:8787`. After checking the bundle and stopping the preview, run `npm run deploy` to publish it. Verify the hosted login release with `node tests/check-deployment.mjs https://target-firm.rwaq.app https://rwaq.eu.auth0.com`. A GitHub push alone does not deploy.
 
 The Worker disables the loopback API fallback. To integrate a live API later, configure its HTTPS origin and the [identity settings](docs/AUTHENTICATION.md) in Cloudflare. Keep credentials in Worker secrets. Remove the identity-only mode binding only when the API accepts the correct issuer and audience. Update the smoke checks when enabling those services.
 

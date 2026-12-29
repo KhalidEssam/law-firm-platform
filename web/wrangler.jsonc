@@ -1,18 +1,25 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "target-firm-web",
-  "main": ".open-next/worker.js",
+  "main": "worker.mjs",
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "target-firm.rwaq.app",
+      "custom_domain": true,
+      "zone_name": "rwaq.app",
+    },
+  ],
   "preview_urls": false,
   "keep_vars": true,
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
   },
   "services": [
-    { "binding": "WORKER_SELF_REFERENCE", "service": "target-firm-web" }
+    { "binding": "WORKER_SELF_REFERENCE", "service": "target-firm-web" },
   ],
-  "vars": { "DISABLE_LOCAL_API_FALLBACK": "true" }
+  "vars": { "DISABLE_LOCAL_API_FALLBACK": "true" },
 }
