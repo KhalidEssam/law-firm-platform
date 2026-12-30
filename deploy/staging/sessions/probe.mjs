@@ -148,6 +148,13 @@ async function main() {
     ['DELETE', S + '/other'],
     ['PATCH', S + '/current'],
     ['POST', '/billing/refunds'],
+    ['POST', '/onboarding/review'],
+    ['POST', '/onboarding/profile'],
+    ['GET', '/onboarding/current?userId=2'],
+    ['GET', '/onboarding/current/'],
+    ['GET', '/onboarding/mobile/send'],
+    ['PATCH', '/onboarding/current'],
+    ['POST', '/onboarding/register'],
   ])
     await check(method, path, 404);
   for (const headers of [
@@ -157,6 +164,24 @@ async function main() {
   ])
     await check('POST', S + '/start', 401, { headers });
   await check('GET', S + '/current', 401);
+  const local = process.env.TARGET_ONBOARDING_MODE === 'local';
+  const restricted = 'ob1_' + randomBytes(32).toString('base64url');
+  await check('GET', S + '/current', 401, { token: restricted });
+  await check('GET', '/onboarding/current', local ? 401 : 404, {
+    token: restricted,
+  });
+  await check('POST', '/onboarding/register', local ? 401 : 404, {
+    body: { confirm: true },
+  });
+  if (local) {
+    await check('POST', '/onboarding/register', 400, {
+      body: { confirm: true, role: 'admin' },
+    });
+    await check('POST', '/onboarding/submit', 401, {
+      body: { confirm: true },
+      headers: { 'x-session-bff': 'wrong' },
+    });
+  }
   const oversized = await send('POST', S + '/callback', {
     body: { code: 'x'.repeat(9000) },
   });

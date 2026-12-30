@@ -76,7 +76,7 @@ export class SessionOidc {
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
     }).href;
   }
-  async exchange(input: LoginReturn, started: Date) {
+  async exchange(input: LoginReturn, started: Date, enroll = false) {
     try {
       const { config, oidc } = await this.client();
       const { state, browser, code } = input;
@@ -117,6 +117,18 @@ export class SessionOidc {
         },
       );
       const user = verifiedClaims(payload, tenant);
+      // Reject unexpected claims before canonicalization can discard them.
+      const suppliedRoles = payload['https://exoln.com/roles'];
+      if (
+        enroll &&
+        (!Array.isArray(suppliedRoles) ||
+          suppliedRoles.some((role) => role !== 'user') ||
+          !Array.isArray(payload.permissions) ||
+          payload.permissions.some(
+            (permission) => permission !== 'read:support-tickets',
+          ))
+      )
+        throw new Error();
       if (
         user.kind !== 'human' ||
         payload.gty === 'refresh_token' ||

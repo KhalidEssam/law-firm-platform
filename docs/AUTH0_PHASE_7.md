@@ -56,11 +56,13 @@
   transport are implemented locally. Hosted verification remains open.
 - [ ] **7F.** [Browser-to-database integration](AUTH0_PHASE_7F.md) runs
   locally with a synthetic issuer. Hosted verification remains open.
-- [ ] **7G–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
+- [ ] **7G.** [Customer onboarding and provisioning](AUTH0_PHASE_7G.md)
+  runs only with the local simulator. Keep open for isolated hosted verification.
+- [ ] **7H–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
   prerequisite before registering isolated callback and logout URLs or
   activating API sessions. Keep account provisioning, mobile verification,
   management writes, payments and private resources disabled on this preview.
-  Reassess gateway, egress and database permissions separately before onboarding.
+  Review gateway, egress and database permissions again before any hosted rollout.
 
 ## 7C · Isolated token verification
 

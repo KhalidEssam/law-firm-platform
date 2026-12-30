@@ -5,13 +5,17 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 
-const browser = process.argv[2] === '--browser';
+const onboarding = process.argv[2] === '--onboarding';
+const browser = onboarding || process.argv[2] === '--browser';
 if (process.argv.length !== (browser ? 4 : 2))
-  throw new Error('Usage: node rehearse.mjs [--browser <path-to-web>]');
+  throw new Error(
+    'Usage: node rehearse.mjs [--browser|--onboarding <path-to-web>]',
+  );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const hex = () => randomBytes(32).toString('hex');
-const project = (browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
+const project =
+  (onboarding ? 'tf7g-' : browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
 const settings = {
   STAGING_IMAGE: 'target-firm-api:phase7e-local',
   POSTGRES_PASSWORD: hex(),
@@ -20,8 +24,11 @@ const settings = {
   SESSION_CLIENT_ID: hex().slice(0, 32),
   SESSION_CLIENT_SECRET: hex(),
   SESSION_BFF_KEY: hex(),
+  LOCAL_OTP_SECRET: hex(),
 };
 const env = { ...process.env, ...settings, COMPOSE_DISABLE_ENV_FILE: '1' };
+env.TARGET_ONBOARDING_MODE = onboarding ? 'local' : 'disabled';
+env.ENABLE_ENROLLMENT = String(onboarding);
 for (const k of [
   'COMPOSE_FILE',
   'COMPOSE_PROFILES',
@@ -32,7 +39,7 @@ for (const k of [
 const clean = (text) =>
   Object.values(settings)
     .reduce((s, k) => s.replaceAll(k, '[redacted]'), text)
-    .replace(/DETAIL:.*|tf1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
+    .replace(/DETAIL:.*|(?:ob|tf)1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
 function run(cmd, args, input) {
   const r = spawnSync(cmd, args, {
     env,
@@ -102,6 +109,10 @@ try {
   console.log('Starting local disposable project', project);
   dc('up', '-d', '--wait', '--wait-timeout', '130', 'gateway', 'private');
   publicChecks();
+  assert.equal(
+    (await fetch('http://127.0.0.1:18087/onboarding/current')).status,
+    404,
+  );
   assert.equal(
     (await fetch('http://127.0.0.1:18087/sessions/current')).status,
     404,
@@ -231,6 +242,9 @@ try {
   for (const marker of [
     settings.SESSION_BFF_KEY,
     settings.SESSION_CLIENT_SECRET,
+    settings.LOCAL_OTP_SECRET,
+    'ob1_',
+    'newcomer@example.invalid',
     'untrusted-cookie',
     'untrusted-agent',
     'untrusted-id',

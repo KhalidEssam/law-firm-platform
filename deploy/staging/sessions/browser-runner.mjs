@@ -1,4 +1,5 @@
 import { fork, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -72,6 +73,32 @@ export async function browserRun({
       'Use an isolated web checkout without env files',
     );
   sql(readFileSync(new URL('./browser.sql', import.meta.url), 'utf8'));
+  const onboarding = env.TARGET_ONBOARDING_MODE === 'local';
+  if (onboarding) {
+    sql(
+      readFileSync(new URL('./enrollment-test.sql', import.meta.url), 'utf8'),
+    );
+    for (const query of [
+      'SELECT * FROM enrollment.flow',
+      'SELECT * FROM enrollment.review_queue',
+      'SET ROLE enrollment_reviewer',
+      "SELECT enrollment.review('auth0|pending',true)",
+      'INSERT INTO "UserRole" DEFAULT VALUES',
+    ]) {
+      assert.throws(
+        () =>
+          sql(
+            'BEGIN; SET SESSION AUTHORIZATION session_runtime; ' +
+              query +
+              '; ROLLBACK;',
+          ),
+        /permission denied|must be/i,
+      );
+    }
+    console.log(
+      '7G onboarding transaction, expiry, lockout and privilege checks passed',
+    );
+  }
   const childEnv = Object.fromEntries(
     Object.entries(process.env).filter(([k]) =>
       /^(PATH|HOME|TEMP|TMP|TMPDIR|SYSTEMROOT|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|USERPROFILE|APPDATA|BROWSER_CHANNEL|WINDIR|COMSPEC|PATHEXT)$/i.test(
@@ -92,6 +119,7 @@ export async function browserRun({
       NODE_ENV: 'production',
       NEXT_TELEMETRY_DISABLED: '1',
       SESSION_BFF_KEY: env.SESSION_BFF_KEY,
+      TARGET_ONBOARDING_MODE: env.TARGET_ONBOARDING_MODE,
     },
     windowsHide: true,
     silent: true,
@@ -101,10 +129,10 @@ export async function browserRun({
     createInterface({ input: stream }).on('line', (line) => {
       if (
         line.includes(env.SESSION_BFF_KEY) ||
-        /tf1_|[?&](code|state)=|PRIVATE-BODY|@example.invalid/.test(line)
+        /ob1_|tf1_|[?&](code|state)=|PRIVATE-BODY|@example.invalid/.test(line)
       )
         sensitive = true;
-      else if (/^7F [\w .,:()/-]+$/.test(line)) console.log(line);
+      else if (/^7[FG] [\w .,:()/-]+$/.test(line)) console.log(line);
     });
   }
   let timeout;
@@ -128,6 +156,35 @@ export async function browserRun({
       child.on('message', (msg) => {
         try {
           if (msg.control) {
+            if (onboarding && ['otp', 'otpReject'].includes(msg.control)) {
+              const phone =
+                msg.control === 'otp' ? '+201100000011' : '+201100000012';
+              const file =
+                '/tmp/onboarding-' +
+                createHash('sha256').update(phone).digest('hex');
+              const code = dc('exec', '-T', 'sessions', 'cat', file).trim();
+              assert.ok(/^\d{6}$/.test(code));
+              child.send({ id: msg.id, status: 204, code });
+              return;
+            }
+            if (onboarding && ['approve', 'reject'].includes(msg.control)) {
+              assert.equal(
+                sql(
+                  'SET ROLE enrollment_reviewer; SELECT count(*) FROM enrollment.review_queue',
+                ),
+                '1',
+              );
+              const review =
+                msg.control === 'approve'
+                  ? "SELECT enrollment.review('auth0|newcomer',true);"
+                  : "SELECT enrollment.review('auth0|declined',false);";
+              assert.equal(
+                sql('SET ROLE enrollment_reviewer; ' + review + review),
+                't\nf',
+              );
+              child.send({ id: msg.id, status: 204 });
+              return;
+            }
             control(msg.control, sql, dc);
             if (msg.control === 'gatewayDown') publicChecks();
             child.send({ id: msg.id, status: 204 });
@@ -138,8 +195,27 @@ export async function browserRun({
       });
     });
     assert.ok(!sensitive, 'Web log privacy');
-    assert.equal(sql('SELECT count(*) FROM "User"'), '6');
-    assert.equal(sql('SELECT count(*) FROM "UserIdentity"'), '6');
+    assert.equal(sql('SELECT count(*) FROM "User"'), onboarding ? '8' : '6');
+    assert.equal(
+      sql('SELECT count(*) FROM "UserIdentity"'),
+      onboarding ? '8' : '6',
+    );
+    if (onboarding) {
+      assert.equal(
+        sql(`SELECT count(*) FROM enrollment.flow f JOIN "User" u ON u.id=f.uid
+        JOIN "UserPhoneNumber" p ON p."userId"=u.id JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"
+        WHERE f.reviewed IS NOT NULL AND f.cred IS NULL AND f.proof IS NULL AND p."otpCode" IS NULL AND p."isVerified"
+        AND f.accepted IS NOT NULL AND r.name='user' AND ((f.phase='active' AND u."profileStatus"='active')
+        OR (f.phase='blocked' AND u."profileStatus"='deactivated'))`),
+        '2',
+      );
+      assert.equal(
+        sql(
+          `SELECT count(*) FROM "AuditLog" WHERE action IN ('onboarding.register','onboarding.approve','onboarding.reject')`,
+        ),
+        '4',
+      );
+    }
     assert.equal(
       sql(
         'SELECT count(*) FROM "ApplicationSession" WHERE "revokedAt" IS NULL',

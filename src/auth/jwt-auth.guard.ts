@@ -8,8 +8,9 @@ import {
 import type { Request } from 'express';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionsController } from './sessions/sessions.controller';
+import { CustomerOnboardingController } from './onboarding/onboarding.controller';
 import { SessionTraffic } from './sessions/session-traffic';
-import { sessionMode } from './sessions/session.config';
+import { sessionMode, enrollmentMode } from './sessions/session.config';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -44,6 +45,19 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (sessionMode) {
       if (!this.sessions) throw new UnauthorizedException();
       const sessionRoute = context.getClass() === SessionsController;
+      if (
+        enrollmentMode &&
+        context.getClass() === CustomerOnboardingController
+      ) {
+        this.sessions.checkCaller(request.headers['x-session-bff']);
+        this.traffic.client(
+          'enrollment:' + handler.name,
+          request.headers['x-session-client'],
+        );
+        // Each operation authenticates and consumes the restricted credential
+        // under the same database lock as its state transition.
+        return true;
+      }
       const token = /^Bearer (tf1_[A-Za-z0-9_-]{43})$/.exec(
         request.headers.authorization ?? '',
       )?.[1];

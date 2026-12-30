@@ -4,8 +4,21 @@ import { auth0Config } from '../../config/auth0';
 
 // Decide once, before Nest builds the module graph. No runtime downgrade.
 export const sessionMode = process.env.TARGET_SESSION_MODE === 'isolated';
+export const enrollmentMode = process.env.TARGET_ONBOARDING_MODE === 'local';
 export function assertSessionMode() {
   const mode = process.env.TARGET_SESSION_MODE;
+  const enrollment = process.env.TARGET_ONBOARDING_MODE ?? 'disabled';
+  if (
+    !['disabled', 'local'].includes(enrollment) ||
+    enrollmentMode !== (enrollment === 'local') ||
+    (enrollmentMode &&
+      (!sessionMode ||
+        process.env.WHATSAPP_ENABLED !== 'false' ||
+        !/^[a-f0-9]{64}$/.test(process.env.LOCAL_OTP_SECRET ?? '') ||
+        process.env.LOCAL_OTP_SECRET === process.env.SESSION_BFF_KEY ||
+        process.env.LOCAL_OTP_SECRET === process.env.SESSION_CLIENT_SECRET))
+  )
+    throw new Error('Onboarding requires isolated local delivery');
   if (
     (mode !== undefined && mode !== 'disabled' && mode !== 'isolated') ||
     sessionMode !== (mode === 'isolated') ||

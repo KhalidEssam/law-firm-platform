@@ -11,7 +11,14 @@ import {
   Post,
   Req,
 } from '@nestjs/common';
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  Equals,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 import type {
   AuthenticatedRequest,
   AuthenticatedUser,
@@ -23,6 +30,11 @@ import { Permissions } from '../permissions.decorator';
 import { LocalGrants } from '../decorators/local-grants.decorator';
 import { ApplicationSessions } from './application-sessions';
 
+class StartDto {
+  @ValidateIf((_, v: unknown) => v !== undefined)
+  @Equals(true)
+  enroll?: boolean;
+}
 class CodeDto {
   @Matches(/^[A-Za-z0-9_-]{43}$/) state: string;
   @Matches(/^[A-Za-z0-9_-]{43}$/) browser: string;
@@ -82,8 +94,8 @@ export class SessionsController {
 
   @Post('start')
   @Header('Cache-Control', 'no-store')
-  start() {
-    return this.sessions.begin();
+  start(@Body() input: StartDto) {
+    return this.sessions.begin(input?.enroll === true);
   }
   @Post('callback')
   @Header('Cache-Control', 'no-store')

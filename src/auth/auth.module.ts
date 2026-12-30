@@ -16,9 +16,11 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionOidc } from './sessions/session-oidc';
 import { SessionsController } from './sessions/sessions.controller';
+import { CustomerOnboardingModule } from './onboarding/onboarding.module';
 import { SupportTicketModule } from '../infrastructure/modules/support-ticket.module';
 import {
   sessionMode,
+  enrollmentMode,
   assertSessionMode,
   SESSION_CONFIG,
   sessionConfig,
@@ -29,6 +31,7 @@ import {
     PassportModule.register({ defaultStrategy: 'jwt' }),
     Auth0Module,
     ...(sessionMode ? [SupportTicketModule] : []),
+    ...(enrollmentMode ? [CustomerOnboardingModule] : []),
     PrismaModule,
   ],
   controllers: sessionMode ? [SessionsController] : [],

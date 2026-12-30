@@ -60,11 +60,32 @@ https://sessions-staging.rwaq.app {
         method DELETE
         vars_regexp removals {http.request.orig_uri} "^/sessions/(current|all|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
     }
+    @progress {
+        vars enrollment local
+        method GET DELETE
+        vars_regexp progress {http.request.orig_uri} "^/onboarding/current$"
+    }
+    @enroll {
+        vars enrollment local
+        method POST
+        header Content-Type application/json
+        vars_regexp enroll {http.request.orig_uri} "^/onboarding/(register|mobile/send|mobile/verify|submit)$"
+    }
+    @profile {
+        vars enrollment local
+        method PATCH
+        header Content-Type application/json
+        vars_regexp profile {http.request.orig_uri} "^/onboarding/profile$"
+    }
     route {
         request_body {
             max_size 8KB
         }
         vars allowed no
+        vars enrollment {$TARGET_ONBOARDING_MODE:disabled}
+        vars @progress allowed yes
+        vars @enroll allowed yes
+        vars @profile allowed yes
         vars @read allowed yes
         vars @post allowed yes
         vars @callback allowed yes
@@ -77,6 +98,7 @@ https://sessions-staging.rwaq.app {
             header_up User-Agent target-staging-gateway
             header_up X-Session-Bff {http.request.header.X-Session-Bff}
             header_up X-Session-Client {http.request.header.X-Session-Client}
+            header_up X-Onboarding-Binding {http.request.header.X-Onboarding-Binding}
             header_up Authorization {http.request.header.Authorization}
             header_up Content-Type application/json
             header_up X-Request-Id {http.request.uuid}

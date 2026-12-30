@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { ApplicationSession, Prisma } from '@prisma/client';
@@ -10,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PrismaIdentityResolver } from '../../infrastructure/persistence/auth/prisma-identity-resolver';
 import { ResolveAuthenticatedUserUseCase } from '../../core/application/auth/use-cases/resolve-authenticated-user.use-case';
 import type { VerifiedIdentity } from '../types/authenticated-user.types';
+import { CustomerOnboarding } from '../onboarding/customer-onboarding';
 import { SessionOidc, type LoginReturn } from './session-oidc';
 import {
   SESSION_CONFIG,
@@ -91,11 +93,13 @@ export class ApplicationSessions {
     private readonly db: PrismaService,
     private readonly oidc: SessionOidc,
     @Inject(SESSION_CONFIG) private readonly config: SessionConfig,
+    @Optional() private readonly onboarding?: CustomerOnboarding,
   ) {}
   checkCaller(key: unknown) {
     requireBff(key, this.config.bffKey);
   }
-  async begin() {
+  async begin(enroll = false) {
+    if (enroll && !this.onboarding) throw new ForbiddenException();
     const state = secret(),
       browser = secret();
     const location = await this.oidc.authorize(state, browser);
@@ -105,7 +109,7 @@ export class ApplicationSessions {
     await this.db.loginTransaction.create({
       data: {
         stateHash: digest(state),
-        browserHash: digest(browser),
+        browserHash: digest(enroll ? 'enroll:' + browser : browser),
         issuer: this.config.tenant.issuer,
         clientId: this.config.clientId,
         expiresAt: new Date(Date.now() + 5 * minute),
@@ -118,7 +122,9 @@ export class ApplicationSessions {
     const [attempt] = await this.db.loginTransaction.updateManyAndReturn({
       where: {
         stateHash: digest(input.state),
-        browserHash: digest(input.browser),
+        browserHash: {
+          in: [digest(input.browser), digest('enroll:' + input.browser)],
+        },
         issuer: tenant.issuer,
         clientId,
         consumedAt: null,
@@ -127,11 +133,25 @@ export class ApplicationSessions {
       data: { consumedAt: new Date() },
     });
     if (!attempt) throw new UnauthorizedException();
+    const enroll = attempt.browserHash === digest('enroll:' + input.browser);
     const { identity, mfaAt, expiresAt } = await this.oidc.exchange(
       input,
       attempt.createdAt,
+      enroll,
     );
     const { issuer, sub, loginAt } = identity;
+    if (enroll) {
+      if (!this.onboarding || !loginAt || attempt.expiresAt <= new Date())
+        throw new UnauthorizedException();
+      return this.onboarding.open(
+        identity,
+        clientId,
+        input.browser,
+        expiresAt,
+        mfaAt,
+        attempt.createdAt,
+      );
+    }
     return this.db.$transaction(async (tx) => {
       const record = await tx.userIdentity.findUnique({
         where: { issuer_providerUserId: { issuer, providerUserId: sub } },

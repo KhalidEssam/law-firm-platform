@@ -54,7 +54,7 @@ function request({
     typeof path !== 'string' ||
     !(authorize
       ? path.startsWith('/authorize?')
-      : /^\/sessions(\/|$)/.test(path))
+      : /^\/(sessions|onboarding)(\/|$)/.test(path))
   )
     return fail();
   const options = authorize
