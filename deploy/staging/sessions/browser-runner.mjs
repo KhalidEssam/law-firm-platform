@@ -183,6 +183,12 @@ export async function browserRun({
       NODE_ENV: 'production',
       NEXT_TELEMETRY_DISABLED: '1',
       SESSION_BFF_KEY: env.SESSION_BFF_KEY,
+      ...Object.fromEntries(
+        Object.entries(env).filter(
+          ([key]) =>
+            key.startsWith('FEATURE_') || key === 'TARGET_RELEASE_PROFILE',
+        ),
+      ),
       TARGET_ONBOARDING_MODE: env.TARGET_ONBOARDING_MODE,
       TARGET_CUSTOMER_SUBMISSIONS: env.TARGET_CUSTOMER_SUBMISSIONS,
       TARGET_CUSTOMER_MUTATIONS: env.TARGET_CUSTOMER_MUTATIONS,
@@ -249,12 +255,39 @@ export async function browserRun({
       });
     });
     assert.ok(!sensitive, 'Web log privacy');
-    assert.equal(sql('SELECT count(*) FROM "User"'), onboarding ? '9' : '6');
-    assert.equal(
-      sql('SELECT count(*) FROM "UserIdentity"'),
-      onboarding ? '9' : '6',
-    );
-    if (onboarding) {
+    const accounts = env.TARGET_RELEASE_PROFILE === 'accounts';
+    const register = accounts && env.FEATURE_ACCOUNT_REGISTRATION === 'true';
+    const userCount = accounts
+      ? register
+        ? '8'
+        : '7'
+      : onboarding
+        ? '9'
+        : '6';
+    assert.equal(sql('SELECT count(*) FROM "User"'), userCount);
+    assert.equal(sql('SELECT count(*) FROM "UserIdentity"'), userCount);
+    if (accounts) {
+      assert.equal(
+        sql(
+          `SELECT count(*) FROM "AuditLog" WHERE action='onboarding.register'`,
+        ),
+        register ? '1' : '0',
+      );
+      assert.equal(
+        sql(
+          `SELECT count(*) FROM "AuditLog" WHERE action IN ('onboarding.approve','onboarding.reject')`,
+        ),
+        '0',
+      );
+      if (register)
+        assert.equal(
+          sql(
+            `SELECT count(*) FROM "User" WHERE email='newcomer@example.invalid' AND "profileStatus"='pending'`,
+          ),
+          '1',
+        );
+    }
+    if (onboarding && !accounts) {
       assert.equal(
         sql(`SELECT count(*) FROM enrollment.flow f JOIN "User" u ON u.id=f.uid
         JOIN "UserPhoneNumber" p ON p."userId"=u.id JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"

@@ -13,6 +13,7 @@ import request from 'supertest';
 import { database } from './support/ownership-fixtures';
 import { startApp } from './support/authenticated-test-app';
 import { auth0Config } from '../src/config/auth0';
+import { FeaturePolicy } from '../src/features/feature.module';
 import { SessionOidc } from '../src/auth/sessions/session-oidc';
 import {
   limits,
@@ -167,7 +168,7 @@ test(
         const h = await startApp(
           db,
           { domain, clientId },
-          { config, oidc: new LocalOidc(config) },
+          { config, oidc: new LocalOidc(config, new FeaturePolicy()) },
         );
         try {
           assert.throws(() => sessionConfig());

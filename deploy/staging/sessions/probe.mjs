@@ -82,6 +82,74 @@ async function login() {
   return token;
 }
 async function main() {
+  if (process.argv[2] === 'accounts') {
+    const register = process.env.FEATURE_ACCOUNT_REGISTRATION === 'true';
+    const active = process.env.FEATURE_ACCOUNT_LOGIN === 'true';
+    for (const cert of ['', 'other', 'expired'])
+      await assert.rejects(send('GET', '/sessions/current', { cert }));
+    const token = active ? await login() : undefined;
+    for (const [method, path] of [
+      ['GET', '/sessions/current/tickets'],
+      ...(register
+        ? []
+        : [
+            ['POST', '/onboarding/register'],
+            ['GET', '/onboarding/current'],
+          ]),
+      ['GET', '/users/me'],
+      ['GET', '/customer/profile?owner=x'],
+      ['PATCH', '/customer/profile'],
+      ['POST', '/customer/changes/start'],
+      ['GET', '/customer/submissions/eligibility'],
+      ...[
+        'consultations',
+        'opinions',
+        'calls',
+        'cases',
+        'membership',
+        'quotas',
+        'documents',
+        'invoices',
+        'transactions',
+        'refunds',
+        'disputes',
+        'notifications',
+        'tickets',
+      ].flatMap((k) => ['GET', 'POST'].map((m) => [m, '/customer/' + k])),
+    ]) {
+      const reply = await send(method, path, {
+        token,
+        body: method === 'GET' ? undefined : {},
+        headers: { 'x-feature-payments': 'true' },
+      });
+      assert.equal(reply.status, 404, path);
+      assert.ok(!reply.headers['x-request-id'], path);
+    }
+    if (active) {
+      const summary = await check('GET', '/sessions/current', 200, { token });
+      assert.deepEqual(summary.permissions, []);
+      assert.deepEqual(summary.capabilities.customer, {
+        profile: true,
+        dashboard: true,
+        editProfile: false,
+      });
+      assert.equal(summary.capabilities.ownTickets, false);
+      await check('GET', '/customer/dashboard', 200, { token });
+      await check('GET', '/customer/profile', 200, { token });
+      await check('POST', '/sessions/start', register ? 201 : 404, {
+        body: { enroll: true },
+      });
+      await check('DELETE', '/sessions/current', 204, { token });
+      await check('GET', '/sessions/current', 401, { token });
+    } else {
+      await check('POST', '/sessions/start', 404);
+      await check('GET', '/sessions/current', 404);
+      await check('GET', '/customer/profile', 404);
+      await check('DELETE', '/sessions/current', 401);
+    }
+    console.log('Account gateway, mTLS, disabled routes and logout passed');
+    return;
+  }
   if (process.argv[2] === 'rotated') {
     await check('GET', S + '/current', 401, { cert: 'replacement' });
     await assert.rejects(

@@ -1,3 +1,4 @@
+import { FeaturePolicy } from '../../features/feature.module';
 import {
   Body,
   Controller,
@@ -63,6 +64,7 @@ export class SessionsController {
   constructor(
     private readonly sessions: ApplicationSessions,
     private readonly tickets: GetUserSupportTicketsUseCase,
+    private readonly features: FeaturePolicy,
     @Optional() private readonly workspace?: CustomerWorkspace,
   ) {}
 
@@ -72,6 +74,25 @@ export class SessionsController {
     const { user } = req;
     const capabilities = sessionCapabilities(user);
     const customer = await this.workspace?.capabilities(req);
+    const policy = this.features.accounts;
+    if (policy) {
+      const allowed =
+        policy.profile && customer?.dashboard === true && customerOnly(user);
+      return {
+        status: user.status,
+        roles: user.roles,
+        permissions: [],
+        capabilities: {
+          ...capabilities,
+          ownTickets: false,
+          customer: {
+            dashboard: allowed,
+            profile: allowed,
+            editProfile: false,
+          },
+        },
+      };
+    }
     return {
       status: user.status,
       roles: user.roles,

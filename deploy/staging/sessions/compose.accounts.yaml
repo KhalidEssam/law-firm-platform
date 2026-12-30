@@ -1,0 +1,22 @@
+# Local-only overlay. Omitted switches are closed. Never replace this with a shared env file.
+x-accounts: &accounts
+  TARGET_RELEASE_PROFILE: accounts
+  FEATURE_ACCOUNT_REGISTRATION: "${FEATURE_ACCOUNT_REGISTRATION:-false}"
+  FEATURE_ACCOUNT_LOGIN: "${FEATURE_ACCOUNT_LOGIN:-false}"
+  FEATURE_EMAIL_VERIFICATION: "${FEATURE_EMAIL_VERIFICATION:-false}"
+  FEATURE_ACCOUNT_PROFILE: "${FEATURE_ACCOUNT_PROFILE:-false}"
+  FEATURE_SESSION_MANAGEMENT: "${FEATURE_SESSION_MANAGEMENT:-false}"
+  FEATURE_MOBILE_VERIFICATION: "${FEATURE_MOBILE_VERIFICATION:-false}"
+services:
+  sessions:
+    environment:
+      <<: *accounts
+  private:
+    environment:
+      <<: *accounts
+  probe:
+    environment:
+      <<: *accounts
+  issuer:
+    environment:
+      TARGET_RELEASE_PROFILE: accounts

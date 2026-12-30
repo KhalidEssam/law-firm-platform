@@ -7,20 +7,32 @@ import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 import { alerts } from './monitor.mjs';
 
+const accounts = [
+  '--accounts',
+  '--accounts-register',
+  '--accounts-only',
+  '--accounts-off',
+  '--accounts-paused',
+].includes(process.argv[2]);
 const submissions = ['--submissions', '--submissions-only'].includes(
   process.argv[2],
 );
 const mutations =
   submissions || ['--mutations', '--mutations-only'].includes(process.argv[2]);
 const recordsOnly =
+  (accounts &&
+    !['--accounts', '--accounts-register', '--accounts-paused'].includes(
+      process.argv[2],
+    )) ||
   process.argv[2] === '--submissions-only' ||
   ['--records', '--mutations-only'].includes(process.argv[2]);
-const workspace = mutations || recordsOnly || process.argv[2] === '--workspace';
+const workspace =
+  accounts || mutations || recordsOnly || process.argv[2] === '--workspace';
 const onboarding = workspace || process.argv[2] === '--onboarding';
 const browser = !recordsOnly && (onboarding || process.argv[2] === '--browser');
 if (process.argv.length !== (browser ? 4 : recordsOnly ? 3 : 2))
   throw new Error(
-    'Usage: node rehearse.mjs [--records|--mutations-only|--submissions-only | --submissions|--mutations|--browser|--onboarding|--workspace <path-to-web>]',
+    'Usage: node rehearse.mjs [--accounts-paused <web>|--accounts-register <web>|--accounts-only|--accounts-off|--accounts <web>|--records|--mutations-only|--submissions-only | --submissions|--mutations|--browser|--onboarding|--workspace <path-to-web>]',
   );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -40,6 +52,25 @@ const settings = {
   ...(onboarding ? { LOCAL_OTP_SECRET: hex() } : {}),
 };
 const env = { ...process.env, ...settings, COMPOSE_DISABLE_ENV_FILE: '1' };
+// The disposable account policy never inherits real deployment switches.
+for (const key of Object.keys(env))
+  if (key.startsWith('FEATURE_') || key === 'TARGET_RELEASE_PROFILE')
+    delete env[key];
+if (accounts) {
+  env.TARGET_RELEASE_PROFILE = 'accounts';
+  if (process.argv[2] === '--accounts-register')
+    Object.assign(env, {
+      FEATURE_ACCOUNT_REGISTRATION: 'true',
+      FEATURE_MOBILE_VERIFICATION: 'true',
+    });
+  if (!['--accounts-off', '--accounts-paused'].includes(process.argv[2]))
+    Object.assign(env, {
+      FEATURE_ACCOUNT_LOGIN: 'true',
+      FEATURE_EMAIL_VERIFICATION: 'true',
+      FEATURE_ACCOUNT_PROFILE: 'true',
+      FEATURE_SESSION_MANAGEMENT: 'true',
+    });
+}
 env.TARGET_ONBOARDING_MODE = onboarding ? 'local' : 'disabled';
 env.TARGET_OTP_PROVIDER = onboarding ? 'local' : 'disabled';
 if (!mutations) delete env.LOCAL_MUTATION_KEY;
@@ -103,6 +134,7 @@ const files = [
   'compose.yaml',
   '-f',
   'sessions/compose.local.yaml',
+  ...(accounts ? ['-f', 'sessions/compose.accounts.yaml'] : []),
   '--profile',
   'sessions',
 ];
@@ -357,7 +389,10 @@ try {
     })().catch(()=>process.exit(1))`,
   );
   console.log('Internal-only issuer relay and egress restrictions passed');
-  console.log(dc('run', '--no-deps', '--rm', 'probe').trim());
+  if (accounts) {
+    const { checkAccounts } = await import('./account-checks.mjs');
+    checkAccounts(dc, env);
+  } else console.log(dc('run', '--no-deps', '--rm', 'probe').trim());
   const inventory = [
     ...logs('api').matchAll(
       /Mapped \{(\/[^,]*), (GET|HEAD|POST|PATCH|PUT|DELETE|OPTIONS)\} route/g,
@@ -385,81 +420,85 @@ try {
       JSON.stringify(inventory),
     ).trim(),
   );
-  sql('REVOKE INSERT ON "LoginTransaction" FROM session_runtime');
-  console.log(dc(...probe, 'db-denied').trim());
-  sql('GRANT INSERT ON "LoginTransaction" TO session_runtime');
-  dc('stop', '--timeout', '2', 'issuer');
-  console.log(dc(...probe, 'offline').trim());
-  assert.equal(
-    sql('SELECT count(*) FROM "SessionEvent" WHERE kind=\'reuse\''),
-    browser ? '2' : '1',
-  );
-  dc('stop', '--timeout', '5', 'db');
-  console.log(dc(...probe, 'db-offline').trim());
-  dc('start', 'db');
-  // Restore the isolated database before checking the original public preview.
-  dc('up', '--no-deps', '--wait', '--wait-timeout', '45', 'db', 'api');
-  if (onboarding && browser) {
-    dc(
-      'exec',
-      '-T',
-      'db',
-      'sh',
-      '-ec',
-      'pg_dump -U postgres -Fc -d target_staging -f /tmp/test.dump && createdb -U postgres restore_test && pg_restore --exit-on-error -U postgres -d restore_test /tmp/test.dump',
-    );
+  if (!accounts) {
+    sql('REVOKE INSERT ON "LoginTransaction" FROM session_runtime');
+    console.log(dc(...probe, 'db-denied').trim());
+    sql('GRANT INSERT ON "LoginTransaction" TO session_runtime');
+    dc('stop', '--timeout', '2', 'issuer');
+    console.log(dc(...probe, 'offline').trim());
     assert.equal(
+      sql('SELECT count(*) FROM "SessionEvent" WHERE kind=\'reuse\''),
+      browser ? '2' : '1',
+    );
+    dc('stop', '--timeout', '5', 'db');
+    console.log(dc(...probe, 'db-offline').trim());
+    dc('start', 'db');
+    // Restore the isolated database before checking the original public preview.
+    dc('up', '--no-deps', '--wait', '--wait-timeout', '45', 'db', 'api');
+    if (onboarding && browser) {
       dc(
         'exec',
         '-T',
         'db',
-        'psql',
-        '-XAtq',
-        '-v',
-        'ON_ERROR_STOP=1',
-        '-U',
-        'postgres',
-        '-d',
-        'restore_test',
-        '-c',
-        'SELECT count(*) FROM enrollment.decision; SET ROLE session_runtime; SELECT session_guard.ready() AND enrollment.ready()',
-      ).trim(),
-      '2\nt',
-    );
-    console.log('7H restored review history and database permissions');
-    const health = JSON.parse(
+        'sh',
+        '-ec',
+        'pg_dump -U postgres -Fc -d target_staging -f /tmp/test.dump && createdb -U postgres restore_test && pg_restore --exit-on-error -U postgres -d restore_test /tmp/test.dump',
+      );
+      assert.equal(
+        dc(
+          'exec',
+          '-T',
+          'db',
+          'psql',
+          '-XAtq',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-U',
+          'postgres',
+          '-d',
+          'restore_test',
+          '-c',
+          'SELECT count(*) FROM enrollment.decision; SET ROLE session_runtime; SELECT session_guard.ready() AND enrollment.ready()',
+        ).trim(),
+        '2\nt',
+      );
+      console.log('7H restored review history and database permissions');
+      const health = JSON.parse(
+        sql(
+          'SET ROLE enrollment_operator; SELECT row_to_json(h) FROM enrollment.health h',
+        ),
+      );
+      const expiry = dc(
+        'run',
+        '--rm',
+        '--no-deps',
+        'probe',
+        'openssl',
+        'x509',
+        '-in',
+        '/worker/worker.crt',
+        '-enddate',
+        '-noout',
+      )
+        .trim()
+        .split('=')[1];
+      const summary = alerts(logs('private').split('\n'), health, expiry);
+      assert.ok(
+        summary.alerts.includes('role_mismatch') &&
+          summary.alerts.includes('certificate_critical'),
+      );
+      console.log('7H aggregate monitor', summary);
+      dc('stop', '--timeout', '3', 'private');
+      dc('run', '--rm', '--no-deps', 'rotate');
+      // Starting dependencies again would reissue every certificate and re-run seed.sql.
+      dc('up', '--no-deps', '--no-recreate', '--wait', 'private');
+      console.log(dc(...probe, 'rotated').trim());
+      dc('stop', '--timeout', '3', 'private', 'sessions');
       sql(
-        'SET ROLE enrollment_operator; SELECT row_to_json(h) FROM enrollment.health h',
-      ),
-    );
-    const expiry = dc(
-      'run',
-      '--rm',
-      '--no-deps',
-      'probe',
-      'openssl',
-      'x509',
-      '-in',
-      '/worker/worker.crt',
-      '-enddate',
-      '-noout',
-    )
-      .trim()
-      .split('=')[1];
-    const summary = alerts(logs('private').split('\n'), health, expiry);
-    assert.ok(
-      summary.alerts.includes('role_mismatch') &&
-        summary.alerts.includes('certificate_critical'),
-    );
-    console.log('7H aggregate monitor', summary);
-    dc('stop', '--timeout', '3', 'private');
-    dc('run', '--rm', '--no-deps', 'rotate');
-    // Starting dependencies again would reissue every certificate and re-run seed.sql.
-    dc('up', '--no-deps', '--no-recreate', '--wait', 'private');
-    console.log(dc(...probe, 'rotated').trim());
-    dc('stop', '--timeout', '3', 'private', 'sessions');
-    sql(readFileSync(new URL('./rollback-test.sql', import.meta.url), 'utf8'));
-    console.log('7H emergency revocation and retention checks passed');
+        readFileSync(new URL('./rollback-test.sql', import.meta.url), 'utf8'),
+      );
+      console.log('7H emergency revocation and retention checks passed');
+    }
   }
   const audit = logs('sessions', 'private', 'relay');
   for (const marker of [

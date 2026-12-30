@@ -11,6 +11,7 @@ const used = new Set();
 const codes = new Map();
 const callback = 'https://target-firm-staging.rwaq.app/session/callback';
 const grant = 'read:support-tickets';
+const accountScope = 'openid email';
 const baseScope = 'openid email ' + grant;
 const reads = ['consultation:read', 'opinion:read', 'case:read', 'call:read'];
 const workspaceScope = [baseScope, ...reads].join(' ');
@@ -71,9 +72,13 @@ createServer(async (req, res) => {
       q.get('redirect_uri') !== callback ||
       q.get('audience') !== 'urn:target-firm:api' ||
       q.get('response_type') !== 'code' ||
-      ![baseScope, workspaceScope, mutationScope, submissionScope].includes(
-        q.get('scope'),
-      ) ||
+      ![
+        accountScope,
+        baseScope,
+        workspaceScope,
+        mutationScope,
+        submissionScope,
+      ].includes(q.get('scope')) ||
       q.get('prompt') !== 'login' ||
       q.get('max_age') !== '0' ||
       q.get('code_challenge_method') !== 'S256' ||
@@ -153,6 +158,9 @@ createServer(async (req, res) => {
             : person;
   const email =
     (account === 'same-email' ? 'pilot' : account) + '@example.invalid';
+  const accounts =
+    issued?.scope === accountScope ||
+    (!issued && process.env.TARGET_RELEASE_PROFILE === 'accounts');
   const customer =
     [workspaceScope, mutationScope, submissionScope].includes(issued?.scope) &&
     ['pilot', 'second'].includes(person);
@@ -170,9 +178,9 @@ createServer(async (req, res) => {
     }),
     access_token: sign('urn:target-firm:api', {
       azp: client,
-      scope: customer ? issued.scope : baseScope,
+      scope: accounts ? accountScope : customer ? issued.scope : baseScope,
       permissions:
-        person === 'newcomer'
+        accounts || person === 'newcomer'
           ? []
           : customer
             ? [

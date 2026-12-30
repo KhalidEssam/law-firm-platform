@@ -1,3 +1,4 @@
+import { FeaturePolicy } from '../../features/feature.module';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { JwksClient } from 'jwks-rsa';
@@ -48,6 +49,7 @@ export class SessionOidc {
   private readonly jwt = new JwtService();
   constructor(
     @Inject(SESSION_CONFIG) private readonly settings: SessionConfig,
+    private readonly features: FeaturePolicy,
   ) {
     this.keys = new JwksClient({
       jwksUri: settings.tenant.jwksUri,
@@ -86,8 +88,12 @@ export class SessionOidc {
       scope: [
         'openid',
         'email',
-        'read:support-tickets',
-        ...(customerMode && !enroll ? customerScopes : []),
+        ...(this.features.accounts
+          ? []
+          : [
+              'read:support-tickets',
+              ...(customerMode && !enroll ? customerScopes : []),
+            ]),
       ].join(' '),
       state,
       nonce,
@@ -142,6 +148,16 @@ export class SessionOidc {
       const user = verifiedClaims(payload, tenant);
       // Reject unexpected claims before canonicalization can discard them.
       const suppliedRoles = payload['https://exoln.com/roles'];
+      if (
+        this.features.accounts &&
+        (typeof payload.scope !== 'string' ||
+          payload.scope.split(' ').sort().join(' ') !== 'email openid' ||
+          !Array.isArray(suppliedRoles) ||
+          suppliedRoles.some((role) => !customerRoleNames.has(role)) ||
+          !Array.isArray(payload.permissions) ||
+          payload.permissions.length !== 0)
+      )
+        throw new Error();
       // A staff claim discarded during grant intersection must not turn a
       // mixed-role login into a customer session.
       if (

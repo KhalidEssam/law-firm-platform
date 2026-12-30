@@ -1,3 +1,4 @@
+import { FeaturePolicy } from '../../features/feature.module';
 import {
   ForbiddenException,
   Inject,
@@ -93,6 +94,7 @@ export class ApplicationSessions {
     private readonly db: PrismaService,
     private readonly oidc: SessionOidc,
     @Inject(SESSION_CONFIG) private readonly config: SessionConfig,
+    private readonly features: FeaturePolicy,
     @Optional() private readonly onboarding?: CustomerOnboarding,
   ) {}
   checkCaller(key: unknown) {
@@ -101,7 +103,13 @@ export class ApplicationSessions {
   async sharedLimit(operation: string, client: unknown) {
     if (this.onboarding) await this.onboarding.sharedLimit(operation, client);
   }
+  private requireLogin(enroll: boolean) {
+    const policy = this.features.accounts;
+    if (policy && !(enroll ? policy.registration : policy.login))
+      throw new ForbiddenException();
+  }
   async begin(enroll = false) {
+    this.requireLogin(enroll);
     if (enroll && !this.onboarding) throw new ForbiddenException();
     const state = secret(),
       browser = secret();
@@ -137,6 +145,7 @@ export class ApplicationSessions {
     });
     if (!attempt) throw new UnauthorizedException();
     const enroll = attempt.browserHash === digest('enroll:' + input.browser);
+    this.requireLogin(enroll);
     const { identity, mfaAt, expiresAt } = await this.oidc.exchange(
       input,
       attempt.createdAt,

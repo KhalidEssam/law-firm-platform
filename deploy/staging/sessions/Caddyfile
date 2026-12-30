@@ -116,6 +116,29 @@ https://sessions-staging.rwaq.app {
         header Content-Type application/json
         vars_regexp profile {http.request.orig_uri} "^/onboarding/profile$"
     }
+    # Second allowlist intersects the transport policy above. Never trust client flag headers.
+    @accountLogout {
+        vars release accounts
+        method DELETE
+        vars_regexp logout {http.request.orig_uri} "^/sessions/current$"
+    }
+    @accountCore {
+        vars gateCore accounts:true:true
+        vars_regexp core {http.request.orig_uri} "^/sessions/(start|current|callback)$"
+    }
+    @accountDevices {
+        vars gateDevices accounts:true:true:true
+        vars_regexp devices {http.request.orig_uri} "^/sessions(/(rotate|all|[0-9a-f-]{36}))?$"
+    }
+    @accountProfile {
+        vars gateProfile accounts:true:true:true
+        method GET
+        vars_regexp profileAccount {http.request.orig_uri} "^/customer/(dashboard|profile)$"
+    }
+    @accountRegistration {
+        vars gateRegistration accounts:true:true:true:true
+        vars_regexp registration {http.request.orig_uri} "^/onboarding/"
+    }
     route {
         request_body {
             max_size 8KB
@@ -141,6 +164,22 @@ https://sessions-staging.rwaq.app {
         vars @delete allowed yes
         @blocked vars allowed no
         respond @blocked 404
+        vars release {$TARGET_RELEASE_PROFILE:legacy}
+        # A single composite value requires every dependency to match.
+        vars gateCore "{$TARGET_RELEASE_PROFILE:legacy}:{$FEATURE_ACCOUNT_LOGIN:false}:{$FEATURE_EMAIL_VERIFICATION:false}"
+        vars gateProfile "{$TARGET_RELEASE_PROFILE:legacy}:{$FEATURE_ACCOUNT_LOGIN:false}:{$FEATURE_EMAIL_VERIFICATION:false}:{$FEATURE_ACCOUNT_PROFILE:false}"
+        vars gateDevices "{$TARGET_RELEASE_PROFILE:legacy}:{$FEATURE_ACCOUNT_LOGIN:false}:{$FEATURE_EMAIL_VERIFICATION:false}:{$FEATURE_SESSION_MANAGEMENT:false}"
+        vars gateRegistration "{$TARGET_RELEASE_PROFILE:legacy}:{$FEATURE_ACCOUNT_LOGIN:false}:{$FEATURE_EMAIL_VERIFICATION:false}:{$FEATURE_ACCOUNT_REGISTRATION:false}:{$FEATURE_MOBILE_VERIFICATION:false}"
+        vars visible no
+        @legacy vars release legacy
+        vars @legacy visible yes
+        vars @accountLogout visible yes
+        vars @accountCore visible yes
+        vars @accountDevices visible yes
+        vars @accountProfile visible yes
+        vars @accountRegistration visible yes
+        @hidden vars visible no
+        respond @hidden 404
         reverse_proxy sessions:3000 {
             header_up -*
             header_up Host sessions:3000

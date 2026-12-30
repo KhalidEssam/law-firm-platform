@@ -1,3 +1,4 @@
+import { FeatureModule, FeatureGuard } from './features/feature.module';
 import { PaymentsModule } from './infrastructure/modules/payments.module';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
@@ -60,6 +61,7 @@ import { DocumentModule } from './infrastructure/modules/document.module';
         blockDuration: 120000,
       },
     ]),
+    FeatureModule,
     PrismaModule,
     PaymentsModule,
     HealthModule,
@@ -89,6 +91,7 @@ import { DocumentModule } from './infrastructure/modules/document.module';
   controllers: [AppController],
   providers: [
     AppService,
+    { provide: APP_GUARD, useClass: FeatureGuard },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
