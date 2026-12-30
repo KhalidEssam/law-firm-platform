@@ -78,7 +78,7 @@
   text-align: center;
 }
 .journal-empty .text-link {
-  margin-top: 16px;
+  margin: 16px auto 0;
 }
 .journal-page {
   max-width: 710px;
