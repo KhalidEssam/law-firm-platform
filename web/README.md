@@ -1,5 +1,7 @@
 # Target firm LLC
 
+See the [legal blog publishing guide](docs/BLOG.md) for bilingual posts, editorial permissions, SEO settings, storage and verification.
+
 The Next.js App Router site covers the seven frontend milestones in the [page and permission roadmap](docs/ROADMAP.md). The [brief](docs/WEB-BRIEF.md) and [backend index](docs/API-index.md) are original copies. NestJS baseline 5eb9163 stays separate.
 
 ## Public deployment

@@ -6,6 +6,7 @@ export const nav = [
   ['/', 'Home', 'الرئيسية'],
   ['/services', 'Services', 'الخدمات'],
   ['/memberships', 'Memberships', 'العضويات'],
+  ['/blog', 'Blog', 'المدونة'],
   ['/about', 'About', 'عن المكتب'],
   ['/contact', 'Contact', 'اتصل بنا'],
 ] as const;

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   LayoutDashboard,
+  Newspaper,
   Network,
   Mail,
   Send,
@@ -29,6 +30,7 @@ import { language } from '@/lib/locale';
 import { administration, type Props } from '@/lib/admin/context';
 import { sections, type Section } from '@/lib/admin/access';
 import { Publishing, Dispatch } from '@/components/admin/publishing';
+import { BlogAdmin } from '@/components/admin/blog';
 import { Dashboard, Insights } from '@/components/admin/insights';
 import { Assignments, Requests, Finance } from '@/components/admin/operations';
 import {
@@ -42,6 +44,7 @@ import '../../portal/portal.css';
 import '../admin.css';
 
 const menu = {
+  blog: [Newspaper, 'Legal blog', 'المدونة القانونية'],
   home: [LayoutDashboard, 'Overview', 'نظرة عامة'],
   routing: [Network, 'Routing rules', 'قواعد التوجيه'],
   templates: [Mail, 'Message templates', 'قوالب الرسائل'],
@@ -65,7 +68,7 @@ const groups: { en: string; ar: string; tools: Section[] }[] = [
   {
     en: 'Publishing',
     ar: 'النشر',
-    tools: ['routing', 'templates', 'notifications/send'],
+    tools: ['blog', 'routing', 'templates', 'notifications/send'],
   },
   {
     en: 'Services',
@@ -143,6 +146,8 @@ export async function generateMetadata() {
 function Content({ area, ...props }: Props & { area: Section | 'home' }) {
   const t = translate(props.lang);
   switch (area) {
+    case 'blog':
+      return <BlogAdmin {...props} />;
     case 'routing':
     case 'templates':
       return <Publishing {...props} isRule={area === 'routing'} />;

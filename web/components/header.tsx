@@ -18,7 +18,7 @@ export function Header({
   signedIn,
 }: {
   lang: Language;
-  switchLocale: () => Promise<void>;
+  switchLocale: (data: FormData) => Promise<void>;
   signedIn: boolean;
 }) {
   const path = usePathname();
@@ -76,9 +76,11 @@ export function Header({
           className={open ? 'expanded' : ''}
           aria-label={tr('Main', 'الرئيسية')}
         >
-          {nav.map(([href, en, ar]) => {
+          {nav.map(([url, en, ar]) => {
+            const href = url === '/blog' ? tr('/blog', '/ar/blog') : url;
             const active =
               href === path ||
+              (url === '/blog' && path.startsWith(href + '/')) ||
               (href === '/services' && findService(path.slice(1))) ||
               (href === '/memberships' && path.startsWith('/memberships/'));
             return (
@@ -97,6 +99,7 @@ export function Header({
         </nav>
         <div className="tools">
           <form action={switchLocale}>
+            <input type="hidden" name="path" value={path} />
             <button className="locale" onClick={close} lang={tr('ar', 'en')}>
               <Globe2 size={18} />
               {tr('العربية', 'English')}

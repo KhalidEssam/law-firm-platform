@@ -365,6 +365,23 @@ dd {
     gap: 14px;
   }
 }
+@media (min-width: 1021px) and (max-width: 1250px) {
+  nav,
+  .tools {
+    gap: 14px;
+    font-size: 0.9rem;
+  }
+  .sign {
+    padding-inline: 13px;
+  }
+  .brand {
+    font-size: 1.46rem;
+    gap: 8px;
+  }
+  .brand img {
+    width: 48px;
+  }
+}
 @media (max-width: 1020px) {
   .bar {
     min-height: 78px;
@@ -447,7 +464,7 @@ dd {
 @media (max-width: 790px) {
   footer .wrap {
     display: grid;
-    grid-template-columns: repeat(3, auto);
+    grid-template-columns: repeat(2, auto);
     justify-content: center;
     justify-items: center;
     gap: 6px clamp(14px, 6vw, 34px);

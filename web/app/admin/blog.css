@@ -1,0 +1,140 @@
+.desk,
+.desk-editor {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desk-line,
+.desk-entry,
+.desk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.desk-line,
+.desk-entry {
+  justify-content: space-between;
+}
+.desk-entry {
+  border-top: 1px solid var(--line);
+  padding-block-start: 22px;
+}
+.desk-entry > div:first-child {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.desk-entry h3 {
+  font-size: 1.55rem;
+  text-align: start;
+}
+.desk-meta {
+  color: var(--brass);
+  font-size: 0.9rem;
+  font-weight: 550;
+  margin-bottom: 6px;
+}
+.desk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #bdb4a6;
+  border-radius: 28px;
+  min-height: 46px;
+  padding: 8px 18px;
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+.desk-btn:hover,
+.desk-btn[aria-pressed='true'] {
+  background: #eee4d2;
+  border-color: var(--bronze);
+}
+.desk-btn.primary {
+  background: var(--night);
+  color: white;
+  border-color: var(--night);
+}
+.desk-btn.primary:hover {
+  background: #20364f;
+}
+.desk-btn.danger,
+.desk [role='alert'] {
+  color: #9c3023;
+}
+.desk [role='status'] {
+  color: #276048;
+}
+.desk-editor {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk-editor:disabled {
+  opacity: 0.7;
+}
+.desk-editor label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+  min-width: 0;
+}
+.desk-editor input,
+.desk-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #b7b3a8;
+  border-radius: 7px;
+  padding: 11px 14px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 1rem/1.65 var(--body);
+}
+.desk-editor textarea {
+  resize: vertical;
+}
+.desk-editor p,
+.desk-editor small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.desk-editor small {
+  text-align: end;
+}
+.desk-editor h3 {
+  font-size: 1.65rem;
+}
+.desk-editor .desk-snippet,
+.desk-preview {
+  padding: clamp(14px, 3vw, 26px);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.desk-snippet strong {
+  display: block;
+  font-weight: 500;
+  color: #22498e;
+  font-size: 1.28rem;
+}
+.desk-snippet > bdi {
+  font-size: 0.9rem;
+}
+.desk-editor .story-deck {
+  color: var(--ink);
+}
+.desk-editor .desk-btn.danger {
+  margin-inline-start: auto;
+}
+@media (max-width: 600px) {
+  .desk-editor .desk-btn.danger {
+    margin-inline-start: 0;
+  }
+  .desk-editor > .desk-actions .desk-btn {
+    width: 100%;
+  }
+}

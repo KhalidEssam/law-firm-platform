@@ -48,6 +48,9 @@ export default async function Layout({
           <div className="wrap">
             <bdi dir="ltr">© {firm}</bdi>
             <Link href="/about">{tr('About', 'عن المكتب')}</Link>
+            <Link href={tr('/blog', '/ar/blog')}>
+              {tr('Legal blog', 'المدونة القانونية')}
+            </Link>
             <Link href="/contact">{tr('Contact', 'اتصل بنا')}</Link>
             <Link href="/help">{tr('Help', 'المساعدة')}</Link>
             <Call />

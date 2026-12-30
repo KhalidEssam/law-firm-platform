@@ -1,5 +1,6 @@
 import app from './.open-next/worker.js';
 export * from './.open-next/worker.js';
+export { BlogLibrary } from './blog-worker.mjs';
 
 const worker = {
   fetch(request, env, ctx) {

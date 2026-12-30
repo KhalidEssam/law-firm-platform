@@ -30,6 +30,7 @@ export const sections = [
   'sla',
   'reports',
   'analytics',
+  'blog',
 ] as const;
 export type Section = (typeof sections)[number];
 export function adminGrants(raw: unknown, permissions: unknown) {
@@ -45,6 +46,8 @@ export function adminGrants(raw: unknown, permissions: unknown) {
     director = sys || role('platform admin'),
     manager = director || role('manager');
   const rights = new Set<string>();
+  allow(publisher, 'blog');
+  allow(sys, 'blog:publish', 'blog:delete');
   function allow(condition: boolean, ...keys: string[]) {
     if (condition) keys.forEach((k) => rights.add(k));
   }
