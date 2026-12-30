@@ -16,5 +16,10 @@ END $$;
 \ir migrations/customer-services.sql
 \ir migrations/customer-records.sql
 \ir migrations/customer-records.sql
+\getenv mutations ENABLE_MUTATIONS
+\if :mutations
+\ir migrations/customer-write.sql
+\ir migrations/customer-write.sql
+\endif
 \endif
 \endif

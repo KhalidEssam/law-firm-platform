@@ -65,6 +65,23 @@ https://sessions-staging.rwaq.app {
         method GET
         vars_regexp customer {http.request.orig_uri} "^/customer/(dashboard|profile|membership|quotas|(consultations|opinions|cases|calls|documents|invoices|transactions|refunds|disputes|notifications|tickets)([?]page=[1-9][0-9]{0,3}|/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$"
     }
+    @changePost {
+        vars mutations local
+        method POST
+        header Content-Type application/json
+        vars_regexp cp {http.request.orig_uri} "^/customer/(changes/(start|verify|cancel)|notifications/read-all|tickets(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/reopen)?)$"
+    }
+    @changePatch {
+        vars mutations local
+        method PATCH
+        header Content-Type application/json
+        vars_regexp cw {http.request.orig_uri} "^/customer/(profile|tickets/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|notifications/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/(read|unread))$"
+    }
+    @changeStatus {
+        vars mutations local
+        method GET
+        vars_regexp cs {http.request.orig_uri} "^/customer/changes/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
     @progress {
         vars enrollment local
         method GET DELETE
@@ -89,6 +106,10 @@ https://sessions-staging.rwaq.app {
         vars allowed no
         vars workspace {$TARGET_CUSTOMER_MODE:disabled}
         vars @customer allowed yes
+        vars mutations {$TARGET_CUSTOMER_MUTATIONS:disabled}
+        vars @changePost allowed yes
+        vars @changePatch allowed yes
+        vars @changeStatus allowed yes
         vars enrollment {$TARGET_ONBOARDING_MODE:disabled}
         vars @progress allowed yes
         vars @enroll allowed yes

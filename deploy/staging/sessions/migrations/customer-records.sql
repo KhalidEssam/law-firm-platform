@@ -39,7 +39,7 @@ GRANT SELECT(id,"userId","consultationId","legalOpinionId","litigationCaseId","s
  status,"createdAt","resolvedAt") ON "Dispute" TO customer_reader;
 GRANT SELECT(id,"userId","isRead","createdAt","relatedEntityType","relatedEntityKind","relatedEntityId")
  ON "Notification" TO customer_reader;
-GRANT SELECT(id,"subscriberId","ticketNumber",subject,description,category,status,"createdAt","updatedAt",
+GRANT SELECT(id,"subscriberId","ticketNumber",version,subject,description,category,status,"createdAt","updatedAt",
  "resolvedAt","deletedAt") ON "SupportTicket" TO customer_reader;
 
 SET LOCAL ROLE customer_reader;
@@ -169,7 +169,7 @@ BEGIN
    WHERE area='notifications' AND n."userId"=uid
    UNION ALL SELECT t.id,t."createdAt",jsonb_build_object('number',t."ticketNumber",'category',t.category,'status',t.status,
      'updated',t."updatedAt" AT TIME ZONE 'UTC','resolved',t."resolvedAt" AT TIME ZONE 'UTC')
-     || CASE WHEN record_id=t.id THEN jsonb_build_object('subject',t.subject,'description',t.description,'attachments',
+     || CASE WHEN record_id=t.id THEN jsonb_build_object('version',t.version::text,'subject',t.subject,'description',t.description,'attachments',
        coalesce((SELECT jsonb_agg(a) FROM (SELECT f.id,f."fileName" AS name FROM files f
          WHERE f.route='tickets' AND f.parent=t.id ORDER BY f."uploadedAt" DESC,f.id LIMIT 10) a),'[]')) ELSE '{}' END
    FROM public."SupportTicket" t WHERE area='tickets' AND support AND t."subscriberId"=uid AND t."deletedAt" IS NULL

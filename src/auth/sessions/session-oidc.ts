@@ -8,11 +8,16 @@ import type { JwtPayload } from '../types/authenticated-user.types';
 import {
   SESSION_CONFIG,
   customerMode,
+  mutationMode,
   type SessionConfig,
   callback,
   minute,
 } from './session.config';
 
+const customerScopes = [
+  ...workspaceScopes,
+  ...(mutationMode ? ['create:support-tickets', 'update:support-tickets'] : []),
+];
 function binding(state: string, browser: string) {
   const derive = (purpose: string) =>
     createHmac('sha256', browser)
@@ -71,7 +76,7 @@ export class SessionOidc {
         'openid',
         'email',
         'read:support-tickets',
-        ...(customerMode && !enroll ? workspaceScopes : []),
+        ...(customerMode && !enroll ? customerScopes : []),
       ].join(' '),
       state,
       nonce,
@@ -162,7 +167,7 @@ export class SessionOidc {
               customerMode &&
               !enroll &&
               user.roles.includes('user') &&
-              workspaceScopes.some((scope) => p === scope)
+              customerScopes.some((scope) => p === scope)
             ),
         )
       )

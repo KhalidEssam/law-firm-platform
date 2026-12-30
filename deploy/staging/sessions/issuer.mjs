@@ -14,6 +14,8 @@ const grant = 'read:support-tickets';
 const baseScope = 'openid email ' + grant;
 const reads = ['consultation:read', 'opinion:read', 'case:read', 'call:read'];
 const workspaceScope = [baseScope, ...reads].join(' ');
+const writes = ['create:support-tickets', 'update:support-tickets'];
+const mutationScope = [workspaceScope, ...writes].join(' ');
 // Only the internal browser harness can submit the synthetic identity selection.
 const people = new Set([
   'pilot',
@@ -61,7 +63,7 @@ createServer(async (req, res) => {
       q.get('redirect_uri') !== callback ||
       q.get('audience') !== 'urn:target-firm:api' ||
       q.get('response_type') !== 'code' ||
-      ![baseScope, workspaceScope].includes(q.get('scope')) ||
+      ![baseScope, workspaceScope, mutationScope].includes(q.get('scope')) ||
       q.get('prompt') !== 'login' ||
       q.get('max_age') !== '0' ||
       q.get('code_challenge_method') !== 'S256' ||
@@ -142,7 +144,8 @@ createServer(async (req, res) => {
   const email =
     (account === 'same-email' ? 'pilot' : account) + '@example.invalid';
   const customer =
-    issued?.scope === workspaceScope && ['pilot', 'second'].includes(person);
+    [workspaceScope, mutationScope].includes(issued?.scope) &&
+    ['pilot', 'second'].includes(person);
   send({
     token_type: 'Bearer',
     expires_in: 3600,
@@ -157,9 +160,17 @@ createServer(async (req, res) => {
     }),
     access_token: sign('urn:target-firm:api', {
       azp: client,
-      scope: customer ? workspaceScope : baseScope,
+      scope: customer ? issued.scope : baseScope,
       permissions:
-        person === 'newcomer' ? [] : customer ? [grant, ...reads] : [grant],
+        person === 'newcomer'
+          ? []
+          : customer
+            ? [
+                grant,
+                ...reads,
+                ...(issued.scope === mutationScope ? writes : []),
+              ]
+            : [grant],
       'https://exoln.com/roles': customer
         ? ['user', 'subscriber', ...(person === 'pilot' ? ['client'] : [])]
         : person === 'newcomer'

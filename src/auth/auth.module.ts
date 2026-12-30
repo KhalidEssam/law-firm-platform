@@ -14,6 +14,7 @@ import { ResolveAuthenticatedUserUseCase } from '../core/application/auth/use-ca
 import { PrismaIdentityResolver } from '../infrastructure/persistence/auth/prisma-identity-resolver';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ApplicationSessions } from './sessions/application-sessions';
+import { MutationController } from './sessions/customer-mutations';
 import { SessionOidc } from './sessions/session-oidc';
 import { SessionsController } from './sessions/sessions.controller';
 import {
@@ -25,6 +26,7 @@ import { SupportTicketModule } from '../infrastructure/modules/support-ticket.mo
 import {
   sessionMode,
   customerMode,
+  mutationMode,
   enrollmentMode,
   assertSessionMode,
   SESSION_CONFIG,
@@ -40,7 +42,11 @@ import {
     PrismaModule,
   ],
   controllers: sessionMode
-    ? [SessionsController, ...(customerMode ? [CustomerController] : [])]
+    ? [
+        SessionsController,
+        ...(mutationMode ? [MutationController] : []),
+        ...(customerMode ? [CustomerController] : []),
+      ]
     : [],
   providers: [
     ...(customerMode ? [CustomerWorkspace] : []),

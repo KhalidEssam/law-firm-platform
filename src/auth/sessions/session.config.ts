@@ -6,13 +6,17 @@ import { auth0Config } from '../../config/auth0';
 export const sessionMode = process.env.TARGET_SESSION_MODE === 'isolated';
 export const enrollmentMode = process.env.TARGET_ONBOARDING_MODE === 'local';
 export const customerMode = process.env.TARGET_CUSTOMER_MODE === 'read-only';
+export const mutationMode = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
 // Hosted is an offline plan only. No combination of runtime flags enables it.
 export function deploymentMode(env: NodeJS.ProcessEnv) {
   const mode = env.TARGET_DEPLOYMENT_MODE ?? 'disabled';
   const sessions = env.TARGET_SESSION_MODE ?? 'disabled';
   const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
+  const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
   const customer = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'local'].includes(mutations) ||
+    (mutations === 'local' && customer !== 'read-only') ||
     !['disabled', 'read-only'].includes(customer) ||
     (customer === 'read-only' &&
       (mode !== 'local-isolated' || onboarding !== 'local')) ||
@@ -41,6 +45,8 @@ export function deploymentMode(env: NodeJS.ProcessEnv) {
 }
 export function assertSessionMode() {
   deploymentMode(process.env);
+  if (mutationMode !== (process.env.TARGET_CUSTOMER_MUTATIONS === 'local'))
+    throw new Error('Mutation configuration changed');
   if (customerMode !== (process.env.TARGET_CUSTOMER_MODE === 'read-only'))
     throw new Error('Customer workspace mode changed during startup');
   const mode = process.env.TARGET_SESSION_MODE;
@@ -77,6 +83,19 @@ export function sessionConfig() {
   const clientId = process.env.SESSION_CLIENT_ID;
   const clientSecret = process.env.SESSION_CLIENT_SECRET;
   const bffKey = process.env.SESSION_BFF_KEY;
+  const mutationKey = process.env.LOCAL_MUTATION_KEY;
+  if (
+    mutationMode
+      ? !mutationKey ||
+        !/^[0-9a-f]{64}$/.test(mutationKey) ||
+        [bffKey, clientSecret, process.env.LOCAL_OTP_SECRET].includes(
+          mutationKey,
+        )
+      : !!mutationKey
+  )
+    throw new Error(
+      'Separate local mutation key required only for isolated writes',
+    );
   if (
     !sessionMode ||
     process.env.SCHEDULED_JOBS_ENABLED !== 'false' ||
@@ -102,7 +121,13 @@ export function sessionConfig() {
     process.env.AUTH0_ROLE_WRITES_ENABLED === 'true'
   )
     throw new Error('Isolated session settings required');
-  return { tenant, clientId, clientSecret, bffKey };
+  return {
+    tenant,
+    clientId,
+    clientSecret,
+    bffKey,
+    ...(mutationMode ? { mutationKey } : {}),
+  };
 }
 export type SessionConfig = ReturnType<typeof sessionConfig>;
 export function requireBff(key: unknown, expected: string) {

@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 import { alerts } from './monitor.mjs';
 
-const recordsOnly = process.argv[2] === '--records';
-const workspace = recordsOnly || process.argv[2] === '--workspace';
+const mutations = ['--mutations', '--mutations-only'].includes(process.argv[2]);
+const recordsOnly = ['--records', '--mutations-only'].includes(process.argv[2]);
+const workspace = mutations || recordsOnly || process.argv[2] === '--workspace';
 const onboarding = workspace || process.argv[2] === '--onboarding';
 const browser = !recordsOnly && (onboarding || process.argv[2] === '--browser');
 if (process.argv.length !== (browser ? 4 : recordsOnly ? 3 : 2))
   throw new Error(
-    'Usage: node rehearse.mjs [--records | --browser|--onboarding|--workspace <path-to-web>]',
+    'Usage: node rehearse.mjs [--records|--mutations-only | --mutations|--browser|--onboarding|--workspace <path-to-web>]',
   );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -29,14 +30,18 @@ const settings = {
   SESSION_CLIENT_ID: hex().slice(0, 32),
   SESSION_CLIENT_SECRET: hex(),
   SESSION_BFF_KEY: hex(),
+  ...(mutations ? { LOCAL_MUTATION_KEY: hex() } : {}),
   ...(onboarding ? { LOCAL_OTP_SECRET: hex() } : {}),
 };
 const env = { ...process.env, ...settings, COMPOSE_DISABLE_ENV_FILE: '1' };
 env.TARGET_ONBOARDING_MODE = onboarding ? 'local' : 'disabled';
 env.TARGET_OTP_PROVIDER = onboarding ? 'local' : 'disabled';
+if (!mutations) delete env.LOCAL_MUTATION_KEY;
 if (!onboarding) delete env.LOCAL_OTP_SECRET;
 env.ENABLE_ENROLLMENT = String(onboarding);
 env.TARGET_CUSTOMER_MODE = workspace ? 'read-only' : 'disabled';
+env.TARGET_CUSTOMER_MUTATIONS = mutations ? 'local' : 'disabled';
+env.ENABLE_MUTATIONS = String(mutations);
 env.ENABLE_CUSTOMER = String(workspace);
 for (const k of [
   'COMPOSE_FILE',
@@ -188,6 +193,12 @@ try {
       '7I-C owner, document visibility, settlement and destination checks passed',
     );
   }
+  if (mutations) {
+    sql(readFileSync(new URL('./mutations-test.sql', import.meta.url), 'utf8'));
+    console.log(
+      '7I-D seven mutations, stale writes, ownership, receipts and audit rollback passed',
+    );
+  }
   if (browser) {
     await browserRun({
       webPath: process.argv[3],
@@ -199,11 +210,34 @@ try {
       publicChecks,
     });
     publicChecks();
+    if (mutations) {
+      assert.equal(
+        sql(`SELECT count(*) FROM customer_write.operation WHERE state='done'`),
+        '8',
+      );
+      assert.equal(sql(`SELECT count(*) FROM customer_write.challenge`), '0');
+      assert.equal(
+        sql(
+          `SELECT count(*) FROM "SupportTicket" WHERE subject='Edited customer question' AND status='open'`,
+        ),
+        '1',
+      );
+      assert.equal(sql(`SELECT count(*) FROM "SupportTicketHistory"`), '3');
+      assert.equal(
+        sql(
+          `SELECT count(*) FROM "Notification" WHERE "isRead" AND "userId" LIKE '1111%'`,
+        ),
+        '0',
+      );
+      console.log(
+        '7I-D signed browser receipts, audit history and ownership verified',
+      );
+    }
     if (workspace) {
       assert.equal(sql('SELECT sum(used) FROM "MembershipQuotaWindow"'), '11');
       assert.equal(
         sql('SELECT count(*) FROM "Notification" WHERE "isRead"'),
-        '0',
+        mutations ? '2' : '0',
       );
     }
   }
@@ -379,6 +413,13 @@ try {
   }
   const audit = logs('sessions', 'private', 'relay');
   for (const marker of [
+    ...(mutations
+      ? [
+          settings.LOCAL_MUTATION_KEY,
+          'Edited customer question',
+          'Reviewed Customer',
+        ]
+      : []),
     settings.SESSION_BFF_KEY,
     settings.SESSION_CLIENT_SECRET,
     ...(onboarding ? [settings.LOCAL_OTP_SECRET] : []),

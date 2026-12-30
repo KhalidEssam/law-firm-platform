@@ -8,6 +8,7 @@ import {
 import type { Request } from 'express';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionsController } from './sessions/sessions.controller';
+import { MutationController } from './sessions/customer-mutations';
 import { CustomerController } from './sessions/customer-workspace';
 import { CustomerOnboardingController } from './onboarding/onboarding.controller';
 import { SessionTraffic } from './sessions/session-traffic';
@@ -47,7 +48,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (!this.sessions) throw new UnauthorizedException();
       const sessionRoute =
         context.getClass() === SessionsController ||
-        context.getClass() === CustomerController;
+        context.getClass() === CustomerController ||
+        context.getClass() === MutationController;
       if (
         enrollmentMode &&
         context.getClass() === CustomerOnboardingController

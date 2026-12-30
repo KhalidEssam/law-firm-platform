@@ -1,7 +1,7 @@
 # Auth0 Phase 7I · Authenticated customer workspaces
 
-**Open.** Milestones 7I-A through 7I-C are local only. The hosted
-preview remains anonymous and live login remains identity-only. No Auth0
+**Open.** Milestones 7I-A through 7I-D are local only. The hosted
+preview remains anonymous and live login remains identity-only. No hosted Auth0
 roles, scopes, clients, callbacks, Actions or deployment settings changed.
 
 ## 7I-A · Access matrix
@@ -194,8 +194,96 @@ combines the four financial collections without another API endpoint.
 No Phase 7I-C endpoint changes business records. Upload, download, deletion,
 permanent purge, payment, settlement, automatic charging, dispute submission,
 refund requests, preference changes, dispatch and ticket edits remain disabled
-in this workspace. Keep AUTH-04, ACCESS-01, ACCESS-03, DOC-01 through DOC-04,
+in the read-only workspace. Keep AUTH-04, ACCESS-01, ACCESS-03, DOC-01 through DOC-04,
 STORAGE-01, FIN-01 through FIN-05, DATA-01 and SUP-01 open.
+
+## 7I-D · Controlled changes and recovery
+
+The default customer workspace remains read-only. Only the local simulator
+selects `TARGET_CUSTOMER_MUTATIONS=local` alongside the 7I-C switches.
+An absent flag disables writes. Both runtimes reject an inconsistent
+deployment. The simulator uses a separate random `LOCAL_MUTATION_KEY`
+in NestJS and an internal signing issuer. No hosted login was exercised.
+
+### Seven business operations
+
+| Method | Private path | Rule |
+| --- | --- | --- |
+| PATCH | `/customer/profile` | Own city and profession, or a separate confirmed full-name change. Require the current profile revision |
+| PATCH | `/customer/notifications/:id/read` | Recipient only. Preserve the timestamp when already read |
+| PATCH | `/customer/notifications/:id/unread` | Recipient only. Clear the read timestamp |
+| POST | `/customer/notifications/read-all` | Only the current recipient's unread items in the transaction |
+| POST | `/customer/tickets` | Signed and current user-role read and create grants. Owner comes from the session |
+| PATCH | `/customer/tickets/:id` | Signed and current read and update grants, owner, open status and current version |
+| POST | `/customer/tickets/:id/reopen` | Same grants and ownership, resolved or closed status, current version and fresh confirmation |
+
+### Nine implementation decisions
+
+1. **Capabilities.** Reuse the customer-only role policy and recalculate
+   edit, notification, ticket creation and update access. Only the local
+   simulator asks for the two additional ticket scopes during ordinary
+   login and verification. Enrollment retains its original restriction.
+2. **Contracts.** The [NestJS controller](../src/auth/sessions/customer-mutations.ts)
+   accepts explicit fields, canonical UUID v4 identifiers and bounded
+   strings. Profile and ticket responses include revision tokens only in
+   the mutation pilot. A changed version returns 409. Customers cannot
+   supply the acting identity, assignee, priority, lifecycle state or
+   verification flags.
+3. **Transport.** English and Arabic forms post to a same-origin Next.js
+   handler. It checks the origin, fetch metadata, body size, duplicate
+   fields and a form proof bound to the credential, operation, target,
+   revision, stage and key. The server uses its private mTLS binding.
+   Caddy checks exact methods, original paths, JSON and an 8 KB limit.
+   The public preview has no private routes. The form limits ticket
+   descriptions to 1,500 characters to leave room for encoded input.
+4. **Reauthentication.** `POST /customer/changes/start` creates a five-minute
+   draft for a name change or ticket reopening. The existing PKCE, nonce,
+   state, issuer, audience, signature, fresh authentication time and MFA
+   rules apply. `POST /customer/changes/verify` claims the callback once,
+   checks the same subject and issuer, and authorizes only the pending
+   operation. A callback cannot commit a business change. The customer
+   reviews the draft and submits a separate confirmation using the
+   original revision and key. `POST /customer/changes/cancel` discards it.
+5. **Retries.** A UUID identifies one form submission. The private ledger
+   stores a keyed fingerprint over the normalized command and target.
+   Owner and key locks serialize concurrent attempts. A matching retry
+   returns its authorized receipt for 24 hours. A different payload with
+   the same key conflicts. Independent forms have independent keys.
+   A deliberately repeated ticket submitted with a fresh key can create
+   another ticket. The ledger does not compare complaints across keys.
+6. **Database.** The [optional migration](../deploy/staging/sessions/migrations/customer-write.sql)
+   creates a non-login writer with selected column privileges. The
+   runtime gets execution only. Each action rechecks credentials, expiry,
+   account and identity epochs, current roles, grants and ownership.
+   The database commits the change, ticket history where applicable,
+   redacted audit and result together. Original edited complaints stay
+   in restricted ticket history. The writer limits new attempts to 30
+   per account and action per minute in addition to session limits.
+7. **Recovery.** `GET /customer/changes/:key` checks ownership and current
+   access before returning a receipt. A signed-in customer can check a
+   completed operation after reconnecting. Pending approvals require the
+   original session. An expired or cancelled draft cannot execute.
+   The operator can pause writes using `customer_write.control` while
+   preserving the 26 existing customer views. The full emergency stop
+   remains separate.
+8. **Customer experience.** The UI disables a submitted button and shows
+   progress, conflicts, unavailable results and confirmation screens.
+   The dashboard can reopen the last receipt in the current tab when tab
+   storage is available. Only its UUID is stored there. Temporary drafts
+   are encrypted separately in PostgreSQL. A new challenge or the
+   operator cleanup removes expired ciphertext. The disposable ledger
+   retains replay markers beyond the receipt window. Define production
+   retention and scheduled cleanup before any hosted rollout.
+9. **Isolation.** The [SQL checks](../deploy/staging/sessions/mutations-test.sql)
+   run inside a rolled-back transaction. The browser uses synthetic
+   identities, signed tokens, the private gateway and real PostgreSQL.
+   The separate read-only run probes all eleven mutation and recovery
+   routes with the switch off.
+
+Keep identity linking, email and mobile changes, ticket messaging, legal
+service submissions, quota debits, file changes, permanent purge, settlement,
+charging and refunds outside this local pilot. Review hosted operations,
+retention and recovery independently before enabling them.
 
 ## Repeat locally
 
@@ -221,9 +309,12 @@ npm.cmd run test:sessions:postgres
 npm.cmd run test:ownership:postgres
 docker build -t target-firm-api:phase7e-local -f deploy/staging/Dockerfile .
 node deploy/staging/sessions/rehearse.mjs --workspace .tmp/phase7-web/web
+node deploy/staging/sessions/rehearse.mjs --mutations .tmp/phase7-web/web
+node deploy/staging/sessions/rehearse.mjs --records
 node deploy/staging/sessions/rehearse.mjs
 ```
 
+Use `--mutations-only` for the database and gateway checks without a browser.
 The workspace runner creates a disposable `tf7ia-` project. The shorter
 `node deploy/staging/sessions/rehearse.mjs --records` command runs the
 gateway and database checks without opening the browser. Each workspace mode
@@ -312,6 +403,34 @@ own deployment switches. There is no automatic hosted activation.
   isolation. FIN-05 rejects new invoices with excess precision. The web
   regression covers unavailable totals for unresolved legacy amounts.
 
+## 7I-D local evidence · 2026-12-30
+
+- [x] Both builds, type checks, lint for changed backend TypeScript and
+  web lint passed. The backend passed 695 Jest tests in 44 suites,
+  28 Action tests and six offline readiness and operator checks. The
+  frontend passed 73 unit tests. The full Edge Playwright suite passed
+  all 115 tests with three workers and zero retries.
+- [x] The native PostgreSQL 16 session and ownership suites passed.
+  All 406 default HTTP handlers were exercised in 3,170 requests.
+  Counts for the isolated customer routes are separate.
+- [x] The signed local Edge journey used the seven business endpoints
+  plus start, verify, cancel and receipt lookup. The two sensitive flows
+  required confirmation after fresh sign-in. The browser rejected a
+  different subject, an expired approval and changes to an approved name.
+  It also checked cancellation, the Arabic mobile form and read access
+  while the write switch was paused.
+- [x] Two concurrent submissions shared a ticket key. The test dropped
+  one successful response after commit. The owner recovered the result
+  with a fresh login. The second account could not read another customer's
+  receipt. The database tests covered stale versions, ticket ownership,
+  permission removal during verification, rotated credentials and failed
+  audit insertion. Failed audit persistence rolled back both the update
+  and the receipt.
+- [x] The browser run also passed restoration, certificate replacement,
+  emergency revocation and gateway outage recovery. With writes disabled,
+  all seven business and four recovery paths returned 404. Both runs
+  passed log privacy, public preview rollback and disposable cleanup.
+
 ## Remaining milestones
 
 - [ ] Confirm real customer role and scope assignments in isolated hosted
@@ -319,8 +438,9 @@ own deployment switches. There is no automatic hosted activation.
 - [ ] **7I-C hosted** Verify private records against real isolated customer
   identities and representative historical data. Review the publication
   process for approved notices and the support message audience policy.
-- [ ] **7I-D** Review mutations, reauthentication, duplicate prevention,
-  recovery and full cross-module regression before activation.
+- [ ] **7I-D hosted** Verify real step-up, session expiry and receipt recovery
+  in isolated staging. Review draft cleanup, replay marker retention, key
+  rotation, grant revocation and parity with the existing support lifecycle.
 - [ ] Verify real signed identities, private Worker binding, gateway,
   database isolation, account recovery and rollback on isolated hosted
   staging. Keep [7H](AUTH0_PHASE_7H.md) and Phase 7I open pending that evidence.

@@ -49,6 +49,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?required}
       SESSION_PASSWORD: ${SESSION_PASSWORD:?required}
       ENABLE_ENROLLMENT: ${ENABLE_ENROLLMENT:-false}
+      ENABLE_MUTATIONS: ${ENABLE_MUTATIONS:-false}
       ENABLE_CUSTOMER: ${ENABLE_CUSTOMER:-false}
     command: ["psql","-X","-v","ON_ERROR_STOP=1","-h","db","-U","postgres","-d","target_staging","-f","/preview.sql","-f","/permissions.sql","-f","/seed.sql","-f","/enrollment.sql"]
     volumes:
@@ -92,9 +93,11 @@ services:
       NODE_EXTRA_CA_CERTS: /trust/servers.crt
       TARGET_SESSION_MODE: isolated
       TARGET_DEPLOYMENT_MODE: local-isolated
+      TARGET_CUSTOMER_MUTATIONS: ${TARGET_CUSTOMER_MUTATIONS:-disabled}
       TARGET_CUSTOMER_MODE: ${TARGET_CUSTOMER_MODE:-disabled}
       TARGET_OTP_PROVIDER: ${TARGET_OTP_PROVIDER:-disabled}
       TARGET_ONBOARDING_MODE: ${TARGET_ONBOARDING_MODE:-disabled}
+      LOCAL_MUTATION_KEY: ${LOCAL_MUTATION_KEY:-}
       LOCAL_OTP_SECRET: ${LOCAL_OTP_SECRET:-}
       WHATSAPP_ENABLED: "false"
       DATABASE_URL: postgresql://session_runtime:${SESSION_PASSWORD:?required}@db:5432/target_staging
@@ -121,6 +124,7 @@ services:
   private:
     <<: *gateway
     environment:
+      TARGET_CUSTOMER_MUTATIONS: ${TARGET_CUSTOMER_MUTATIONS:-disabled}
       TARGET_CUSTOMER_MODE: ${TARGET_CUSTOMER_MODE:-disabled}
       TARGET_ONBOARDING_MODE: ${TARGET_ONBOARDING_MODE:-disabled}
     networks:
@@ -144,6 +148,7 @@ services:
     <<: *app
     networks: [clients]
     environment:
+      TARGET_CUSTOMER_MUTATIONS: ${TARGET_CUSTOMER_MUTATIONS:-disabled}
       TARGET_CUSTOMER_MODE: ${TARGET_CUSTOMER_MODE:-disabled}
       TARGET_ONBOARDING_MODE: ${TARGET_ONBOARDING_MODE:-disabled}
       SESSION_BFF_KEY: ${SESSION_BFF_KEY:?required}

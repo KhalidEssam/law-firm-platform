@@ -213,6 +213,46 @@ async function main() {
   assert.ok(!raw.headers['access-control-allow-origin']);
   const summary = await check('GET', S + '/current', 200, { token });
   assert.equal(summary.capabilities.ownTickets, true);
+  const mutations = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
+  const testId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  for (const [method, relative] of [
+    ['PATCH', 'profile'],
+    ['PATCH', 'notifications/' + testId + '/read'],
+    ['PATCH', 'notifications/' + testId + '/unread'],
+    ['POST', 'notifications/read-all'],
+    ['POST', 'tickets'],
+    ['PATCH', 'tickets/' + testId],
+    ['POST', 'tickets/' + testId + '/reopen'],
+    ['POST', 'changes/start'],
+    ['POST', 'changes/verify'],
+    ['POST', 'changes/cancel'],
+    ['GET', 'changes/' + testId],
+  ]) {
+    const path = '/customer/' + relative;
+    const args = method === 'GET' ? {} : { body: { key: testId } };
+    await check(method, path, mutations ? 401 : 404, args);
+    await check(method, path + '?userId=other', 404, { ...args, token });
+    await check(method, path, mutations ? 401 : 404, {
+      ...args,
+      token: restricted,
+    });
+  }
+  if (mutations) {
+    await check('POST', '/customer/tickets', 403, {
+      token,
+      body: {
+        key: testId,
+        subject: 'Billing concern',
+        category: 'billing',
+        description: 'Please check my invoice amount.',
+      },
+    });
+    await check('PATCH', '/customer/profile', 400, {
+      token,
+      body: { key: testId, version: '0', city: 'Cairo', userId: testId },
+    });
+    await check('GET', '/customer/changes/' + testId, 404, { token });
+  }
   const workspace = process.env.TARGET_CUSTOMER_MODE === 'read-only';
   for (const path of ['/customer/dashboard', '/customer/profile']) {
     await check('GET', path, workspace ? 401 : 404);
@@ -241,6 +281,7 @@ async function main() {
               'fullName',
               'mobileVerified',
               'profession',
+              ...(mutations ? ['version'] : []),
             ],
       );
     }
@@ -249,7 +290,10 @@ async function main() {
     assert.deepEqual(summary.capabilities.customer, {
       dashboard: true,
       profile: true,
-      editProfile: false,
+      editProfile: mutations,
+      ...(mutations
+        ? { createTicket: false, updateTicket: false, markNotifications: true }
+        : {}),
       membership: true,
       documents: true,
       billing: true,

@@ -17,13 +17,14 @@ import { Roles } from '../roles.decorator';
 import type { AuthenticatedRequest } from '../types/authenticated-user.types';
 import { benefits, utc, type Snapshot } from './customer-benefits';
 import { customerOnly, canRead, type Area } from './customer-policy';
-import { digest } from './session.config';
+import { digest, mutationMode } from './session.config';
 
 type SessionRequest = Pick<
   AuthenticatedRequest,
   'user' | 'headers' | 'method' | 'originalUrl'
 > & { applicationSessionId: string };
 type Profile = {
+  version?: string;
   fullName: string | null;
   city: string | null;
   profession: string | null;
@@ -69,10 +70,19 @@ export class CustomerWorkspace implements OnModuleInit {
     )?.[1];
     return token ? digest(token) : undefined;
   }
+  // Profile revision and fields must come from a single snapshot.
   private async read(req: SessionRequest, section: 'dashboard' | 'profile') {
     const proof = this.proof(req);
     if (!proof) return;
     // Ownership comes from the authenticated request, never from route or query parameters.
+    if (mutationMode && section === 'profile') {
+      const [record] = await this.db.$queryRaw<
+        Row[]
+      >`SELECT * FROM customer_write.profile(${req.applicationSessionId},${req.user.userId},${proof})`.catch(
+        unavailable,
+      );
+      return record;
+    }
     const [row] = await this.db.$queryRaw<
       Row[]
     >`SELECT * FROM customer_private.self_read(
@@ -95,12 +105,34 @@ export class CustomerWorkspace implements OnModuleInit {
         )[0]?.areas
       : null;
     const allowed = Array.isArray(grants);
+    const writable =
+      mutationMode &&
+      allowed &&
+      (
+        await this.db.$queryRaw<
+          { enabled: boolean }[]
+        >`SELECT customer_write.enabled() AS enabled`.catch(unavailable)
+      )[0]?.enabled === true;
+    const support = req.user.permissions.includes('read:support-tickets');
     const has = (area: Area) =>
       allowed && grants.includes(area) && canRead(req.user, area);
     return {
       dashboard: allowed,
       profile: allowed,
-      editProfile: false,
+      editProfile: writable,
+      ...(mutationMode
+        ? {
+            markNotifications: writable,
+            createTicket:
+              writable &&
+              support &&
+              req.user.permissions.includes('create:support-tickets'),
+            updateTicket:
+              writable &&
+              support &&
+              req.user.permissions.includes('update:support-tickets'),
+          }
+        : {}),
       ...(allowed
         ? {
             membership: true,
@@ -175,6 +207,8 @@ export class CustomerWorkspace implements OnModuleInit {
     if (detail) {
       if (items.length !== 1 || items[0].id !== id)
         throw new NotFoundException();
+      if (!mutationMode && area === 'tickets')
+        Reflect.deleteProperty(items[0], 'version');
       return items[0];
     }
     return {
@@ -233,6 +267,7 @@ export class CustomerWorkspace implements OnModuleInit {
     if (!row) throw new ForbiddenException();
     return {
       fullName: row.fullName,
+      ...(mutationMode ? { version: row.version } : {}),
       city: row.city,
       profession: row.profession,
       emailVerified: row.emailVerified,
