@@ -31,5 +31,8 @@ export async function login(page: Page, scenario = 'user', origin = app) {
     await route.fulfill({ status: 302, headers: { location: cb.href } });
   });
   await page.goto('/sign-in?service=calls&returnTo=https://example.invalid');
-  await page.getByRole('link', { name: 'Continue to sign in' }).click();
+  // This navigation waits for the issuer, callback and final page redirects.
+  await page
+    .getByRole('link', { name: 'Continue to sign in' })
+    .click({ timeout: 15_000 });
 }

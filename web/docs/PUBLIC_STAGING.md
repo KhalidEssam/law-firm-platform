@@ -38,8 +38,9 @@ The SESSION-01 pilot adds a separate `/session` device page and server routes.
 The default preview explicitly blocks them. Only a future isolated build with
 `TARGET_SESSION_MODE=isolated`, `PUBLIC_CATALOG_PREVIEW=false`,
 `AUTH0_MODE=disabled`, the pinned staging origins and a separate server-only
-`SESSION_BFF_KEY` may reach them. Configure the matching NestJS deployment
-first using the backend runbook in `docs/SESSION_01.md`. Never forward this key
+`SESSION_BFF_KEY` and the Phase 7E mTLS binding may reach them. Configure the
+matching NestJS deployment first using the backend runbook in
+`docs/SESSION_01.md`. Never forward this key
 to browsers or use it for the live site. The pilot authenticates existing
 reviewed users only. Phase 7D adds a read-only view of the customer's own
 support tickets. Onboarding, account changes, the full portal, support desk,
@@ -55,6 +56,28 @@ verification are pending Phase 7C. Do not reuse live cookies or client secrets.
 To roll back, choose the prior verified version of **target-firm-web-staging**
 only. If no known good version exists, disable the staging domain. Do not
 deploy the default configuration to fix staging.
+
+## Phase 7E · Private session transport
+
+**Open pending hosted verification.** Leave the public Worker configuration
+unchanged. The isolated Worker requires `SESSION_API_ORIGIN=https://sessions-staging.rwaq.app`
+and a dedicated outbound mTLS certificate binding named `SESSION_MTLS`.
+Keep `API_ORIGIN=https://api-staging.rwaq.app` for public data. Next.js uses
+only the binding for sessions and fails closed if the Worker context is missing.
+Keep the BFF key in server secrets. Never put private keys in Wrangler files.
+
+The Worker strips incoming authorization and forwarding headers, replaces
+`x-session-client` with a keyed digest of the edge client address and leaves
+cookie handling to Next.js. Verify the trusted edge address, DNS-only gateway,
+certificate rotation, no-store responses and blocked workspace routes with the
+real binding before activation. Run `npm test` and the browser checks below.
+The fixture simulates the binding. See the backend's `docs/AUTH0_PHASE_7E.md`
+for the independent local mTLS rehearsal and rollback procedure.
+
+On 2026-12-30 the full local suite passed 115/115 in headless Edge with
+two workers and zero retries. Set `BROWSER_CHANNEL=msedge` and run
+`npm run test:e2e -- --workers=2 --retries=0` after the production build.
+Hosted verification of the actual Worker binding remains open.
 
 ## Phase 7D · Local verification
 

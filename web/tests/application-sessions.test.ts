@@ -13,14 +13,22 @@ import {
 
 const web = 'https://target-firm-staging.rwaq.app',
   host = new URL(web).host;
-const api = 'https://api-staging.rwaq.app';
+const api = 'https://sessions-staging.rwaq.app';
+const client = 'd'.repeat(64);
+const bindingMock = {
+  fetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+};
+const context = Symbol.for('__cloudflare-context__');
+const worker = globalThis as typeof globalThis & { [key: symbol]: unknown };
+worker[context] = { env: { SESSION_MTLS: bindingMock } };
 const key = 'k'.repeat(43),
   token = 'tf1_' + 'a'.repeat(43),
   binding = 'x'.repeat(43);
 const env = {
   SESSION_BFF_KEY: key,
   APP_BASE_URL: web,
-  API_ORIGIN: api,
+  API_ORIGIN: 'https://api-staging.rwaq.app',
+  SESSION_API_ORIGIN: api,
   AUTH0_MODE: 'disabled',
   TARGET_SESSION_MODE: 'isolated',
   PUBLIC_CATALOG_PREVIEW: 'false',
@@ -30,6 +38,7 @@ const req = (path: string, method = 'POST', origin = web) =>
     method,
     headers: {
       host,
+      'x-session-client': client,
       origin,
       ...(path === 'rotate' ? { 'x-session-control': 'rotate' } : {}),
       cookie: sessionName + '=' + token + '; __Host-tf-login=' + binding,
@@ -42,9 +51,39 @@ test('sessions stay off on live and public preview', () => {
     { ...env, PUBLIC_CATALOG_PREVIEW: 'true' },
     { ...env, API_ORIGIN: web },
     { ...env, SESSION_BFF_KEY: '' },
+    { ...env, SESSION_API_ORIGIN: env.API_ORIGIN },
   ])
-    assert.equal(sessionSettings(input, host), null);
-  assert.equal(sessionSettings(env, 'target-firm.rwaq.app'), null);
+    assert.equal(sessionSettings(input, host, client), null);
+  assert.ok(sessionSettings(env, host, client));
+  assert.equal(sessionSettings(env, host, 'spoof'), null);
+  const saved = worker[context];
+  try {
+    worker[context] = { env: {} };
+    assert.equal(sessionSettings(env, host, client), null);
+  } finally {
+    worker[context] = saved;
+  }
+  assert.equal(sessionSettings(env, 'target-firm.rwaq.app', client), null);
+});
+test('an mTLS failure never falls back to a public fetch or retries', async (t) => {
+  const publicFetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json([]),
+  );
+  const transport = t.mock.fn<typeof bindingMock.fetch>(async () => {
+    throw new Error('client certificate unavailable');
+  });
+  const result = await devices(
+    { key, client, binding: { fetch: transport } },
+    token,
+  );
+  assert.deepEqual(result, { ok: false, error: 'unavailable' });
+  assert.equal(publicFetch.mock.callCount(), 0);
+  assert.equal(transport.mock.callCount(), 1);
+  const [url, init] = transport.mock.calls[0].arguments;
+  assert.equal(url, api + '/sessions');
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.cache, 'no-store');
+  assert.equal(new Headers(init.headers).get('x-session-client'), client);
 });
 test('BFF enforces Origin, fixed redirects, browser binding, private cookies and a fixed API', async (t) => {
   const original = process.env;
@@ -118,7 +157,10 @@ test('BFF enforces Origin, fixed redirects, browser binding, private cookies and
     assert.equal(await response.text(), '');
   }
   result = [];
-  assert.deepEqual(await devices({ key }, token), { ok: true, data: [] });
+  assert.deepEqual(
+    await devices({ key, client, binding: bindingMock }, token),
+    { ok: true, data: [] },
+  );
   assert.equal(calls.at(-1)?.headers.get('Authorization'), 'Bearer ' + token);
   assert.equal(calls[2].headers.has('Authorization'), false);
   result = null;
@@ -188,19 +230,26 @@ test('only typed capabilities and ticket summaries survive the fixed private rea
       assert.ok(options.signal);
       assert.equal(headers.get('authorization'), 'Bearer ' + token);
       assert.equal(headers.get('x-session-bff'), key);
+      assert.equal(headers.get('x-session-client'), client);
       assert.equal(headers.has('cookie'), false);
       calls.push(url);
       return Response.json(result);
     },
   );
-  assert.deepEqual(await currentSession({ key }, 'bad'), {
-    ok: false,
-    error: 'expired',
-  });
-  assert.deepEqual(await currentSession({ key }, token), {
-    ok: true,
-    data: capabilities,
-  });
+  assert.deepEqual(
+    await currentSession({ key, client, binding: bindingMock }, 'bad'),
+    {
+      ok: false,
+      error: 'expired',
+    },
+  );
+  assert.deepEqual(
+    await currentSession({ key, client, binding: bindingMock }, token),
+    {
+      ok: true,
+      data: capabilities,
+    },
+  );
   const rows = [
     {
       ticketNumber: 'TKT-123',
@@ -209,7 +258,10 @@ test('only typed capabilities and ticket summaries survive the fixed private rea
     },
   ];
   result = rows;
-  assert.deepEqual(await ownTickets({ key }, token), { ok: true, data: rows });
+  assert.deepEqual(
+    await ownTickets({ key, client, binding: bindingMock }, token),
+    { ok: true, data: rows },
+  );
   assert.deepEqual(calls, [
     api + '/sessions/current',
     api + '/sessions/current/tickets',
@@ -219,19 +271,25 @@ test('only typed capabilities and ticket summaries survive the fixed private rea
     { ...summary, status: 'pending' },
     { ...summary, capabilities: { ...capabilities, admin: true } },
   ])
-    assert.deepEqual(await currentSession({ key }, token), {
-      ok: false,
-      error: 'unavailable',
-    });
+    assert.deepEqual(
+      await currentSession({ key, client, binding: bindingMock }, token),
+      {
+        ok: false,
+        error: 'unavailable',
+      },
+    );
   for (result of [
     [{ ...rows[0], subject: 'private' }],
     Array(11).fill(rows[0]),
     [{ ...rows[0], status: 'invalid' }],
   ])
-    assert.deepEqual(await ownTickets({ key }, token), {
-      ok: false,
-      error: 'unavailable',
-    });
+    assert.deepEqual(
+      await ownTickets({ key, client, binding: bindingMock }, token),
+      {
+        ok: false,
+        error: 'unavailable',
+      },
+    );
 });
 
 test('only a confirmed 401 clears a stale cookie, all failures are redacted and never retried', async (t) => {
@@ -272,7 +330,10 @@ test('only a confirmed 401 clears a stale cookie, all failures are redacted and 
     status = code;
     const before: number = calls;
     for (const read of [devices, currentSession, ownTickets])
-      assert.deepEqual(await read({ key }, token), { ok: false, error });
+      assert.deepEqual(
+        await read({ key, client, binding: bindingMock }, token),
+        { ok: false, error },
+      );
     const action = await sessionAction(req('all'), 'all');
     assert.equal(
       action.headers.get('location'),

@@ -13,7 +13,12 @@ import { loginSession, loginSettings } from './session';
 
 // Request-local only. Keep both credentials out of page props and client components.
 const isolatedContext = cache(async () => {
-  const settings = sessionSettings(process.env, (await headers()).get('host'));
+  const h = await headers();
+  const settings = sessionSettings(
+    process.env,
+    h.get('host'),
+    h.get('x-session-client'),
+  );
   if (!settings) return null;
   return { settings, token: (await cookies()).get(sessionName)?.value };
 });

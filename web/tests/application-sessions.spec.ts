@@ -4,6 +4,7 @@ const local = 'http://127.0.0.1:3125';
 const host = 'target-firm-staging.rwaq.app';
 const session = (value: string, lang = 'en') => ({
   host,
+  'x-session-client': 'd'.repeat(64),
   cookie: 'locale=' + lang + '; __Host-tf-app=tf1_' + value.repeat(43),
 });
 
@@ -84,7 +85,7 @@ test('missing grant, service outage, anonymous and disabled sessions never show 
   });
   expect(await hidden.text()).not.toContain('href="/session/tickets"');
   const anonymous = await request.get(local + '/session/tickets', {
-    headers: { host },
+    headers: { host, 'x-session-client': 'd'.repeat(64) },
     maxRedirects: 0,
   });
   expect(anonymous.status()).toBe(307);

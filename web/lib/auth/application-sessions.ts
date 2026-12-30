@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 if (typeof window !== 'undefined')
   throw new Error('Server session transport only');
 
 const web = 'https://target-firm-staging.rwaq.app';
 const api = 'https://api-staging.rwaq.app';
+const gateway = 'https://sessions-staging.rwaq.app';
 const issuer = 'https://target-firm-staging.eu.auth0.com';
 export const sessionName = '__Host-tf-app';
 const transaction = '__Host-tf-login';
@@ -34,6 +36,7 @@ const device = z
 export function sessionSettings(
   env: Record<string, string | undefined>,
   host: string | null,
+  client?: string | null,
 ) {
   const key = env.SESSION_BFF_KEY;
   if (
@@ -42,15 +45,28 @@ export function sessionSettings(
     env.PUBLIC_CATALOG_PREVIEW !== 'false' ||
     env.APP_BASE_URL !== web ||
     env.API_ORIGIN !== api ||
+    env.SESSION_API_ORIGIN !== gateway ||
+    !client ||
+    !/^[a-f0-9]{64}$/.test(client) ||
     host !== new URL(web).host ||
     !key ||
     !/^[A-Za-z0-9_-]{43,128}$/.test(key)
   )
     return null;
-  return { key };
+  try {
+    const { SESSION_MTLS: binding } = getCloudflareContext().env as {
+      SESSION_MTLS?: Binding;
+    };
+    if (typeof binding?.fetch !== 'function') return null;
+    return { key, client, binding };
+  } catch {
+    // No Worker context (including plain Next.js). Never downgrade to public fetch.
+    return null;
+  }
 }
 
-type Settings = { key: string };
+type Binding = { fetch: (url: string, init: RequestInit) => Promise<Response> };
+type Settings = { key: string; client: string; binding: Binding };
 function call(
   settings: Settings,
   method: string,
@@ -58,13 +74,14 @@ function call(
   token?: string,
   body?: object,
 ) {
-  return fetch(api + '/sessions' + path, {
+  return settings.binding.fetch(gateway + '/sessions' + path, {
     method,
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
     headers: {
       'x-session-bff': settings.key,
+      'x-session-client': settings.client,
       ...(token ? { Authorization: 'Bearer ' + opaque.parse(token) } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -143,7 +160,11 @@ function redirect(path = '/session') {
   });
 }
 export async function sessionAction(request: NextRequest, action: string) {
-  const cfg = sessionSettings(process.env, request.headers.get('host'));
+  const cfg = sessionSettings(
+    process.env,
+    request.headers.get('host'),
+    request.headers.get('x-session-client'),
+  );
   if (!cfg || request.nextUrl.origin !== web)
     return new NextResponse(null, { status: 404, headers: noStore });
   const callback = action === 'callback';

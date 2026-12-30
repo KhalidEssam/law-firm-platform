@@ -6,14 +6,19 @@ Object.assign(process.env, {
   PUBLIC_CATALOG_PREVIEW: 'false',
   APP_BASE_URL: 'https://target-firm-staging.rwaq.app',
   API_ORIGIN: 'https://api-staging.rwaq.app',
+  SESSION_API_ORIGIN: 'https://sessions-staging.rwaq.app',
   SESSION_BFF_KEY: key,
 });
 const createdAt = '2026-02-03T10:00:00.000Z';
-globalThis.fetch = async (input, init) => {
+globalThis.fetch = async () => {
+  throw new Error('No unbound session transport');
+};
+const boundFetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const headers = new Headers(init?.headers);
   if (
-    url.origin !== process.env.API_ORIGIN ||
+    url.origin !== process.env.SESSION_API_ORIGIN ||
+    headers.get('x-session-client') !== 'd'.repeat(64) ||
     url.search ||
     init?.method !== 'GET' ||
     headers.get('x-session-bff') !== key ||
@@ -57,4 +62,7 @@ globalThis.fetch = async (input, init) => {
     default:
       throw new Error('Operation outside the session pilot');
   }
+};
+globalThis[Symbol.for('__cloudflare-context__')] = {
+  env: { SESSION_MTLS: { fetch: boundFetch } },
 };

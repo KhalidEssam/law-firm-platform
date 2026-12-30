@@ -1,0 +1,82 @@
+// Keep the generated OpenNext entry out of the policy tests.
+export function stagingWorker(app) {
+  return {
+    async fetch(request, env, ctx) {
+      const url = new URL(request.url);
+      const sessions =
+        env.TARGET_SESSION_MODE === 'isolated' &&
+        env.PUBLIC_CATALOG_PREVIEW === 'false' &&
+        env.SESSION_API_ORIGIN === 'https://sessions-staging.rwaq.app' &&
+        typeof env.SESSION_MTLS?.fetch === 'function' &&
+        /^[A-Za-z0-9_-]{43,128}$/.test(env.SESSION_BFF_KEY ?? '');
+      if (
+        url.origin !== env.APP_BASE_URL ||
+        env.APP_BASE_URL !== 'https://target-firm-staging.rwaq.app' ||
+        env.API_ORIGIN !== 'https://api-staging.rwaq.app' ||
+        env.AUTH0_MODE !== 'disabled' ||
+        (env.PUBLIC_CATALOG_PREVIEW !== 'true' && !sessions) ||
+        (env.PUBLIC_CATALOG_PREVIEW === 'true' &&
+          !!env.TARGET_SESSION_MODE &&
+          env.TARGET_SESSION_MODE !== 'disabled')
+      ) {
+        return new Response(null, { status: 503 });
+      }
+      if (
+        (!sessions && /^\/session(\/|$)/i.test(url.pathname)) ||
+        /^\/(auth|account|onboarding|portal|admin|work|support|sign-out)(\/|$)/i.test(
+          url.pathname,
+        )
+      ) {
+        return new Response(null, {
+          status: 404,
+          headers: { 'X-Robots-Tag': 'noindex, nofollow' },
+        });
+      }
+      if (sessions) {
+        const ip = request.headers.get('cf-connecting-ip');
+        if (!ip || !/^[a-fA-F0-9.:]{2,45}$/.test(ip))
+          return new Response(null, { status: 503 });
+        const encoder = new TextEncoder();
+        const secret = await crypto.subtle.importKey(
+          'raw',
+          encoder.encode(env.SESSION_BFF_KEY),
+          { name: 'HMAC', hash: 'SHA-256' },
+          false,
+          ['sign'],
+        );
+        const signature = await crypto.subtle.sign(
+          'HMAC',
+          secret,
+          encoder.encode('session-rate:' + ip),
+        );
+        const clean = new Headers(request.headers);
+        for (const h of [
+          'authorization',
+          'x-session-bff',
+          'x-forwarded-for',
+          'x-real-ip',
+          'forwarded',
+          'x-request-id',
+          'x-correlation-id',
+        ])
+          clean.delete(h);
+        clean.set(
+          'x-session-client',
+          Array.from(new Uint8Array(signature), (b) =>
+            b.toString(16).padStart(2, '0'),
+          ).join(''),
+        );
+        request = new Request(request, { headers: clean });
+      }
+      const response = await app.fetch(request, env, ctx);
+      const headers = new Headers(response.headers);
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      headers.set('Cache-Control', 'private, no-store');
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    },
+  };
+}

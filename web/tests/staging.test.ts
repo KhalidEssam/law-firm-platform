@@ -4,6 +4,80 @@ import { readFileSync } from 'node:fs';
 import { loginConfig } from '../lib/auth/config';
 
 const config = JSON.parse(readFileSync('wrangler.staging.jsonc', 'utf8'));
+
+test('isolated Worker requires a binding and derives client rate keys without forwarding caller credentials', async () => {
+  const policy = '../staging-policy.mjs';
+  const { stagingWorker } = await import(policy);
+  const seen: Headers[] = [];
+  const worker = stagingWorker({
+    fetch: async (request: Request) => {
+      seen.push(request.headers);
+      return new Response('ok');
+    },
+  });
+  const env = {
+    ...config.vars,
+    TARGET_SESSION_MODE: 'isolated',
+    PUBLIC_CATALOG_PREVIEW: 'false',
+    SESSION_BFF_KEY: 'a'.repeat(64),
+    SESSION_API_ORIGIN: 'https://sessions-staging.rwaq.app',
+    SESSION_MTLS: { fetch: async () => new Response(null) },
+  };
+  const req = (ip = '192.0.2.5', path = '/session') =>
+    new Request(config.vars.APP_BASE_URL + path, {
+      headers: {
+        'cf-connecting-ip': ip,
+        'x-session-client': 'spoof',
+        'x-session-bff': 'spoof',
+        authorization: 'Bearer fake',
+        'x-forwarded-for': 'spoof',
+        cookie: 'locale=ar',
+      },
+    });
+  for (const invalid of [
+    { SESSION_MTLS: null },
+    { SESSION_API_ORIGIN: config.vars.API_ORIGIN },
+    { PUBLIC_CATALOG_PREVIEW: 'true' },
+    { AUTH0_MODE: 'identity-only' },
+  ]) {
+    assert.equal(
+      (await worker.fetch(req(), { ...env, ...invalid })).status,
+      503,
+    );
+  }
+  assert.equal((await worker.fetch(req(''), env)).status, 503);
+  assert.equal((await worker.fetch(req(), config.vars)).status, 404);
+  for (const path of [
+    '/work',
+    '/admin',
+    '/account',
+    '/onboarding',
+    '/portal',
+    '/support',
+    '/auth/login',
+  ])
+    assert.equal((await worker.fetch(req(undefined, path), env)).status, 404);
+  assert.equal(seen.length, 0);
+  for (const ip of ['192.0.2.5', '192.0.2.5', '192.0.2.6']) {
+    const result = await worker.fetch(req(ip), env);
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get('cache-control'), /no-store/);
+  }
+  for (const h of seen) {
+    assert.equal(h.get('cookie'), 'locale=ar');
+    for (const name of ['x-session-bff', 'authorization', 'x-forwarded-for'])
+      assert.ok(!h.has(name));
+    assert.match(h.get('x-session-client')!, /^[0-9a-f]{64}$/);
+  }
+  assert.equal(
+    seen[0].get('x-session-client'),
+    seen[1].get('x-session-client'),
+  );
+  assert.notEqual(
+    seen[0].get('x-session-client'),
+    seen[2].get('x-session-client'),
+  );
+});
 test('public preview uses only the staging domain and Worker', () => {
   assert.equal(config.name, 'target-firm-web-staging');
   assert.equal(config.main, 'worker.staging.mjs');
