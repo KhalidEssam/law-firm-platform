@@ -5,6 +5,7 @@ export function stagingWorker(app) {
       const url = new URL(request.url);
       const mode = env.TARGET_DEPLOYMENT_MODE ?? 'public-preview';
       const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
+      const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
       const sessions =
         mode === 'local-isolated' &&
         env.TARGET_SESSION_MODE === 'isolated' &&
@@ -14,6 +15,8 @@ export function stagingWorker(app) {
         /^[A-Za-z0-9_-]{43,128}$/.test(env.SESSION_BFF_KEY ?? '');
       if (
         (!sessions && mode !== 'public-preview') ||
+        !['disabled', 'read-only'].includes(workspace) ||
+        (workspace === 'read-only' && (!sessions || onboarding !== 'local')) ||
         !['disabled', 'local'].includes(onboarding) ||
         (!sessions &&
           (onboarding !== 'disabled' ||
@@ -31,6 +34,13 @@ export function stagingWorker(app) {
         return new Response(null, { status: 503 });
       }
       if (
+        /^\/customer(\/|$)/i.test(url.pathname) ||
+        (/^\/session\/(dashboard|profile)(\/|$)/i.test(url.pathname) &&
+          (workspace !== 'read-only' ||
+            request.method !== 'GET' ||
+            !['/session/dashboard', '/session/profile'].includes(
+              url.pathname,
+            ))) ||
         (!sessions && /^\/session(\/|$)/i.test(url.pathname)) ||
         /^\/(auth|account|onboarding|portal|admin|work|support|sign-out)(\/|$)/i.test(
           url.pathname,

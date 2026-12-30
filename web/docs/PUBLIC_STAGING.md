@@ -163,3 +163,19 @@ private test pipe to exercise the operator workflow. The public Worker
 has no review route or database access. The customer must sign in again
 after an independent grant check. See the backend's
 `docs/AUTH0_PHASE_7H.md` for the full run and the rollback procedure.
+
+## Phase 7I-A · Read-only customer workspace
+
+Phase 7I remains open. The separate local rehearsal uses
+`node deploy/staging/sessions/rehearse.mjs --workspace .tmp/phase7-web/web`
+from the backend root after building both projects. The harness supplies
+`TARGET_CUSTOMER_MODE=read-only` alongside the isolated session and local
+onboarding settings. Keep this flag out of deployed Worker settings.
+
+The session page links to `/session/dashboard` when the server grants
+access. The dashboard links to `/session/profile`, sign-in management
+and the existing ticket summaries when permitted. Both pages use
+server-only reads, strict response schemas and private no-store responses.
+English and Arabic share the same UI. The Worker denies direct customer
+API requests, staff routes and the legacy portal. The pilot has no profile
+write action. See the backend's `docs/AUTH0_PHASE_7I.md` for the role matrix.

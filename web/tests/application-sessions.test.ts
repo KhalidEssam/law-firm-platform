@@ -5,6 +5,8 @@ import { loginConfig } from '../lib/auth/config';
 import { onboardingAction } from '../lib/auth/onboarding';
 import {
   currentSession,
+  customerDashboard,
+  customerProfile,
   ownTickets,
   devices,
   sessionAction,
@@ -106,6 +108,83 @@ test('onboarding requires explicit mode, origin, browser binding and minimal for
   assert.equal(transport.mock.callCount(), 1);
   assert.equal(response.cookies.get('__Host-tf-enroll')?.httpOnly, true);
   assert.equal(response.cookies.has(sessionName), false);
+});
+test('workspace reads require local opt-in, an application credential and strict owner DTOs', async (t) => {
+  const values = {
+    fullName: 'Reader',
+    emailVerified: true,
+    mobileVerified: false,
+  };
+  const profile = { ...values, city: null, profession: 'Teacher' };
+  const fetch = t.mock.fn<typeof bindingMock.fetch>(async (url) =>
+    Response.json(
+      url === api + '/customer/dashboard'
+        ? { ...values, activeSessions: 2 }
+        : profile,
+    ),
+  );
+  const cfg = { binding: { fetch }, key, client, workspace: true };
+  assert.equal(
+    sessionSettings(
+      { ...env, TARGET_CUSTOMER_MODE: 'read-only' },
+      host,
+      client,
+    ),
+    null,
+  );
+  assert.equal(
+    sessionSettings(
+      {
+        ...env,
+        TARGET_ONBOARDING_MODE: 'local',
+        TARGET_CUSTOMER_MODE: 'write',
+      },
+      host,
+      client,
+    ),
+    null,
+  );
+  assert.equal(
+    (await customerProfile({ ...cfg, workspace: false }, token)).ok,
+    false,
+  );
+  assert.equal((await customerDashboard(cfg, 'ob1_' + binding)).ok, false);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(await customerProfile(cfg, token), {
+    ok: true,
+    data: profile,
+  });
+  assert.deepEqual(await customerDashboard(cfg, token), {
+    ok: true,
+    data: { ...values, activeSessions: 2 },
+  });
+  assert.deepEqual(
+    fetch.mock.calls.map((c) => c.arguments[0]),
+    [api + '/customer/profile', api + '/customer/dashboard'],
+  );
+  for (const call of fetch.mock.calls) {
+    const init = call.arguments[1];
+    assert.equal(init.method, 'GET');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.cache, 'no-store');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('authorization'), 'Bearer ' + token);
+    assert.ok(!headers.has('cookie') && !headers.has('x-user-id'));
+  }
+  fetch.mock.mockImplementation(async () =>
+    Response.json({ ...profile, issuer: 'private' }),
+  );
+  assert.deepEqual(await customerProfile(cfg, token), {
+    ok: false,
+    error: 'unavailable',
+  });
+  fetch.mock.mockImplementation(
+    async () => new Response(null, { status: 403 }),
+  );
+  assert.deepEqual(await customerDashboard(cfg, token), {
+    ok: false,
+    error: 'denied',
+  });
 });
 test('sessions stay off on live and public preview', () => {
   for (const input of [

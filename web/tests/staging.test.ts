@@ -46,6 +46,7 @@ test('isolated Worker requires a binding and derives client rate keys without fo
     { TARGET_DEPLOYMENT_MODE: 'hosted-isolated' },
     { TARGET_DEPLOYMENT_MODE: 'public-preview' },
     { TARGET_ONBOARDING_MODE: 'unknown' },
+    { TARGET_CUSTOMER_MODE: 'read-only' },
     { SESSION_API_ORIGIN: config.vars.API_ORIGIN },
     { PUBLIC_CATALOG_PREVIEW: 'true' },
     { AUTH0_MODE: 'identity-only' },
@@ -100,6 +101,45 @@ test('isolated Worker requires a binding and derives client rate keys without fo
     const res = await worker.fetch(req(undefined, path), settings);
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
   }
+});
+test('workspace preview stays off by default and exposes only the two GET pages locally', async () => {
+  const policy = '../staging-policy.mjs';
+  const { stagingWorker } = await import(policy);
+  const worker = stagingWorker({ fetch: () => new Response('ok') });
+  const env = {
+    ...config.vars,
+    TARGET_DEPLOYMENT_MODE: 'local-isolated',
+    TARGET_SESSION_MODE: 'isolated',
+    TARGET_ONBOARDING_MODE: 'local',
+    PUBLIC_CATALOG_PREVIEW: 'false',
+    SESSION_BFF_KEY: 'b'.repeat(64),
+    SESSION_API_ORIGIN: 'https://sessions-staging.rwaq.app',
+    SESSION_MTLS: { fetch: () => new Response(null) },
+  };
+  const request = (path: string, method = 'GET') =>
+    new Request(config.vars.APP_BASE_URL + path, {
+      method,
+      headers: { 'cf-connecting-ip': '192.0.2.5' },
+    });
+  const local = { ...env, TARGET_CUSTOMER_MODE: 'read-only' };
+  for (const path of ['/session/dashboard', '/session/profile']) {
+    assert.equal((await worker.fetch(request(path), config.vars)).status, 404);
+    assert.equal((await worker.fetch(request(path), env)).status, 404);
+    assert.equal((await worker.fetch(request(path), local)).status, 200);
+    assert.equal(
+      (await worker.fetch(request(path, 'POST'), local)).status,
+      404,
+    );
+  }
+  for (const path of [
+    '/customer/profile',
+    '/session/profile/other',
+    '/portal',
+    '/admin',
+    '/work',
+    '/support',
+  ])
+    assert.equal((await worker.fetch(request(path), local)).status, 404);
 });
 test('public preview uses only the staging domain and Worker', () => {
   assert.equal(config.name, 'target-firm-web-staging');

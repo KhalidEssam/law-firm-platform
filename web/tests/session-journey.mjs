@@ -86,6 +86,12 @@ async function journey(browser) {
     for (const key of Object.keys(counters)) delete counters[key];
   }
   const a = await create();
+  const workspace = process.env.TARGET_CUSTOMER_MODE === 'read-only';
+  if (workspace) {
+    await open(a, '/session/profile');
+    await expect(a).toHaveURL(site + '/session');
+    await login(a, 'mixed', 'retry');
+  }
   step('anonymous and private workspaces');
   await open(a, '/session/tickets');
   await expect(a).toHaveURL(site + '/session');
@@ -117,6 +123,42 @@ async function journey(browser) {
   await tickets(b, 'second-101', 'pilot-101');
   await expect(b.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(b.locator('main')).toContainText('تذاكر الدعم الخاصة بي');
+  if (workspace) {
+    console.log('7I checking workspace isolation and mobile RTL');
+    await b.setViewportSize({ width: 390, height: 844 });
+    for (const [page, owner, foreign, city, profession] of [
+      [a, 'Pilot Reader', 'Second Reader', 'Alexandria', 'Engineer'],
+      [b, 'Second Reader', 'Pilot Reader', 'Mansoura', 'Journalist'],
+    ]) {
+      await open(page);
+      await expect(
+        page.locator('main a[href="/session/dashboard"]'),
+      ).toBeVisible();
+      await open(page, '/session/dashboard');
+      const main = page.locator('main');
+      await expect(main).toContainText(owner);
+      await expect(main).not.toContainText(foreign);
+      await expect(main).not.toContainText(city);
+      await expect(main.locator('a[href="/session/profile"]')).toBeVisible();
+      await open(page, '/session/profile?userId=another');
+      await expect(main).toContainText(owner);
+      await expect(main).toContainText(city);
+      await expect(main).toContainText(profession);
+      await expect(main).not.toContainText(foreign);
+      await expect(main.locator('form')).toHaveCount(0);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        ),
+      );
+    }
+    await expect(b.locator('main')).toContainText('ملفي الشخصي');
+    await change('addStaffGrant');
+    await open(a, '/session/profile');
+    await expect(a.locator('main [role=alert]')).toBeVisible();
+    await expect(a.locator('main')).not.toContainText('Pilot Reader');
+    await change('dropStaffGrant');
+  }
   step('ownership and grant changes');
   await change('move');
   await open(a, '/session/tickets');
@@ -125,12 +167,22 @@ async function journey(browser) {
   await expect(b.locator('main')).toContainText('pilot-101');
   await change('restore');
   await change('removeGrant');
+  if (workspace) {
+    await open(a, '/session/dashboard');
+    await expect(a.locator('main')).toContainText('Pilot Reader');
+    await expect(a.locator('main a[href="/session/tickets"]')).toHaveCount(0);
+  }
   await open(a, '/session/tickets');
   await expect(a.locator('main [role=alert]')).toContainText('Access denied');
   await expect(a.locator('main')).not.toContainText('pilot-101');
   await change('restoreGrant');
   await tickets(a, 'pilot-101', 'second-101');
   await change('removeRole');
+  if (workspace) {
+    await open(b, '/session/profile');
+    await expect(b.locator('main [role=alert]')).toBeVisible();
+    await expect(b.locator('main')).not.toContainText('Second Reader');
+  }
   await open(b, '/session/tickets');
   await expect(b.locator('main [role=alert]')).toBeVisible();
   await expect(b.locator('main')).not.toContainText('second-101');
@@ -237,6 +289,9 @@ async function journey(browser) {
   assert.deepEqual(
     calls,
     new Set([
+      ...(workspace
+        ? ['GET /customer/dashboard', 'GET /customer/profile']
+        : []),
       'POST /sessions/start',
       'POST /sessions/callback',
       'GET /sessions',

@@ -42,7 +42,10 @@ export function sessionSettings(
   client?: string | null,
 ) {
   const key = env.SESSION_BFF_KEY;
+  const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'read-only'].includes(workspace) ||
+    (workspace === 'read-only' && env.TARGET_ONBOARDING_MODE !== 'local') ||
     env.TARGET_DEPLOYMENT_MODE !== 'local-isolated' ||
     !['disabled', 'local'].includes(env.TARGET_ONBOARDING_MODE ?? 'disabled') ||
     env.TARGET_SESSION_MODE !== 'isolated' ||
@@ -63,7 +66,7 @@ export function sessionSettings(
       SESSION_MTLS?: Binding;
     };
     if (typeof binding?.fetch !== 'function') return null;
-    return { key, client, binding };
+    return { key, client, binding, workspace: workspace === 'read-only' };
   } catch {
     // No Worker context (including plain Next.js). Never downgrade to public fetch.
     return null;
@@ -71,7 +74,12 @@ export function sessionSettings(
 }
 
 type Binding = { fetch: (url: string, init: RequestInit) => Promise<Response> };
-type Settings = { key: string; client: string; binding: Binding };
+type Settings = {
+  key: string;
+  client: string;
+  binding: Binding;
+  workspace?: boolean;
+};
 function call(
   settings: Settings,
   method: string,
@@ -79,19 +87,26 @@ function call(
   token?: string,
   body?: object,
 ) {
-  return settings.binding.fetch(gateway + '/sessions' + path, {
-    method,
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      'x-session-bff': settings.key,
-      'x-session-client': settings.client,
-      ...(token ? { Authorization: 'Bearer ' + opaque.parse(token) } : {}),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
+  const customer =
+    path === '/customer/dashboard' || path === '/customer/profile';
+  if (customer && (!settings.workspace || method !== 'GET'))
+    throw new Error('Customer workspace disabled');
+  return settings.binding.fetch(
+    gateway + (customer ? '' : '/sessions') + path,
+    {
+      method,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        'x-session-bff': settings.key,
+        'x-session-client': settings.client,
+        ...(token ? { Authorization: 'Bearer ' + opaque.parse(token) } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
     },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  );
 }
 const grants = z.array(z.string().min(1).max(128)).max(200);
 const summary = z
@@ -102,6 +117,14 @@ const summary = z
     capabilities: z
       .object({
         ownTickets: z.boolean(),
+        customer: z
+          .object({
+            dashboard: z.boolean(),
+            profile: z.boolean(),
+            editProfile: z.literal(false),
+          })
+          .strict()
+          .optional(),
         account: z.literal(false),
         portal: z.literal(false),
         work: z.literal(false),
@@ -139,7 +162,12 @@ type Failure = ReturnType<typeof sessionFailure>;
 async function read<T>(
   settings: Settings,
   token: string,
-  path: '' | '/current' | '/current/tickets',
+  path:
+    | ''
+    | '/current'
+    | '/current/tickets'
+    | '/customer/dashboard'
+    | '/customer/profile',
   schema: z.ZodType<T>,
 ): Promise<{ ok: true; data: T } | { ok: false; error: Failure }> {
   if (!opaque.safeParse(token).success) return { ok: false, error: 'expired' };
@@ -158,6 +186,33 @@ export const devices = (settings: Settings, token: string) =>
   read(settings, token, '', z.array(device).max(5));
 export const ownTickets = (settings: Settings, token: string) =>
   read(settings, token, '/current/tickets', z.array(ticket).max(10));
+const verification = {
+  fullName: z.string().max(120).nullable(),
+  emailVerified: z.boolean(),
+  mobileVerified: z.boolean(),
+};
+export const customerDashboard = (settings: Settings, token: string) =>
+  read(
+    settings,
+    token,
+    '/customer/dashboard',
+    z
+      .object({ ...verification, activeSessions: z.number().int().positive() })
+      .strict(),
+  );
+export const customerProfile = (settings: Settings, token: string) =>
+  read(
+    settings,
+    token,
+    '/customer/profile',
+    z
+      .object({
+        ...verification,
+        city: z.string().max(80).nullable(),
+        profession: z.string().max(80).nullable(),
+      })
+      .strict(),
+  );
 export function redirect(path = '/session') {
   return NextResponse.redirect(new URL(path, web), {
     status: 303,

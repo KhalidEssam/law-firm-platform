@@ -4,6 +4,8 @@ import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import {
   currentSession,
+  customerDashboard,
+  customerProfile,
   devices,
   ownTickets,
   sessionName,
@@ -68,8 +70,33 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   if (!result.ok && result.error === 'expired') redirect('/session/expired');
   return {
     devices: result.ok ? result.data : undefined,
+    dashboard: context.settings.workspace && state.data.customer?.dashboard,
     ownTickets: state.data.ownTickets,
     signedIn: true,
     error: result.ok ? null : result.error,
   };
+}
+
+export async function customerView(section: 'dashboard' | 'profile') {
+  const ctx = await isolatedContext();
+  if (!ctx?.settings.workspace) notFound();
+  if (!ctx.token) redirect('/session');
+  const session = await webSession();
+  if (session.mode !== 'application-session' || !session.state) notFound();
+  const state = session.state;
+  if (!state.ok) {
+    if (state.error === 'expired') redirect('/session/expired');
+    return { ok: false, error: state.error } as const;
+  }
+  if (!state.data.customer?.[section])
+    return { ok: false, error: 'denied' } as const;
+  const result =
+    section === 'dashboard'
+      ? await customerDashboard(ctx.settings, ctx.token)
+      : await customerProfile(ctx.settings, ctx.token);
+  if (!result.ok) {
+    if (result.error === 'expired') redirect('/session/expired');
+    return result;
+  }
+  return { ok: true, data: result.data, capabilities: state.data } as const;
 }

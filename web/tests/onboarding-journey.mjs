@@ -142,6 +142,11 @@ export async function onboardingJourney({
     const reviewer = await create();
     await login(reviewer, 'staff-no-mfa', 'denied');
     await login(reviewer, 'staff');
+    if (process.env.TARGET_CUSTOMER_MODE === 'read-only') {
+      await open(reviewer, '/session/profile');
+      await expect(reviewer.locator('main [role=alert]')).toBeVisible();
+      await open(reviewer);
+    }
     const credential = (await cookie(reviewer)).value;
     await change(
       approve ? 'approve' : 'reject',
@@ -155,6 +160,12 @@ export async function onboardingJourney({
     await login(page, person, 'denied');
     if (approve) {
       await login(page, 'approved');
+      if (process.env.TARGET_CUSTOMER_MODE === 'read-only') {
+        await open(page, '/session/profile');
+        await expect(page.locator('main')).toContainText('Local Test');
+        await expect(page.locator('main')).toContainText('Cairo');
+        await open(page);
+      }
       assert.ok(!(await cookie(page, token)));
       await action(page, 'current').click();
       await go('/session');

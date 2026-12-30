@@ -51,6 +51,17 @@ export default async function SessionPage({
             )}
           </Link>
         )}
+        {'dashboard' in view && view.dashboard && (
+          <p>
+            <Link
+              prefetch={false}
+              href="/session/dashboard"
+              className="text-link"
+            >
+              {tr('My dashboard', 'لوحة حسابي')}
+            </Link>
+          </p>
+        )}
         {'ownTickets' in view && view.ownTickets && (
           <Link prefetch={false} href="/session/tickets" className="text-link">
             {tr('My support tickets', 'تذاكر الدعم الخاصة بي')}
