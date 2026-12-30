@@ -193,3 +193,19 @@ The dashboard checks the customer's current service grants and shows only
 authorized sections. Quota figures reflect recorded usage. A balance does
 not authorize booking, payment, renewal or submission. None of these actions
 is enabled here. The hosted preview and live sign-in configuration are unchanged.
+
+## Phase 7I-C · Customer records
+
+In the same read-only local workspace, open the dashboard links for
+documents, billing, notifications and tickets. Billing combines invoices,
+transactions, refunds and disputes. All seven collections have private
+detail pages. The existing ticket summary page still works outside the
+extended workspace. Keep the customer flag out of hosted settings.
+
+The server accepts only a bounded page number or canonical UUID and validates
+each response against its section. Amounts retain their currency and exact
+minor units. A missing amount is shown as under review. Documents show metadata
+only. Notification copy requires an explicit local release. Other notices
+use translated labels and authorized targets. No action marks a notice read.
+Ticket messages and agent history are withheld. See the backend's
+`docs/AUTH0_PHASE_7I.md` for verification and outstanding hosted checks.

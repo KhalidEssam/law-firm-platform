@@ -9,6 +9,12 @@ import {
   type Section,
 } from './customer-services';
 import { z } from 'zod';
+import {
+  oneRecord,
+  recordList,
+  recordSections,
+  type RecordSection,
+} from './customer-records';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 if (typeof window !== 'undefined')
@@ -130,6 +136,10 @@ const summary = z
             dashboard: z.boolean(),
             profile: z.boolean(),
             editProfile: z.literal(false),
+            documents: z.boolean().optional(),
+            billing: z.boolean().optional(),
+            notifications: z.boolean().optional(),
+            tickets: z.boolean().optional(),
             membership: z.boolean().optional(),
             quotas: z.boolean().optional(),
             consultations: z.boolean().optional(),
@@ -222,6 +232,36 @@ export const customerProfile = (settings: Settings, token: string) =>
       })
       .strict(),
   );
+export function recordRead(
+  settings: Settings,
+  token: string,
+  section: RecordSection,
+  page = 1,
+  id?: string,
+) {
+  if (
+    !settings.workspace ||
+    !recordSections.includes(section) ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 9999 ||
+    (id !== undefined && (!recordId.test(id) || page !== 1))
+  )
+    return { ok: false, error: 'missing' } as const;
+  return id
+    ? read(
+        settings,
+        token,
+        `/customer/${section}/${id}`,
+        oneRecord(section, id),
+      )
+    : read(
+        settings,
+        token,
+        `/customer/${section}${page === 1 ? '' : '?page=' + page}`,
+        recordList(section, page),
+      );
+}
 export function serviceRead(
   settings: Settings,
   token: string,

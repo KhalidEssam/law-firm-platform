@@ -10,6 +10,7 @@ import {
   failures,
   counters,
   startEdge,
+  paceNavigation,
 } from './session-edge.mjs';
 
 let phase = 'boot';
@@ -23,6 +24,7 @@ const cookie = async (page, name = appCookie) =>
 const action = (page, path) =>
   page.locator('form[action="/session/' + path + '"] button');
 async function open(page, path = '/session') {
+  await paceNavigation();
   const r = await page.goto(site + path);
   assert.equal(r.status(), 200);
   assert.match(r.headers()['cache-control'], /no-store/);
@@ -192,7 +194,79 @@ async function journey(browser) {
     }
     await open(a, '/session/consultations?page=2');
     await expect(a.locator('main')).toContainText('pilot-CONS-11');
+    step('7I-C private records');
+    const main = a.locator('main');
+    await open(a, '/session/dashboard');
+    for (const link of ['documents', 'billing', 'notifications', 'tickets'])
+      await expect(
+        main.locator('a[href="/session/' + link + '"]'),
+      ).toBeVisible();
+    await expect(main).not.toContainText('INV-PT-01');
+    await open(a, '/session/billing');
+    for (const value of ['1,250.75', 'SAR', 'EGP'])
+      await expect(main).toContainText(value);
+    for (const [section, ref] of [
+      ['documents', 'pilot-file.pdf'],
+      ['billing/invoices', 'INV-PT-01'],
+      ['billing/transactions', 'Service payment'],
+      ['billing/refunds', 'Refund'],
+      ['billing/disputes', 'Dispute'],
+      ['notifications', 'Litigation case'],
+      ['tickets', 'pilot-101'],
+    ]) {
+      const base = '/session/' + section;
+      step('7I-C ' + section);
+      await open(a, base);
+      const link = main
+        .locator('a[href^="' + base + '/"]')
+        .filter({ hasText: ref })
+        .first();
+      await expect(link).toBeVisible();
+      if (section === 'notifications')
+        await expect(main).toContainText('Unread · 3');
+      if (section === 'documents') {
+        await expect(main).toContainText('released.txt');
+        await expect(main).toContainText('evidence.txt');
+      }
+      const href = await link.getAttribute('href');
+      await open(a, href);
+      await expect(main.locator('h2').first()).toBeVisible();
+      await expect(main.locator('form')).toHaveCount(0);
+      if (section === 'notifications') {
+        await expect(main.locator('a[href^="/session/cases/"]')).toBeVisible();
+        await open(a, base);
+        await expect(main).toContainText('Unread · 3');
+      }
+      if (section === 'billing/refunds') {
+        await expect(main).toContainText('25.00');
+        await expect(main).toContainText('100.00');
+      }
+      if (section === 'tickets') {
+        await expect(main).toContainText('Please check my plan.');
+        await expect(main).toContainText('released.txt');
+      }
+      await open(b, href);
+      await expect(b.locator('main [role=alert]')).toBeVisible();
+      await expect(b.locator('main')).not.toContainText(ref);
+      await open(b, base);
+      await expect(b.locator('main [role=alert]')).toHaveCount(0);
+      assert.ok(
+        await b.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        ),
+      );
+    }
+    await open(a, '/session/notifications');
+    const supportNotice = await main
+      .locator('a[href^="/session/notifications/"]')
+      .filter({ hasText: 'My support tickets' })
+      .getAttribute('href');
+    await open(a, supportNotice);
+    await expect(main).toContainText('Your support request is open.');
+    await expect(main.locator('a[href^="/session/tickets/"]')).toBeVisible();
     await change('removeOpinion');
+    await open(a, '/session/documents');
+    await expect(main).not.toContainText('evidence.txt');
     await open(a, '/session/dashboard');
     await expect(a.locator('main a[href="/session/opinions"]')).toHaveCount(0);
     await expect(a.locator('main a[href="/session/calls"]')).toBeVisible();
@@ -217,6 +291,14 @@ async function journey(browser) {
     await open(a, '/session/dashboard');
     await expect(a.locator('main')).toContainText('Pilot Reader');
     await expect(a.locator('main a[href="/session/tickets"]')).toHaveCount(0);
+    await open(a, '/session/documents');
+    await expect(a.locator('main')).not.toContainText('released.txt');
+    await open(a, '/session/notifications');
+    await expect(
+      a
+        .locator('main a[href^="/session/notifications/"]')
+        .filter({ hasText: 'My support tickets' }),
+    ).toHaveCount(0);
   }
   await open(a, '/session/tickets');
   await expect(a.locator('main [role=alert]')).toContainText('Access denied');
@@ -341,7 +423,21 @@ async function journey(browser) {
             'GET /customer/profile',
             'GET /customer/membership',
             'GET /customer/quotas',
-            ...['consultations', 'opinions', 'cases', 'calls'].flatMap((k) => [
+            ...[
+              'consultations',
+              'opinions',
+              'cases',
+              'calls',
+              ...[
+                'documents',
+                'invoices',
+                'transactions',
+                'refunds',
+                'disputes',
+                'notifications',
+                'tickets',
+              ],
+            ].flatMap((k) => [
               'GET /customer/' + k,
               'GET /customer/' + k + '/:id',
             ]),
@@ -351,7 +447,7 @@ async function journey(browser) {
       'POST /sessions/callback',
       'GET /sessions',
       'GET /sessions/current',
-      'GET /sessions/current/tickets',
+      ...(workspace ? [] : ['GET /sessions/current/tickets']),
       'POST /sessions/rotate',
       'DELETE /sessions/:id',
       'DELETE /sessions/current',

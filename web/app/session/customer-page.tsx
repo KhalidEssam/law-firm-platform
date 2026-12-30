@@ -10,6 +10,7 @@ import { Intro, Reading } from '@/components/public';
 import { customerView } from '@/lib/auth/web-session';
 import { language } from '@/lib/locale';
 import { translate } from '@/lib/content';
+import { RecordLinks } from './records';
 import { WorkspaceLinks } from './services';
 import { Notice } from './notice';
 import styles from './customer.module.css';
@@ -106,7 +107,13 @@ export async function CustomerPage({
               </dl>
             </section>
             {!profile && view.capabilities.customer && (
-              <WorkspaceLinks lang={lang} access={view.capabilities.customer} />
+              <>
+                <WorkspaceLinks
+                  lang={lang}
+                  access={view.capabilities.customer}
+                />
+                <RecordLinks lang={lang} access={view.capabilities.customer} />
+              </>
             )}
             <nav
               className={styles.links}

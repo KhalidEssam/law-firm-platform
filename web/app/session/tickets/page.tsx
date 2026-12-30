@@ -1,12 +1,16 @@
 import Link from 'next/link';
 import { LifeBuoy } from 'lucide-react';
 import { Intro, Reading } from '@/components/public';
-import { sessionView } from '@/lib/auth/web-session';
+import { RecordsPage } from '../records';
+import type { ListProps } from '../services';
+import { recordsEnabled, sessionView } from '@/lib/auth/web-session';
 import { language } from '@/lib/locale';
 import { translate } from '@/lib/content';
 import { Notice } from '../notice';
 
-export default async function Tickets() {
+export default async function Tickets({ searchParams }: ListProps) {
+  if (await recordsEnabled())
+    return <RecordsPage section="tickets" page={(await searchParams).page} />;
   const view = await sessionView('ownTickets');
   const lang = await language(),
     tr = translate(lang);

@@ -43,13 +43,28 @@ export const simulation = {
 export const calls = new Set();
 export const failures = new Set();
 export const counters = {};
+// The local browsers share one gateway. Leave headroom for automatic
+// redirects and rotations within the server's 60 second read window.
+const reads = [];
+export async function paceNavigation() {
+  while (reads.length && reads[0] + 61000 <= Date.now()) reads.shift();
+  if (reads.length >= 70) {
+    console.log('Workspace journey waiting for the shared read window');
+    await new Promise((done) =>
+      setTimeout(
+        done,
+        Math.max(0, reads[reads.length - 1] + 61000 - Date.now()),
+      ),
+    );
+  }
+}
 const binding = {
   async fetch(url, init) {
     const { origin, pathname, search } = new URL(url);
     if (
       origin !== gateway ||
       (search &&
-        !/^\/customer\/(consultations|opinions|cases|calls)\?page=[1-9]\d{0,3}$/.test(
+        !/^\/customer\/(consultations|opinions|cases|calls|documents|invoices|transactions|refunds|disputes|notifications|tickets)\?page=[1-9]\d{0,3}$/.test(
           pathname + search,
         )) ||
       init.redirect !== 'error' ||
@@ -59,6 +74,7 @@ const binding = {
     const method = init.method;
     const operation =
       method + ' ' + pathname.replace(/\/[0-9a-f-]{36}$/, '/:id');
+    if (operation === 'GET /sessions/current') reads.push(Date.now());
     counters[operation] = (counters[operation] ?? 0) + 1;
     const reply = await send({
       method,

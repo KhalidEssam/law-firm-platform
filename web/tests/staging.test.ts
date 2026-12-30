@@ -123,6 +123,19 @@ test('workspace preview stays off by default and exposes only the two GET pages 
     });
   const local = { ...env, TARGET_CUSTOMER_MODE: 'read-only' };
   for (const path of [
+    '/session/billing',
+    ...[
+      'documents',
+      'notifications',
+      'billing/invoices',
+      'billing/transactions',
+      'billing/refunds',
+      'billing/disputes',
+    ].flatMap((s) => [
+      '/session/' + s,
+      '/session/' + s + '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    ]),
+    '/session/tickets/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '/session/dashboard',
     '/session/profile',
     '/session/membership',
@@ -145,6 +158,12 @@ test('workspace preview stays off by default and exposes only the two GET pages 
     '/session/profile/other',
     '/session/cases/other',
     '/session/quotas/1',
+    '/session/tickets/other',
+    '/session/documents/delete',
+    '/session/billing/methods',
+    '/session/billing/invoices/other',
+    '/session/notifications/templates',
+    '/customer/documents',
     '/customer/calls',
     '/portal',
     '/admin',

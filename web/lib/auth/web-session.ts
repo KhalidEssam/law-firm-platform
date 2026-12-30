@@ -1,4 +1,5 @@
 import 'server-only';
+import { capability, type RecordSection } from './customer-records';
 import type { Section } from './customer-services';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
@@ -6,6 +7,7 @@ import { notFound, redirect } from 'next/navigation';
 import {
   currentSession,
   serviceRead,
+  recordRead,
   customerDashboard,
   customerProfile,
   devices,
@@ -79,7 +81,9 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   };
 }
 
-async function customerAccess(section: 'dashboard' | 'profile' | Section) {
+async function customerAccess(
+  section: 'dashboard' | 'profile' | Section | ReturnType<typeof capability>,
+) {
   const ctx = await isolatedContext();
   if (!ctx?.settings.workspace) notFound();
   if (!ctx.token) redirect('/session');
@@ -99,6 +103,27 @@ async function customerAccess(section: 'dashboard' | 'profile' | Section) {
   } as const;
 }
 
+export async function recordsEnabled() {
+  const ctx = await isolatedContext();
+  return !!ctx?.settings.workspace;
+}
+export async function recordView(
+  section: RecordSection,
+  page = 1,
+  id?: string,
+) {
+  const access = await customerAccess(capability(section));
+  if (!access.ok) return access;
+  const result = await recordRead(
+    access.ctx.settings,
+    access.ctx.token,
+    section,
+    page,
+    id,
+  );
+  if (!result.ok && result.error === 'expired') redirect('/session/expired');
+  return result;
+}
 export async function serviceView(section: Section, page = 1, id?: string) {
   const access = await customerAccess(section);
   if (!access.ok) return access;

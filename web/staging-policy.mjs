@@ -35,6 +35,19 @@ export function stagingWorker(app) {
       }
       if (
         /^\/customer(\/|$)/i.test(url.pathname) ||
+        (/^\/session\/(billing|notifications|documents|tickets)(\/|$)/i.test(
+          url.pathname,
+        ) &&
+          !(
+            url.pathname === '/session/tickets' &&
+            sessions &&
+            workspace !== 'read-only'
+          ) &&
+          (workspace !== 'read-only' ||
+            request.method !== 'GET' ||
+            !/^\/session\/(billing|(documents|notifications|tickets|billing\/(invoices|refunds|transactions|disputes))(\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$/.test(
+              url.pathname,
+            ))) ||
         (/^\/session\/(dashboard|profile|membership|quotas|consultations|opinions|calls|cases)(\/|$)/i.test(
           url.pathname,
         ) &&
