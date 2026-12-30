@@ -334,6 +334,7 @@ export async function adminFixture(req, reply, token, scenario) {
       name: 'Professional',
       nameAr: 'المهنية',
       price: 200,
+      priceMinor: '20000',
       currency: 'EGP',
       billingCycle: 'monthly',
       quota: {},

@@ -1,6 +1,5 @@
 import Link from 'next/link';
-import { headers } from 'next/headers';
-import { sessionSettings } from '@/lib/auth/application-sessions';
+import { webSession } from '@/lib/auth/web-session';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import { Call } from '@/components/common';
 import { Intro, Reading } from '@/components/public';
@@ -21,7 +20,7 @@ export default async function SignIn({
     tr = translate(lang),
     item = findService((await searchParams).service);
   const current = await loginSession();
-  const isolated = sessionSettings(process.env, (await headers()).get('host'));
+  const isolated = (await webSession()).mode === 'application-session';
   const suffix = item ? '?service=' + item.slug : '';
   return (
     <>
@@ -29,17 +28,22 @@ export default async function SignIn({
         icon={LockKeyhole}
         title={tr('Sign in', 'تسجيل الدخول')}
         text={
-          item
-            ? item[lang].title
-            : identityOnly
-              ? tr(
-                  'Sign in to Target firm LLC.',
-                  'سجّل الدخول إلى Target firm LLC.',
-                )
-              : tr(
-                  'Access your requests, messages and account settings.',
-                  'اطّلع على طلباتك ورسائلك وإعدادات حسابك.',
-                )
+          isolated
+            ? tr(
+                'Manage your sessions and check your support tickets.',
+                'أدر جلساتك وتابع تذاكر الدعم الخاصة بك.',
+              )
+            : item
+              ? item[lang].title
+              : identityOnly
+                ? tr(
+                    'Sign in to Target firm LLC.',
+                    'سجّل الدخول إلى Target firm LLC.',
+                  )
+                : tr(
+                    'Access your requests, messages and account settings.',
+                    'اطّلع على طلباتك ورسائلك وإعدادات حسابك.',
+                  )
         }
       />
       <Reading>

@@ -1,4 +1,4 @@
-import { loginSession } from '@/lib/auth/session';
+import { webSession } from '@/lib/auth/web-session';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import '@fontsource-variable/dm-sans';
@@ -28,7 +28,7 @@ export default async function Layout({
 }: {
   children: React.ReactNode;
 }) {
-  const [lang, current] = await Promise.all([language(), loginSession()]);
+  const [lang, current] = await Promise.all([language(), webSession()]);
   const tr = translate(lang);
   return (
     <html lang={lang} dir={tr('ltr', 'rtl')} data-scroll-behavior="smooth">
@@ -45,7 +45,8 @@ export default async function Layout({
           </aside>
         )}
         <Header
-          signedIn={!!current && !current.expired}
+          signedIn={current.signedIn}
+          isolated={current.mode === 'application-session'}
           lang={lang}
           switchLocale={changeLanguage}
         />

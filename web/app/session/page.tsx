@@ -1,14 +1,11 @@
-import { cookies, headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import Link from 'next/link';
+import { sessionView } from '@/lib/auth/web-session';
+import { Notice } from './notice';
+import { Rotate } from './rotate';
 import { MonitorCheck } from 'lucide-react';
 import { Intro, Reading } from '@/components/public';
 import { language } from '@/lib/locale';
 import { translate } from '@/lib/content';
-import {
-  devices,
-  sessionSettings,
-  sessionName,
-} from '@/lib/auth/application-sessions';
 
 function Control({ action, label }: { action: string; label: string }) {
   return (
@@ -25,9 +22,7 @@ export default async function SessionPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  const config = sessionSettings(process.env, (await headers()).get('host'));
-  if (!config) notFound();
-  const token = (await cookies()).get(sessionName)?.value;
+  const view = await sessionView('devices');
   const lang = await language(),
     tr = translate(lang);
   const format = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', {
@@ -35,9 +30,7 @@ export default async function SessionPage({
     timeStyle: 'short',
     timeZone: 'Africa/Cairo',
   });
-  const rows = token
-    ? await devices(config, token).catch(() => undefined)
-    : null;
+  const rows = 'devices' in view ? view.devices : undefined;
   return (
     <>
       <Intro
@@ -49,21 +42,11 @@ export default async function SessionPage({
         )}
       />
       <Reading>
-        {(await searchParams).error && (
-          <p role="alert">
-            {tr(
-              'The request failed. Sign in again before trying another change.',
-              'تعذّر تنفيذ الطلب. سجّل الدخول مجددًا قبل إجراء تغيير آخر.',
-            )}
-          </p>
-        )}
-        {rows === undefined && (
-          <p role="alert">
-            {tr(
-              'Sessions are temporarily unavailable. Try again shortly.',
-              'الجلسات غير متاحة مؤقتًا. حاول مجددًا بعد قليل.',
-            )}
-          </p>
+        <Notice error={view.error ?? (await searchParams).error} lang={lang} />
+        {'ownTickets' in view && view.ownTickets && (
+          <Link prefetch={false} href="/session/tickets" className="text-link">
+            {tr('My support tickets', 'تذاكر الدعم الخاصة بي')}
+          </Link>
         )}
         {rows?.map((row) => (
           <section key={row.id}>
@@ -80,8 +63,11 @@ export default async function SessionPage({
               {format.format(new Date(row.lastActivityAt))}
             </p>
             {row.current ? (
-              <Control
-                action="rotate"
+              <Rotate
+                unsupported={tr(
+                  'Rotation unavailable. Check other tabs or sign in again.',
+                  'تعذّر تجديد الجلسة. تحقّق من النوافذ الأخرى أو سجّل الدخول مجددًا.',
+                )}
                 label={tr('Replace session credential', 'تجديد بيانات الجلسة')}
               />
             ) : (
@@ -92,7 +78,7 @@ export default async function SessionPage({
             )}
           </section>
         ))}
-        {token && (
+        {view.signedIn && (
           <Control
             action="current"
             label={tr('Sign out here', 'تسجيل الخروج من هنا')}

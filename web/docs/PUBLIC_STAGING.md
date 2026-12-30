@@ -41,7 +41,9 @@ The default preview explicitly blocks them. Only a future isolated build with
 `SESSION_BFF_KEY` may reach them. Configure the matching NestJS deployment
 first using the backend runbook in `docs/SESSION_01.md`. Never forward this key
 to browsers or use it for the live site. The pilot authenticates existing
-reviewed users only. It does not activate onboarding or protected workspaces.
+reviewed users only. Phase 7D adds a read-only view of the customer's own
+support tickets. Onboarding, account changes, the full portal, support desk,
+professional and admin workspaces remain blocked.
 
 The preview rejects login, callback and private routes. The sign-in page
 explains unavailability. Only a distinct random session secret is stored for
@@ -53,3 +55,36 @@ verification are pending Phase 7C. Do not reuse live cookies or client secrets.
 To roll back, choose the prior verified version of **target-firm-web-staging**
 only. If no known good version exists, disable the staging domain. Do not
 deploy the default configuration to fix staging.
+
+## Phase 7D · Local verification
+
+**Open pending isolated staging.** No Worker, gateway or issuer configuration
+changed. Keep both preview and live settings as deployed.
+
+- The header and private pages use the server-only request state in
+  [web-session.ts](../lib/auth/web-session.ts). No SDK fallback is available
+  with isolated settings. A session read never calls `/users/me`.
+- [The transport](../lib/auth/application-sessions.ts) sends credentials only
+  to the pinned NestJS origin. `GET /sessions/current` returns current
+  capabilities. `GET /sessions/current/tickets` rechecks permission and
+  ownership. No customer ID is sent. The bilingual `/session/tickets` view
+  displays up to ten ticket numbers, statuses and creation dates.
+- A stale page read redirects to `/session/expired` for a fresh check before
+  cookie removal. Denial, conflict, throttling and service errors keep the
+  credential. Manual rotation uses a browser lock and a same-origin POST.
+  A browser without Web Locks can sign in again. Never retry a submitted
+  rotation automatically.
+- Run `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`
+  and `npm run test:e2e -- application-sessions.spec.ts hosted-login.spec.ts`
+  in this directory. The local fixture on port 3125 blocks outbound fetches.
+  The browser tests exercise rendering, RTL, restricted grants, outages,
+  disabled hosts, private response headers and competing tabs.
+- Run `npm run test:e2e` for the complete regression suite. The admin
+  catalog fixture includes the EGP price in minor units. Quote acceptance
+  runs in a fresh browser session and checks persistence after reload.
+  To repeat the accepted and stale quote cases use
+  `npm run test:e2e -- portal.spec.ts -g "quote acceptance|portal boundaries stale" --repeat-each=5`.
+- Before closing the phase, verify a real isolated sign-in, cookie and
+  redirect behavior, two separate customers, immediate grant removal,
+  logout across devices, recovery, gateway redaction and rollback. See
+  the backend's `docs/AUTH0_PHASE_7.md` and `docs/SESSION_01.md`.

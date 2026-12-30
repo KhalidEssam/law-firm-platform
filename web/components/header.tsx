@@ -16,10 +16,12 @@ export function Header({
   lang,
   switchLocale,
   signedIn,
+  isolated,
 }: {
   lang: Language;
   switchLocale: () => Promise<void>;
   signedIn: boolean;
+  isolated: boolean;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -104,12 +106,16 @@ export function Header({
           </form>
           <Link
             className="sign"
-            href={signedIn ? '/onboarding' : '/sign-in'}
+            href={isolated ? '/session' : signedIn ? '/onboarding' : '/sign-in'}
             prefetch={false}
             onClick={close}
           >
             <UserRound size={17} />
-            {signedIn ? tr('Account', 'حسابي') : tr('Sign in', 'تسجيل الدخول')}
+            {signedIn
+              ? isolated
+                ? tr('Sessions', 'الجلسات')
+                : tr('Account', 'حسابي')
+              : tr('Sign in', 'تسجيل الدخول')}
           </Link>
         </div>
       </div>

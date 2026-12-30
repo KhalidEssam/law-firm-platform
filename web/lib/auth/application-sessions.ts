@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+if (typeof window !== 'undefined')
+  throw new Error('Server session transport only');
+
 const web = 'https://target-firm-staging.rwaq.app';
 const api = 'https://api-staging.rwaq.app';
 const issuer = 'https://target-firm-staging.eu.auth0.com';
@@ -68,16 +71,71 @@ function call(
     body: body ? JSON.stringify(body) : undefined,
   });
 }
-export async function devices(settings: Settings, token: string) {
-  if (!opaque.safeParse(token).success) return null;
-  const res = await call(settings, 'GET', '', token);
-  if (res.status === 401 || res.status === 403) return null;
-  if (!res.ok) throw new Error('Session list unavailable');
-  return z
-    .array(device)
-    .max(5)
-    .parse(await res.json());
+const grants = z.array(z.string().min(1).max(128)).max(200);
+const summary = z
+  .object({
+    status: z.literal('active'),
+    roles: grants.min(1),
+    permissions: grants,
+    capabilities: z
+      .object({
+        ownTickets: z.boolean(),
+        account: z.literal(false),
+        portal: z.literal(false),
+        work: z.literal(false),
+        admin: z.literal(false),
+      })
+      .strict(),
+  })
+  .strict()
+  .transform((value) => value.capabilities);
+const ticket = z
+  .object({
+    ticketNumber: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    status: z.enum(['open', 'in_progress', 'resolved', 'closed']),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export function sessionFailure(status: number) {
+  switch (status) {
+    case 401:
+      return 'expired';
+    case 403:
+      return 'denied';
+    case 404:
+      return 'missing';
+    case 409:
+      return 'refresh';
+    case 429:
+      return 'limited';
+    default:
+      return 'unavailable';
+  }
 }
+type Failure = ReturnType<typeof sessionFailure>;
+async function read<T>(
+  settings: Settings,
+  token: string,
+  path: '' | '/current' | '/current/tickets',
+  schema: z.ZodType<T>,
+): Promise<{ ok: true; data: T } | { ok: false; error: Failure }> {
+  if (!opaque.safeParse(token).success) return { ok: false, error: 'expired' };
+  try {
+    const res = await call(settings, 'GET', path, token);
+    if (res.status !== 200)
+      return { ok: false, error: sessionFailure(res.status) };
+    return { ok: true, data: schema.parse(await res.json()) };
+  } catch {
+    return { ok: false, error: 'unavailable' };
+  }
+}
+export const currentSession = (settings: Settings, token: string) =>
+  read(settings, token, '/current', summary);
+export const devices = (settings: Settings, token: string) =>
+  read(settings, token, '', z.array(device).max(5));
+export const ownTickets = (settings: Settings, token: string) =>
+  read(settings, token, '/current/tickets', z.array(ticket).max(10));
 function redirect(path = '/session') {
   return NextResponse.redirect(new URL(path, web), {
     status: 303,
@@ -89,6 +147,17 @@ export async function sessionAction(request: NextRequest, action: string) {
   if (!cfg || request.nextUrl.origin !== web)
     return new NextResponse(null, { status: 404, headers: noStore });
   const callback = action === 'callback';
+  const token = request.cookies.get(sessionName)?.value;
+  // Only remove a stale browser cookie after checking the current credential again.
+  // A different tab may have replaced it since the page received a 401.
+  if (action === 'expired' && request.method === 'GET') {
+    if (!token) return redirect('/session');
+    const state = await currentSession(cfg, token);
+    if (state.ok || state.error !== 'expired') return redirect('/sign-in');
+    const res = redirect('/session?error=expired');
+    res.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
+    return res;
+  }
   if (
     callback
       ? request.method !== 'GET'
@@ -98,8 +167,20 @@ export async function sessionAction(request: NextRequest, action: string) {
           request.headers.get('sec-fetch-site') !== 'same-origin')
   )
     return new NextResponse(null, { status: 403, headers: noStore });
-  const fail = () => {
-    const response = redirect('/session?error=retry');
+  const rotating = action === 'rotate';
+  if (rotating && request.headers.get('x-session-control') !== 'rotate')
+    return new NextResponse(null, { status: 403, headers: noStore });
+  const fail = (status?: number) => {
+    const authenticated = !callback && action !== 'start';
+    const error =
+      !status || (!authenticated && status === 401)
+        ? 'retry'
+        : sessionFailure(status);
+    const response = rotating
+      ? NextResponse.json({ error }, { status: 400, headers: noStore })
+      : redirect('/session?error=' + error);
+    if (authenticated && status === 401)
+      response.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
     if (callback)
       response.cookies.set(transaction, '', { ...cookie, maxAge: 0 });
     return response;
@@ -107,7 +188,7 @@ export async function sessionAction(request: NextRequest, action: string) {
   try {
     if (action === 'start') {
       const r = await call(cfg, 'POST', '/start');
-      if (!r.ok) return fail();
+      if (!r.ok) return fail(r.status);
       const value = z
         .object({ location: z.string(), browser: binding })
         .parse(await r.json());
@@ -124,8 +205,7 @@ export async function sessionAction(request: NextRequest, action: string) {
       res.cookies.set(transaction, value.browser, { ...cookie, maxAge: 300 });
       return res;
     }
-    const token = request.cookies.get(sessionName)?.value;
-    if (callback || action === 'rotate') {
+    if (callback || rotating) {
       let response: Response;
       if (callback) {
         const params = request.nextUrl.searchParams;
@@ -133,6 +213,8 @@ export async function sessionAction(request: NextRequest, action: string) {
         if (
           params.has('error') ||
           params.getAll('code').length !== 1 ||
+          !params.get('code') ||
+          params.get('code')!.length > 4096 ||
           params.getAll('state').length !== 1 ||
           !binding.safeParse(browser).success ||
           !binding.safeParse(params.get('state')).success
@@ -144,14 +226,18 @@ export async function sessionAction(request: NextRequest, action: string) {
           code: params.get('code'),
         });
       } else {
-        if (!token) return fail();
+        if (!token || !opaque.safeParse(token).success) return fail(401);
         response = await call(cfg, 'POST', '/rotate', token);
       }
-      if (!response.ok) return fail();
+      if (!response.ok) return fail(response.status);
       const result = z
         .object({ token: opaque, expiresAt: z.string().datetime() })
+        .strict()
         .parse(await response.json());
-      const res = redirect();
+      if (Date.parse(result.expiresAt) <= Date.now()) return fail(503);
+      const res = rotating
+        ? new NextResponse(null, { status: 204, headers: noStore })
+        : redirect();
       if (callback) res.cookies.set(transaction, '', { ...cookie, maxAge: 0 });
       res.cookies.set(sessionName, result.token, {
         ...cookie,
@@ -164,13 +250,9 @@ export async function sessionAction(request: NextRequest, action: string) {
       !z.string().uuid().safeParse(action).success
     )
       return new NextResponse(null, { status: 404, headers: noStore });
-    if (!token) return fail();
+    if (!token || !opaque.safeParse(token).success) return fail(401);
     const response = await call(cfg, 'DELETE', '/' + action, token);
-    if (
-      !response.ok &&
-      !(action === 'current' && [401, 403].includes(response.status))
-    )
-      return fail();
+    if (response.status !== 204) return fail(response.status);
     const res = redirect();
     if (action === 'current' || action === 'all') {
       res.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
@@ -178,6 +260,6 @@ export async function sessionAction(request: NextRequest, action: string) {
     }
     return res;
   } catch {
-    return fail();
+    return fail(503);
   }
 }

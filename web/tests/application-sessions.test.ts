@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
+import { loginConfig } from '../lib/auth/config';
 import {
+  currentSession,
+  ownTickets,
   devices,
   sessionAction,
   sessionName,
@@ -28,6 +31,7 @@ const req = (path: string, method = 'POST', origin = web) =>
     headers: {
       host,
       origin,
+      ...(path === 'rotate' ? { 'x-session-control': 'rotate' } : {}),
       cookie: sessionName + '=' + token + '; __Host-tf-login=' + binding,
     },
   });
@@ -100,7 +104,8 @@ test('BFF enforces Origin, fixed redirects, browser binding, private cookies and
         : req('callback?code=a&state=' + binding, 'GET'),
       action,
     );
-    assert.equal(response.headers.get('location'), web + '/session');
+    if (action === 'rotate') assert.equal(response.status, 204);
+    else assert.equal(response.headers.get('location'), web + '/session');
     const cookie = response.cookies.get(sessionName);
     assert.equal(cookie?.value, token);
     assert.ok(
@@ -113,7 +118,7 @@ test('BFF enforces Origin, fixed redirects, browser binding, private cookies and
     assert.equal(await response.text(), '');
   }
   result = [];
-  assert.deepEqual(await devices({ key }, token), []);
+  assert.deepEqual(await devices({ key }, token), { ok: true, data: [] });
   assert.equal(calls.at(-1)?.headers.get('Authorization'), 'Bearer ' + token);
   assert.equal(calls[2].headers.has('Authorization'), false);
   result = null;
@@ -127,5 +132,179 @@ test('BFF enforces Origin, fixed redirects, browser binding, private cookies and
         c.headers.get('x-session-bff') === key &&
         !c.headers.has('cookie'),
     ),
+  );
+});
+
+const capabilities = {
+  ownTickets: true,
+  account: false,
+  portal: false,
+  work: false,
+  admin: false,
+};
+const summary = {
+  status: 'active',
+  roles: ['user'],
+  permissions: ['read:support-tickets'],
+  capabilities,
+};
+
+test('SDK credentials cannot enable fallback from a conflicting or unknown mode', () => {
+  const live = {
+    APP_BASE_URL: 'https://target-firm.rwaq.app',
+    AUTH0_DOMAIN: 'login.example.org',
+    AUTH0_CLIENT_ID: 'id',
+    AUTH0_CLIENT_SECRET: 'secret',
+    AUTH0_SECRET: 'b'.repeat(64),
+    AUTH0_MODE: 'identity-only',
+  };
+  assert.equal(loginConfig(live)?.mode, 'identity-only');
+  for (const mode of ['isolated', 'invalid']) {
+    assert.equal(loginConfig({ ...live, TARGET_SESSION_MODE: mode }), null);
+    assert.equal(
+      loginConfig({
+        ...live,
+        AUTH0_MODE: '',
+        API_ORIGIN: api,
+        AUTH0_AUDIENCE: 'urn:api',
+        TARGET_SESSION_MODE: mode,
+      }),
+      null,
+    );
+  }
+});
+
+test('only typed capabilities and ticket summaries survive the fixed private reads', async (t) => {
+  const calls: string[] = [];
+  let result: unknown = summary;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      const headers = new Headers(options.headers);
+      assert.equal(options.method, 'GET');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.cache, 'no-store');
+      assert.ok(options.signal);
+      assert.equal(headers.get('authorization'), 'Bearer ' + token);
+      assert.equal(headers.get('x-session-bff'), key);
+      assert.equal(headers.has('cookie'), false);
+      calls.push(url);
+      return Response.json(result);
+    },
+  );
+  assert.deepEqual(await currentSession({ key }, 'bad'), {
+    ok: false,
+    error: 'expired',
+  });
+  assert.deepEqual(await currentSession({ key }, token), {
+    ok: true,
+    data: capabilities,
+  });
+  const rows = [
+    {
+      ticketNumber: 'TKT-123',
+      createdAt: new Date().toISOString(),
+      status: 'in_progress',
+    },
+  ];
+  result = rows;
+  assert.deepEqual(await ownTickets({ key }, token), { ok: true, data: rows });
+  assert.deepEqual(calls, [
+    api + '/sessions/current',
+    api + '/sessions/current/tickets',
+  ]);
+  for (result of [
+    { ...summary, token },
+    { ...summary, status: 'pending' },
+    { ...summary, capabilities: { ...capabilities, admin: true } },
+  ])
+    assert.deepEqual(await currentSession({ key }, token), {
+      ok: false,
+      error: 'unavailable',
+    });
+  for (result of [
+    [{ ...rows[0], subject: 'private' }],
+    Array(11).fill(rows[0]),
+    [{ ...rows[0], status: 'invalid' }],
+  ])
+    assert.deepEqual(await ownTickets({ key }, token), {
+      ok: false,
+      error: 'unavailable',
+    });
+});
+
+test('only a confirmed 401 clears a stale cookie, all failures are redacted and never retried', async (t) => {
+  const original = process.env;
+  process.env = { ...original, ...env };
+  t.after(() => {
+    process.env = original;
+  });
+  let status = 401,
+    calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (status === 0) throw new Error(token);
+    return Response.json(status === 200 ? summary : { message: token }, {
+      status,
+    });
+  });
+  const forged = req('rotate');
+  forged.headers.delete('x-session-control');
+  assert.equal((await sessionAction(forged, 'rotate')).status, 403);
+  const cross = req('rotate');
+  cross.headers.set('sec-fetch-site', 'cross-site');
+  assert.equal((await sessionAction(cross, 'rotate')).status, 403);
+  assert.equal(
+    (await sessionAction(req('tickets'), 'current/tickets')).status,
+    404,
+  );
+  assert.equal(calls, 0);
+  for (const [code, error] of [
+    [401, 'expired'],
+    [403, 'denied'],
+    [404, 'missing'],
+    [409, 'refresh'],
+    [429, 'limited'],
+    [503, 'unavailable'],
+    [0, 'unavailable'],
+  ] as const) {
+    status = code;
+    const before: number = calls;
+    for (const read of [devices, currentSession, ownTickets])
+      assert.deepEqual(await read({ key }, token), { ok: false, error });
+    const action = await sessionAction(req('all'), 'all');
+    assert.equal(
+      action.headers.get('location'),
+      web + '/session?error=' + error,
+    );
+    const rotate = await sessionAction(req('rotate'), 'rotate');
+    assert.deepEqual(await rotate.json(), { error });
+    const cleanup = await sessionAction(req('expired', 'GET'), 'expired');
+    for (const res of [action, rotate, cleanup]) {
+      assert.equal(
+        res.cookies.get(sessionName)?.maxAge,
+        status === 401 ? 0 : undefined,
+      );
+      assert.match(res.headers.get('cache-control')!, /no-store/);
+    }
+    assert.equal(calls - before, 6);
+  }
+  status = 200;
+  assert.equal(
+    (await sessionAction(req('expired', 'GET'), 'expired')).cookies.has(
+      sessionName,
+    ),
+    false,
+  );
+  status = 401;
+  assert.equal(
+    (
+      await sessionAction(
+        req('callback?code=a&state=' + binding, 'GET'),
+        'callback',
+      )
+    ).cookies.has(sessionName),
+    false,
   );
 });

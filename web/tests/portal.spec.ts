@@ -95,7 +95,7 @@ for (const kind of ['consultations', 'opinions', 'litigation', 'calls']) {
     await expect(page.locator('.queue')).toContainText('NEW-712');
   });
 }
-test('ratings, disputes, quotes and meeting access', async ({ page }) => {
+test('ratings and disputes', async ({ page }) => {
   await enter(page);
   await page.goto(completed);
   await apply(page, 'Rate consultation', { rating: '5' });
@@ -104,9 +104,40 @@ test('ratings, disputes, quotes and meeting access', async ({ page }) => {
     reason: 'A material issue remains unresolved.',
   });
   await expect(page.locator('.state-tag')).toHaveText('Disputed');
+});
+
+test('quote acceptance persists the version presented to the customer', async ({
+  page,
+}) => {
+  await enter(page);
   await page.goto(quote);
-  await apply(page, 'Accept quote');
+  await expect(page.locator('.state-tag')).toHaveText('Quote received');
+  await expect(page.locator('input[name="quoteVersion"]')).toHaveValue('3');
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === app + quote &&
+        response.request().method() === 'POST' &&
+        !!response.request().headers()['next-action'],
+    ),
+    apply(page, 'Accept quote'),
+  ]);
+  expect(saved.status()).toBe(200);
+  await saved.finished();
   await expect(page.locator('.state-tag')).toHaveText('Quote accepted');
+  await page.reload();
+  await expect(page.locator('.state-tag')).toHaveText('Quote accepted');
+  await expect(
+    page.getByRole('button', {
+      name: 'Accept quote',
+      exact: true,
+      includeHidden: true,
+    }),
+  ).toHaveCount(0);
+});
+
+test('meeting access closes after rescheduling', async ({ page }) => {
+  await enter(page);
   await page.goto('/portal/calls');
   await expect(page.locator('.minutes')).toContainText('22');
   await page.goto(booked);
