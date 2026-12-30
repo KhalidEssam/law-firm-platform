@@ -11,6 +11,11 @@ session rehearsal on loopback port 18087. Only its public preview publishes
 a port. Keep the simulator, test certificates and disposable database
 bootstrap out of the Lightsail deployment.
 
+For the [Phase 7F browser rehearsal](../../docs/AUTH0_PHASE_7F.md), supply
+`--browser <path-to-built-web-checkout>` to the session runner. The driver
+uses a disposable Docker client and a separate loopback HTTPS listener.
+The offline plan check cannot deploy or enable login.
+
 ## Deployment record
 
 - Frankfurt `eu-central-1a`, instance `target-firm-api-staging`, Ubuntu 24.04,

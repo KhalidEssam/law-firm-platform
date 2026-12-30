@@ -1,6 +1,6 @@
 // Synthetic issuer on the internal simulation network. No real accounts or client IDs.
 import { createServer } from 'node:http';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -8,6 +8,24 @@ const { SESSION_CLIENT_ID: client, SESSION_CLIENT_SECRET: secret } =
   process.env;
 const issuer = 'https://target-firm-staging.eu.auth0.com/';
 const used = new Set();
+const codes = new Map();
+const callback = 'https://target-firm-staging.rwaq.app/session/callback';
+const grant = 'read:support-tickets';
+// Only the internal browser harness can submit the synthetic identity selection.
+const people = new Set([
+  'pilot',
+  'second',
+  'unknown',
+  'same-email',
+  'linked',
+  'no-mfa',
+  'pending',
+  'suspended',
+  'revoked',
+  'bad-nonce',
+  'expired-grant',
+  'cancel',
+]);
 createServer(async (req, res) => {
   const send = (data) => {
     res.setHeader('Content-Type', 'application/json');
@@ -24,22 +42,63 @@ createServer(async (req, res) => {
         },
       ],
     });
+  if (req.url.startsWith('/authorize?') && req.method === 'GET') {
+    const q = new URL(req.url, issuer).searchParams;
+    const person = req.headers['x-local-person'];
+    if (
+      !people.has(person) ||
+      q.get('client_id') !== client ||
+      q.get('redirect_uri') !== callback ||
+      q.get('audience') !== 'urn:target-firm:api' ||
+      q.get('response_type') !== 'code' ||
+      q.get('scope') !== 'openid email ' + grant ||
+      q.get('prompt') !== 'login' ||
+      q.get('max_age') !== '0' ||
+      q.get('code_challenge_method') !== 'S256' ||
+      !['nonce', 'state', 'code_challenge'].every(
+        (k) => q.getAll(k).length === 1 && /^[\w-]{43}$/.test(q.get(k)),
+      )
+    )
+      return res.writeHead(400).end();
+    const target = new URL(callback);
+    target.searchParams.set('state', q.get('state'));
+    if (person === 'cancel') target.searchParams.set('error', 'access_denied');
+    else {
+      const code = randomBytes(32).toString('base64url');
+      codes.set(code, {
+        person,
+        nonce: q.get('nonce'),
+        challenge: q.get('code_challenge'),
+        until: Date.now() + 60000,
+      });
+      target.searchParams.set('code', code);
+    }
+    return res
+      .writeHead(303, { location: target.href, 'cache-control': 'no-store' })
+      .end();
+  }
   if (req.url !== '/oauth/token' || req.method !== 'POST')
     return res.writeHead(404).end();
   let raw = '';
   for await (const piece of req) raw += piece;
   const params = new URLSearchParams(raw);
   const code = params.get('code') ?? '';
-  const [prefix, nonce, challenge] = code.split('.');
+  const issued = codes.get(code);
+  codes.delete(code);
+  const [prefix, fixtureNonce, fixtureChallenge] = code.split('.');
+  const {
+    person = 'pilot',
+    nonce = fixtureNonce,
+    challenge = fixtureChallenge,
+  } = issued ?? {};
   if (
-    prefix !== 'fixture' ||
+    (issued ? issued.until < Date.now() : prefix !== 'fixture') ||
     !nonce ||
     used.has(code) ||
     params.get('grant_type') !== 'authorization_code' ||
     params.get('client_id') !== client ||
     params.get('client_secret') !== secret ||
-    params.get('redirect_uri') !==
-      'https://target-firm-staging.rwaq.app/session/callback' ||
+    params.get('redirect_uri') !== callback ||
     challenge !==
       createHash('sha256')
         .update(params.get('code_verifier') ?? '')
@@ -51,18 +110,30 @@ createServer(async (req, res) => {
     jwt.sign(claims, keys.privateKey, {
       issuer,
       audience,
-      subject: 'auth0|pilot',
+      subject: 'auth0|' + account,
       algorithm: 'RS256',
       keyid: 'local',
-      expiresIn: 3600,
+      expiresIn:
+        person === 'expired-grant' && audience === 'urn:target-firm:api'
+          ? -1
+          : 3600,
     });
-  const email = 'pilot@example.invalid';
-  const grant = 'read:support-tickets';
+  const account =
+    person === 'no-mfa'
+      ? 'linked'
+      : ['bad-nonce', 'expired-grant'].includes(person)
+        ? 'pilot'
+        : person;
+  const email =
+    (account === 'same-email' ? 'pilot' : account) + '@example.invalid';
   send({
     token_type: 'Bearer',
     expires_in: 3600,
     id_token: sign(client, {
-      nonce,
+      nonce: person === 'bad-nonce' ? 'wrong' : nonce,
+      ...(person === 'linked'
+        ? { 'https://exoln.com/mfa_at': Math.floor(Date.now() / 1000) }
+        : {}),
       email,
       email_verified: true,
       auth_time: Math.floor(Date.now() / 1000),

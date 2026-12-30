@@ -95,6 +95,10 @@ credential as a bearer from Next.js only. Do not forward browser headers.
 
 ## Local evidence
 
+The [Phase 7F browser rehearsal](AUTH0_PHASE_7F.md) connects the web app,
+private Caddy gateway and restricted database login. It uses synthetic
+identity evidence. Keep the hosted checks below open.
+
 - [x] `npm run test:sessions:postgres` exercised all nine handlers against
   disposable PostgreSQL 16, an in-process NestJS application and a separate
   loopback RSA issuer with PKCE, JWKS and signed ID and access tokens. It

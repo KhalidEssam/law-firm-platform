@@ -54,7 +54,9 @@
   locally. Complete the isolated browser and gateway checks before activation.
 - [ ] **7E.** The [private staging gateway](AUTH0_PHASE_7E.md) and Worker
   transport are implemented locally. Hosted verification remains open.
-- [ ] **7F–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
+- [ ] **7F.** [Browser-to-database integration](AUTH0_PHASE_7F.md) runs
+  locally with a synthetic issuer. Hosted verification remains open.
+- [ ] **7G–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
   prerequisite before registering isolated callback and logout URLs or
   activating API sessions. Keep account provisioning, mobile verification,
   management writes, payments and private resources disabled on this preview.

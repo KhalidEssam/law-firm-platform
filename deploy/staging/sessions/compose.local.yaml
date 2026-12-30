@@ -115,6 +115,13 @@ services:
     depends_on:
       sessions:
         condition: service_healthy
+  browser:
+    <<: *app
+    networks: [clients, simulation]
+    command: ["node", "/app/browser-transport.mjs"]
+    volumes:
+      - ./sessions/browser-transport.mjs:/app/browser-transport.mjs:ro
+      - worker:/worker:ro
   probe:
     <<: *app
     networks: [clients]

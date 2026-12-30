@@ -3,10 +3,15 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { browserRun } from './browser-runner.mjs';
+
+const browser = process.argv[2] === '--browser';
+if (process.argv.length !== (browser ? 4 : 2))
+  throw new Error('Usage: node rehearse.mjs [--browser <path-to-web>]');
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const hex = () => randomBytes(32).toString('hex');
-const project = 'tf7e-' + hex().slice(0, 16);
+const project = (browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
 const settings = {
   STAGING_IMAGE: 'target-firm-api:phase7e-local',
   POSTGRES_PASSWORD: hex(),
@@ -27,7 +32,7 @@ for (const k of [
 const clean = (text) =>
   Object.values(settings)
     .reduce((s, k) => s.replaceAll(k, '[redacted]'), text)
-    .replace(/tf1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
+    .replace(/DETAIL:.*|tf1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
 function run(cmd, args, input) {
   const r = spawnSync(cmd, args, {
     env,
@@ -102,6 +107,18 @@ try {
     404,
   );
   console.log('Public preview smoke and session separation passed');
+  if (browser) {
+    await browserRun({
+      webPath: process.argv[3],
+      files,
+      env,
+      cwd,
+      sql,
+      dc,
+      publicChecks,
+    });
+    publicChecks();
+  }
   assert.equal(
     sql('SET ROLE session_runtime; SELECT session_guard.ready();'),
     't',
@@ -203,7 +220,7 @@ try {
   console.log(dc(...probe, 'offline').trim());
   assert.equal(
     sql('SELECT count(*) FROM "SessionEvent" WHERE kind=\'reuse\''),
-    '1',
+    browser ? '2' : '1',
   );
   dc('stop', '--timeout', '5', 'db');
   console.log(dc(...probe, 'db-offline').trim());
@@ -223,6 +240,8 @@ try {
     'PRIVATE-BODY',
     'PRIVATE-SUBJECT',
     'pilot@example.invalid',
+    'second@example.invalid',
+    'linked@example.invalid',
   ])
     if (audit.includes(marker)) throw new Error('Log privacy check failed');
   dc('stop', '--timeout', '3', 'private', 'sessions', 'relay');
@@ -248,4 +267,19 @@ try {
   throw error;
 } finally {
   dc('down', '--volumes', '--timeout', '3');
+  for (const kind of ['container', 'volume', 'network']) {
+    assert.equal(
+      run('docker', [
+        kind,
+        'ls',
+        ...(kind === 'container' ? ['-a'] : []),
+        '-q',
+        '--filter',
+        'label=com.docker.compose.project=' + project,
+      ]).trim(),
+      '',
+      'Cleanup incomplete for ' + project + ' ' + kind,
+    );
+  }
+  console.log('Disposable containers, volumes and networks removed');
 }
