@@ -71,7 +71,8 @@ An isolated EU issuer is still unavailable. See [Phase 7C](AUTH0_PHASE_7.md).
 
 ## API surface when enabled
 
-All seven handlers require the server-only `x-session-bff` key. Only the
+All nine handlers, including the two [Phase 7D reads](AUTH0_PHASE_7.md#7d--application-sessions),
+require the server-only `x-session-bff` key. Only the
 first two operate before an application credential exists. Pass the opaque
 credential as a bearer from Next.js only. Do not forward browser headers.
 
@@ -79,6 +80,8 @@ credential as a bearer from Next.js only. Do not forward browser headers.
 | --- | --- | --- |
 | POST | `/sessions/start` | Fixed authorization redirect and browser binding |
 | POST | `/sessions/callback` | Exchange code, state and browser binding once |
+| GET | `/sessions/current` | Active status, effective grants and the workspace capabilities for this request |
+| GET | `/sessions/current/tickets` | Up to ten of the current customer's ticket numbers, statuses and creation times |
 | GET | `/sessions` | Owner's live sessions with current marker |
 | POST | `/sessions/rotate` | Replacement credential with original deadline |
 | DELETE | `/sessions/current` | Sign out here |
@@ -87,7 +90,7 @@ credential as a bearer from Next.js only. Do not forward browser headers.
 
 ## Local evidence
 
-- [x] `npm run test:sessions:postgres` exercised the seven handlers against
+- [x] `npm run test:sessions:postgres` exercised all nine handlers against
   disposable PostgreSQL 16, an in-process NestJS application and a separate
   loopback RSA issuer with PKCE, JWKS and signed ID and access tokens. It
   covered invalid credentials, mismatched subjects, wrong client or audience,

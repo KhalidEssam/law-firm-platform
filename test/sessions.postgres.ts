@@ -118,8 +118,11 @@ test(
           {
             sub: scenario === 'mismatch' ? 'auth0|different' : who,
             azp: scenario === 'wrong-client' ? 'other' : clientId,
-            scope: 'openid email ' + permission,
-            permissions: [permission],
+            scope:
+              scenario === 'no-scope'
+                ? 'openid email'
+                : 'openid email ' + permission,
+            permissions: scenario === 'no-permission' ? [] : [permission],
             'https://exoln.com/roles': ['user'],
             'https://exoln.com/email': email,
             'https://exoln.com/email_verified': true,
@@ -262,6 +265,115 @@ test(
             }),
           );
           await api.get('/users/me').set(headers(issued)).expect(401);
+          const current = (t: string) =>
+            api.get('/sessions/current').set(headers(t));
+          const tickets = (t: string) =>
+            api.get('/sessions/current/tickets').set(headers(t));
+          for (const path of [
+            '/sessions/current',
+            '/sessions/current/tickets',
+          ]) {
+            await api
+              .get(path)
+              .set('Authorization', 'Bearer ' + token)
+              .expect(401);
+            await api.get(path).set(headers(issued)).expect(401);
+          }
+          const users = await db.user.count();
+          const summary = await current(token)
+            .expect(200)
+            .expect('Cache-Control', /no-store/);
+          const capabilities = {
+            ownTickets: true,
+            account: false,
+            portal: false,
+            work: false,
+            admin: false,
+          };
+          assert.deepEqual(summary.body, {
+            status: 'active',
+            roles: ['user'],
+            permissions: [permission],
+            capabilities,
+          });
+          assert.equal(await db.user.count(), users);
+          await tickets(token).expect(200, []);
+          const other = await db.user.create({
+            data: {
+              email: randomUUID() + '@example.invalid',
+              username: randomUUID(),
+              profileStatus: 'active',
+            },
+          });
+          const createdAt = new Date();
+          const ticket = {
+            subject: 'Confidential subject',
+            description: 'Confidential description',
+            category: 'general' as const,
+            createdAt,
+          };
+          await db.supportTicket.createMany({
+            data: [
+              { ...ticket, subscriberId: user.id, ticketNumber: 'TKT-101' },
+              { ...ticket, subscriberId: other.id, ticketNumber: 'TKT-102' },
+              {
+                ...ticket,
+                subscriberId: user.id,
+                ticketNumber: 'TKT-103',
+                deletedAt: new Date(),
+              },
+            ],
+          });
+          const expected = [
+            {
+              ticketNumber: 'TKT-101',
+              status: 'open',
+              createdAt: createdAt.toISOString(),
+            },
+          ];
+          await tickets(token)
+            .expect(200, expected)
+            .expect('Cache-Control', /no-store/);
+          await tickets(token)
+            .query({ userId: other.id })
+            .expect(200, expected);
+          const grant = { roleId: role.id, permission: { name: permission } };
+          assert.equal(
+            (
+              await db.rolePermission.updateMany({
+                where: grant,
+                data: { deletedAt: new Date() },
+              })
+            ).count,
+            1,
+          );
+          await current(token).expect(200, {
+            status: 'active',
+            roles: ['user'],
+            permissions: [],
+            capabilities: { ...capabilities, ownTickets: false },
+          });
+          await tickets(token).expect(403);
+          await db.rolePermission.updateMany({
+            where: grant,
+            data: { deletedAt: null },
+          });
+          await tickets(token).expect(200, expected);
+          for (scenario of ['no-scope', 'no-permission']) {
+            const restricted = await login();
+            await current(restricted).expect(200, {
+              status: 'active',
+              roles: ['user'],
+              permissions: [],
+              capabilities: { ...capabilities, ownTickets: false },
+            });
+            await tickets(restricted).expect(403);
+            await api
+              .delete('/sessions/current')
+              .set(headers(restricted))
+              .expect(204);
+          }
+          scenario = 'ok';
           await api
             .get('/users/me')
             .set('Authorization', 'Bearer ' + token)
@@ -326,6 +438,8 @@ test(
             .set(headers(next.token))
             .expect(204);
           await list(next.token).expect(401);
+          await current(next.token).expect(401);
+          await tickets(next.token).expect(401);
           const old = await login();
           let recent = old;
           for (let i = 0; i < 5; i++) recent = await login();
@@ -350,6 +464,7 @@ test(
             data: { idleExpiresAt: new Date(0) },
           });
           await list(idle).expect(401);
+          await current(idle).expect(401);
           const exp = await login();
           await db.applicationSession.updateMany({
             where: { revokedAt: null },
@@ -359,6 +474,7 @@ test(
             },
           });
           await list(exp).expect(401);
+          await tickets(exp).expect(401);
           const removed = await login();
           const waiting = await begin();
           await db.userIdentity.update({
@@ -393,11 +509,14 @@ test(
             data: { deletedAt: new Date() },
           });
           await list(restored).expect(403);
+          await current(restored).expect(403);
+          await tickets(restored).expect(403);
           await db.user.update({
             where: { id: user.id },
             data: { profileStatus: 'suspended' },
           });
           await list(restored).expect(401);
+          await current(restored).expect(401);
           assert.equal(await db.session.count(), 0);
         } finally {
           await h.close();

@@ -16,6 +16,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionOidc } from './sessions/session-oidc';
 import { SessionsController } from './sessions/sessions.controller';
+import { SupportTicketModule } from '../infrastructure/modules/support-ticket.module';
 import {
   sessionMode,
   assertSessionMode,
@@ -27,6 +28,7 @@ import {
   imports: [
     PassportModule.register({ defaultStrategy: 'jwt' }),
     Auth0Module,
+    ...(sessionMode ? [SupportTicketModule] : []),
     PrismaModule,
   ],
   controllers: sessionMode ? [SessionsController] : [],

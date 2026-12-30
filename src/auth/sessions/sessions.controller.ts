@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Header,
   HttpCode,
@@ -11,7 +12,15 @@ import {
   Req,
 } from '@nestjs/common';
 import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
-import type { AuthenticatedRequest } from '../types/authenticated-user.types';
+import type {
+  AuthenticatedRequest,
+  AuthenticatedUser,
+} from '../types/authenticated-user.types';
+import { Role, Permission } from '../../authorization/catalog';
+import { GetUserSupportTicketsUseCase } from '../../core/application/support-ticket/use-cases';
+import { Roles } from '../roles.decorator';
+import { Permissions } from '../permissions.decorator';
+import { LocalGrants } from '../decorators/local-grants.decorator';
 import { ApplicationSessions } from './application-sessions';
 
 class CodeDto {
@@ -21,9 +30,64 @@ class CodeDto {
 }
 type SessionRequest = AuthenticatedRequest & { applicationSessionId: string };
 
+const customerRoles = new Set<string>([
+  Role.USER,
+  Role.CLIENT,
+  Role.SUBSCRIBER,
+]);
+
+export function sessionCapabilities(actor: AuthenticatedUser) {
+  const ownTickets =
+    actor.status === 'active' &&
+    actor.kind !== 'service' &&
+    actor.roles.includes(Role.USER) &&
+    actor.roles.every((role) => customerRoles.has(role)) &&
+    actor.permissions.includes(Permission.READ_SUPPORT_TICKETS);
+  return {
+    ownTickets,
+    account: false,
+    portal: false,
+    work: false,
+    admin: false,
+  };
+}
+
 @Controller('sessions')
 export class SessionsController {
-  constructor(private readonly sessions: ApplicationSessions) {}
+  constructor(
+    private readonly sessions: ApplicationSessions,
+    private readonly tickets: GetUserSupportTicketsUseCase,
+  ) {}
+
+  @Get('current')
+  @Header('Cache-Control', 'private, no-store')
+  current(@Req() { user }: SessionRequest) {
+    return {
+      status: user.status,
+      roles: user.roles,
+      permissions: user.permissions,
+      capabilities: sessionCapabilities(user),
+    };
+  }
+
+  @Get('current/tickets')
+  @Roles(Role.USER)
+  @Permissions(Permission.READ_SUPPORT_TICKETS)
+  @LocalGrants(true)
+  @Header('Cache-Control', 'private, no-store')
+  async ownTickets(@Req() { user }: SessionRequest) {
+    if (!sessionCapabilities(user).ownTickets) throw new ForbiddenException();
+    const rows = await this.tickets.execute(user, user.userId, {
+      limit: 10,
+      offset: 0,
+    });
+    return rows.map(({ ticketNumber, status, createdAt }) => ({
+      ticketNumber,
+      status,
+      createdAt,
+    }));
+  }
+
   @Post('start')
   @Header('Cache-Control', 'no-store')
   start() {

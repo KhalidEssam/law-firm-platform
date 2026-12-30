@@ -50,7 +50,9 @@
   in Arabic. They compared real catalog content, checked quota navigation,
   page width and private routes, and watched for browser calls to the API,
   live website or shared Auth0 issuer. These were functional checks, not a load test.
-- [ ] **7D–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
+- [ ] **7D.** [Application sessions](#7d--application-sessions) are implemented
+  locally. Complete the isolated browser and gateway checks before activation.
+- [ ] **7E–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
   prerequisite before registering isolated callback and logout URLs or
   activating API sessions. Keep account provisioning, mobile verification,
   management writes, payments and private resources disabled on this preview.
@@ -126,3 +128,98 @@ preview stays anonymous. Phase 5, Phase 6, AUTH-02 and AUTH-04 remain open.
    End the staging browser session and retire test grants. Restore previous
    staging bindings if verification fails. Record only versions, test case
    names and outcomes. Never log codes, tokens, cookies or account details.
+
+## 7D · Application sessions
+
+**Open as of 2026-12-30.** NestJS changes are on `main` and the companion
+web changes are on `web/phase-7ab`. Live login stays identity-only. The staging
+Worker and gateway still serve the public preview. There is no new
+Auth0 tenant, client, Action binding or database migration in this phase.
+
+### Implementation checklist
+
+1. [x] Resolve the web mode on the server. Isolated mode requires matching
+   origins, a server key, preview off and the SDK disabled. Conflicting
+   isolated settings cannot fall back to a legacy SDK session.
+2. [x] Add [GET /sessions/current](../src/auth/sessions/sessions.controller.ts).
+   The guard authenticates the opaque credential and the server. The read
+   returns effective roles, permissions, active status and capabilities.
+   It can update normal session activity. It never calls onboarding or
+   creates an account. Provider identifiers, email and session secrets stay private.
+3. [x] Use fixed server operations in `web/lib/auth/application-sessions.ts`.
+   The Next.js server sends the two session credentials to the pinned API
+   with a timeout, no redirects and no shared cache. Validate the response
+   and pass only the allowed UI fields to the render tree.
+4. [x] Share the request's session result between navigation and pages.
+   The English and Arabic headers point to `/session` in the isolated pilot.
+   Live identity-only and SDK API flows retain their own navigation.
+5. [x] Offer device controls and the read-only `/session/tickets` pilot.
+   Account editing, onboarding, portal, staff, support operations and
+   administration remain unavailable to this credential.
+6. [x] Require an active customer with the user role and delegated
+   `read:support-tickets`. Recheck grants independently on the ticket
+   request and run the existing ownership policy with the authenticated
+   local ID. Return only number, status and creation time. Never accept
+   a browser-selected owner. Exclude staff combinations and deleted tickets.
+7. [x] Recheck a 401 in a route handler before clearing a stale cookie
+   after a page read. Show distinct messages for access denial, unavailable
+   items, conflicts, throttling and outages. Preserve credentials on
+   temporary faults. A non-queuing browser lock serializes manual rotation
+   across tabs. If locks are unavailable, prompt for fresh sign-in.
+   Never retry a rotation. Replay still ends the credential family.
+8. [x] Keep the host-only Secure, HttpOnly cookies and exact same-origin
+   POST checks. Require a dedicated header for rotation. Suppress upstream
+   errors, prevent prefetch on private links and retain no-store responses.
+9. [x] Run the local regression suites and cross-check the web client
+   with NestJS against disposable PostgreSQL. Hosted evidence is separate.
+
+### Local checks
+
+- `npm run test:sessions:postgres` exercises all nine isolated routes with
+  loopback signed ID and API tokens. It covers missing scope or permission,
+  immediate local grant removal, cross-owner isolation, revocation, expiry,
+  blocked users, rotation races and replay. A separate loopback check used
+  the Next.js transport against the same test application, before and after
+  grant removal. The transport's test adapter redirected requests locally.
+- `npm run test:ownership:postgres` checks the unchanged default surface
+  of 406 handlers separately. Run `npm test -- --runInBand` for capability
+  and unit regressions.
+- In `web`, run `npm test`, `npm run typecheck`, `npm run lint`,
+  `npm run build` and `npm run test:e2e -- application-sessions.spec.ts hosted-login.spec.ts`.
+  The browser tests use local fixtures. No remote sign-in is involved.
+
+### Verification record for 2026-12-30
+
+- [x] All nine isolated handlers passed. The default PostgreSQL runs passed
+  406/406 across 3,170 disposable and 3,121 rollback-only requests. Rollback
+  verified all 74 tables. The web transport read the disposable test database
+  through loopback NestJS before and after permission removal.
+- [x] 609 Jest tests, 28 offline Action tests and 52 web tests passed.
+  Both projects passed type checks and lint on the changed code.
+  The production Next.js build passed.
+- [x] All 115 Playwright tests passed without retries in headless Edge
+  with three workers. The suite covers both isolated session scenarios,
+  both identity-only login cases, stale-session routing and denial of
+  the six legacy workspace paths. Run `npm run test:e2e -- --workers=3`
+  with `BROWSER_CHANNEL=msedge` after building the web app.
+- [x] The admin tiers fixture now supplies `priceMinor: '20000'` for EGP 200,
+  matching the catalog contract. The English and Arabic layout checks passed.
+- [x] The earlier quote timeout did not reproduce in the focused rerun.
+  Split ratings, quote acceptance and meeting access into independent browser
+  sessions. The quote test checks the displayed version, waits for the save
+  response and verifies that acceptance survives a reload. Both acceptance
+  and rejection of a stale version passed five consecutive runs each.
+  No quote processing or billing behavior changed.
+
+### Required before closure
+
+- [ ] Complete the [isolated issuer, MFA and gateway checks](SESSION_01.md#remaining-staging-checks).
+  Verify organizational control of the tenant and exact callback first.
+  Keep the shared tenant and production login outside this test.
+- [ ] Verify real browser redirects, header forwarding, cookie flags, idle
+  and absolute expiry, a competing tab, remote logout, credential replay,
+  recovery and the effect of revoking permissions mid-session.
+- [ ] Check two isolated customers, a mixed-role user and an unlinked
+  identity. Inspect server logs, browser payloads and caches for leakage.
+  Verify private workspaces remain closed and rehearse
+  [rollback](SESSION_01.md#rollback) before any wider rollout.
