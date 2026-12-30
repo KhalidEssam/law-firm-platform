@@ -2,6 +2,7 @@
 const key = 's'.repeat(43);
 Object.assign(process.env, {
   TARGET_SESSION_MODE: 'isolated',
+  TARGET_DEPLOYMENT_MODE: 'local-isolated',
   AUTH0_MODE: 'disabled',
   PUBLIC_CATALOG_PREVIEW: 'false',
   APP_BASE_URL: 'https://target-firm-staging.rwaq.app',

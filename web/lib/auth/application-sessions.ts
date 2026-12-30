@@ -43,6 +43,8 @@ export function sessionSettings(
 ) {
   const key = env.SESSION_BFF_KEY;
   if (
+    env.TARGET_DEPLOYMENT_MODE !== 'local-isolated' ||
+    !['disabled', 'local'].includes(env.TARGET_ONBOARDING_MODE ?? 'disabled') ||
     env.TARGET_SESSION_MODE !== 'isolated' ||
     env.AUTH0_MODE !== 'disabled' ||
     env.PUBLIC_CATALOG_PREVIEW !== 'false' ||

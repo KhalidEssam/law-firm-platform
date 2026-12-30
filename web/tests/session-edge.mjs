@@ -34,7 +34,7 @@ async function send(message) {
     process.send({ ...message, id });
   });
 }
-export const change = (control) => send({ control });
+export const change = (control, reviewer) => send({ control, reviewer });
 export const simulation = {
   person: 'pilot',
   invalidCertificate: false,
@@ -126,6 +126,7 @@ export async function startEdge() {
     throw new Error('Requires disposable runner');
   Object.assign(process.env, {
     TARGET_SESSION_MODE: 'isolated',
+    TARGET_DEPLOYMENT_MODE: 'local-isolated',
     AUTH0_MODE: 'disabled',
     PUBLIC_CATALOG_PREVIEW: 'false',
     APP_BASE_URL: site,

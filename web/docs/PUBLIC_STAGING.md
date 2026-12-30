@@ -147,3 +147,19 @@ account, save consent, verify a mobile and submit for manual review.
 The operator reads test codes from disposable memory via the runner.
 No SMS or WhatsApp message is sent. Approval requires a separate fresh
 sign-in. Never forward onboarding cookies to normal session endpoints.
+
+## Phase 7H · Local operational verification
+
+**Open pending isolated hosted verification.** The local harness supplies
+`TARGET_DEPLOYMENT_MODE=local-isolated` and the session settings. The
+staging Worker defaults to `public-preview` without private bindings.
+An unexpected mode, a private binding on public preview or an attempted
+`hosted-isolated` startup returns a configuration error. The live login
+SDK stays on its existing default configuration. Leave Wrangler unchanged.
+
+The browser rehearsal now signs a separate test administrator in through
+the synthetic issuer. It verifies denial without fresh MFA and uses a
+private test pipe to exercise the operator workflow. The public Worker
+has no review route or database access. The customer must sign in again
+after an independent grant check. See the backend's
+`docs/AUTH0_PHASE_7H.md` for the full run and the rollback procedure.

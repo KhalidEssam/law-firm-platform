@@ -23,6 +23,7 @@ test('isolated Worker requires a binding and derives client rate keys without fo
   const env = {
     ...config.vars,
     TARGET_SESSION_MODE: 'isolated',
+    TARGET_DEPLOYMENT_MODE: 'local-isolated',
     PUBLIC_CATALOG_PREVIEW: 'false',
     SESSION_BFF_KEY: 'a'.repeat(64),
     SESSION_API_ORIGIN: 'https://sessions-staging.rwaq.app',
@@ -42,6 +43,9 @@ test('isolated Worker requires a binding and derives client rate keys without fo
     });
   for (const invalid of [
     { SESSION_MTLS: null },
+    { TARGET_DEPLOYMENT_MODE: 'hosted-isolated' },
+    { TARGET_DEPLOYMENT_MODE: 'public-preview' },
+    { TARGET_ONBOARDING_MODE: 'unknown' },
     { SESSION_API_ORIGIN: config.vars.API_ORIGIN },
     { PUBLIC_CATALOG_PREVIEW: 'true' },
     { AUTH0_MODE: 'identity-only' },

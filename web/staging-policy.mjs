@@ -3,13 +3,22 @@ export function stagingWorker(app) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
+      const mode = env.TARGET_DEPLOYMENT_MODE ?? 'public-preview';
+      const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
       const sessions =
+        mode === 'local-isolated' &&
         env.TARGET_SESSION_MODE === 'isolated' &&
         env.PUBLIC_CATALOG_PREVIEW === 'false' &&
         env.SESSION_API_ORIGIN === 'https://sessions-staging.rwaq.app' &&
         typeof env.SESSION_MTLS?.fetch === 'function' &&
         /^[A-Za-z0-9_-]{43,128}$/.test(env.SESSION_BFF_KEY ?? '');
       if (
+        (!sessions && mode !== 'public-preview') ||
+        !['disabled', 'local'].includes(onboarding) ||
+        (!sessions &&
+          (onboarding !== 'disabled' ||
+            env.SESSION_BFF_KEY ||
+            env.SESSION_MTLS)) ||
         url.origin !== env.APP_BASE_URL ||
         env.APP_BASE_URL !== 'https://target-firm-staging.rwaq.app' ||
         env.API_ORIGIN !== 'https://api-staging.rwaq.app' ||

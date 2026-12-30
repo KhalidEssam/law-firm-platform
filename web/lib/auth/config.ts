@@ -22,6 +22,11 @@ export function origin(value?: string) {
 }
 export function loginConfig(env: Record<string, string | undefined>) {
   // An isolated or unrecognized session configuration must never activate the SDK.
+  if (
+    (env.TARGET_DEPLOYMENT_MODE ?? 'disabled') !== 'disabled' ||
+    (env.TARGET_ONBOARDING_MODE ?? 'disabled') !== 'disabled'
+  )
+    return null;
   if (env.TARGET_SESSION_MODE && env.TARGET_SESSION_MODE !== 'disabled')
     return null;
   const app = origin(env.APP_BASE_URL);

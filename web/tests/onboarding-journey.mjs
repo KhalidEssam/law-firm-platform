@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { change, simulation, site, calls } from './session-edge.mjs';
 
@@ -138,7 +139,16 @@ export async function onboardingJourney({
     await login(page, person, 'denied');
     await enroll(person, base + '/complete');
     console.log('7G manual decision and fresh authentication');
-    await change(approve ? 'approve' : 'reject');
+    const reviewer = await create();
+    await login(reviewer, 'staff-no-mfa', 'denied');
+    await login(reviewer, 'staff');
+    const credential = (await cookie(reviewer)).value;
+    await change(
+      approve ? 'approve' : 'reject',
+      createHash('sha256').update(credential).digest('hex'),
+    );
+    await action(reviewer, 'current').click();
+    await reviewer.context().close();
     await open(page, base);
     await go(base + '/recovery');
     await new Promise((resolve) => setTimeout(resolve, 1100));

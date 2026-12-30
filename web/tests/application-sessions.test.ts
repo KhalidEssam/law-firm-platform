@@ -32,6 +32,7 @@ const env = {
   SESSION_API_ORIGIN: api,
   AUTH0_MODE: 'disabled',
   TARGET_SESSION_MODE: 'isolated',
+  TARGET_DEPLOYMENT_MODE: 'local-isolated',
   PUBLIC_CATALOG_PREVIEW: 'false',
 };
 const req = (path: string, method = 'POST', origin = web) =>
@@ -109,6 +110,9 @@ test('onboarding requires explicit mode, origin, browser binding and minimal for
 test('sessions stay off on live and public preview', () => {
   for (const input of [
     { ...env, TARGET_SESSION_MODE: '' },
+    { ...env, TARGET_DEPLOYMENT_MODE: 'hosted-isolated' },
+    { ...env, TARGET_DEPLOYMENT_MODE: undefined },
+    { ...env, TARGET_ONBOARDING_MODE: 'hosted' },
     { ...env, AUTH0_MODE: 'identity-only' },
     { ...env, PUBLIC_CATALOG_PREVIEW: 'true' },
     { ...env, API_ORIGIN: web },
