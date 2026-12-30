@@ -48,7 +48,10 @@ const binding = {
     const { origin, pathname, search } = new URL(url);
     if (
       origin !== gateway ||
-      search ||
+      (search &&
+        !/^\/customer\/(consultations|opinions|cases|calls)\?page=[1-9]\d{0,3}$/.test(
+          pathname + search,
+        )) ||
       init.redirect !== 'error' ||
       init.cache !== 'no-store'
     )
@@ -59,7 +62,7 @@ const binding = {
     counters[operation] = (counters[operation] ?? 0) + 1;
     const reply = await send({
       method,
-      path: pathname,
+      path: pathname + search,
       headers: init.headers,
       body: init.body,
       invalidCertificate: simulation.invalidCertificate,

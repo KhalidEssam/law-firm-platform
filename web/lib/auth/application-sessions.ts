@@ -1,4 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import {
+  areas,
+  detail,
+  history,
+  membership,
+  quotas,
+  recordId,
+  type Section,
+} from './customer-services';
 import { z } from 'zod';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 
@@ -87,8 +96,7 @@ function call(
   token?: string,
   body?: object,
 ) {
-  const customer =
-    path === '/customer/dashboard' || path === '/customer/profile';
+  const customer = path.startsWith('/customer/');
   if (customer && (!settings.workspace || method !== 'GET'))
     throw new Error('Customer workspace disabled');
   return settings.binding.fetch(
@@ -122,6 +130,12 @@ const summary = z
             dashboard: z.boolean(),
             profile: z.boolean(),
             editProfile: z.literal(false),
+            membership: z.boolean().optional(),
+            quotas: z.boolean().optional(),
+            consultations: z.boolean().optional(),
+            opinions: z.boolean().optional(),
+            calls: z.boolean().optional(),
+            cases: z.boolean().optional(),
           })
           .strict()
           .optional(),
@@ -162,12 +176,7 @@ type Failure = ReturnType<typeof sessionFailure>;
 async function read<T>(
   settings: Settings,
   token: string,
-  path:
-    | ''
-    | '/current'
-    | '/current/tickets'
-    | '/customer/dashboard'
-    | '/customer/profile',
+  path: '' | '/current' | '/current/tickets' | `/customer/${string}`,
   schema: z.ZodType<T>,
 ): Promise<{ ok: true; data: T } | { ok: false; error: Failure }> {
   if (!opaque.safeParse(token).success) return { ok: false, error: 'expired' };
@@ -213,6 +222,43 @@ export const customerProfile = (settings: Settings, token: string) =>
       })
       .strict(),
   );
+export function serviceRead(
+  settings: Settings,
+  token: string,
+  section: Section,
+  page = 1,
+  id?: string,
+) {
+  if (
+    !settings.workspace ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 9999 ||
+    (id !== undefined && (!recordId.test(id) || page !== 1))
+  )
+    return { ok: false, error: 'missing' } as const;
+  if (section === 'membership' || section === 'quotas') {
+    if (page !== 1 || id !== undefined)
+      return { ok: false, error: 'missing' } as const;
+    return section === 'membership'
+      ? read(settings, token, '/customer/membership', membership)
+      : read(settings, token, '/customer/quotas', quotas);
+  }
+  if (!areas.includes(section)) return { ok: false, error: 'missing' } as const;
+  return id
+    ? read(
+        settings,
+        token,
+        `/customer/${section}/${id}`,
+        detail.refine((item) => item.id === id),
+      )
+    : read(
+        settings,
+        token,
+        `/customer/${section}${page === 1 ? '' : '?page=' + page}`,
+        history.refine((list) => list.page === page),
+      );
+}
 export function redirect(path = '/session') {
   return NextResponse.redirect(new URL(path, web), {
     status: 303,

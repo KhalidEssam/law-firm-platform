@@ -1,9 +1,11 @@
 import 'server-only';
+import type { Section } from './customer-services';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import {
   currentSession,
+  serviceRead,
   customerDashboard,
   customerProfile,
   devices,
@@ -77,7 +79,7 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   };
 }
 
-export async function customerView(section: 'dashboard' | 'profile') {
+async function customerAccess(section: 'dashboard' | 'profile' | Section) {
   const ctx = await isolatedContext();
   if (!ctx?.settings.workspace) notFound();
   if (!ctx.token) redirect('/session');
@@ -90,6 +92,30 @@ export async function customerView(section: 'dashboard' | 'profile') {
   }
   if (!state.data.customer?.[section])
     return { ok: false, error: 'denied' } as const;
+  return {
+    ok: true,
+    ctx: { settings: ctx.settings, token: ctx.token },
+    state,
+  } as const;
+}
+
+export async function serviceView(section: Section, page = 1, id?: string) {
+  const access = await customerAccess(section);
+  if (!access.ok) return access;
+  const result = await serviceRead(
+    access.ctx.settings,
+    access.ctx.token,
+    section,
+    page,
+    id,
+  );
+  if (!result.ok && result.error === 'expired') redirect('/session/expired');
+  return result;
+}
+export async function customerView(section: 'dashboard' | 'profile') {
+  const access = await customerAccess(section);
+  if (!access.ok) return access;
+  const { ctx, state } = access;
   const result =
     section === 'dashboard'
       ? await customerDashboard(ctx.settings, ctx.token)

@@ -179,3 +179,17 @@ server-only reads, strict response schemas and private no-store responses.
 English and Arabic share the same UI. The Worker denies direct customer
 API requests, staff routes and the legacy portal. The pilot has no profile
 write action. See the backend's `docs/AUTH0_PHASE_7I.md` for the role matrix.
+
+## Phase 7I-B · Membership and legal history
+
+The same local switch adds English and Arabic pages for membership, recorded
+allowances, consultations, opinions, litigation cases and calls. Use the links
+on `/session/dashboard`. Each history page opens individual records and shows
+ten items per page. The server derives the account from the application session.
+Only a record UUID or a bounded page number can reach the private gateway.
+
+A customer can have access to their history without having current benefits.
+The dashboard checks the customer's current service grants and shows only
+authorized sections. Quota figures reflect recorded usage. A balance does
+not authorize booking, payment, renewal or submission. None of these actions
+is enabled here. The hosted preview and live sign-in configuration are unchanged.

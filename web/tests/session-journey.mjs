@@ -153,6 +153,52 @@ async function journey(browser) {
       );
     }
     await expect(b.locator('main')).toContainText('ملفي الشخصي');
+    step('7I-B plans, quota and private records');
+    await open(a, '/session/membership');
+    await expect(a.locator('main')).toContainText('Pilot plan');
+    await open(a, '/session/quotas');
+    await expect(a.locator('main')).toContainText('Remaining · 1');
+    await expect(a.locator('main')).toContainText('Unlimited');
+    await expect(a.locator('main')).toContainText('Not included');
+    await open(b, '/session/membership');
+    await expect(b.locator('main')).toContainText('لا توجد عضوية');
+    for (const [area, ref] of [
+      ['consultations', 'CONS-1'],
+      ['opinions', 'OPN'],
+      ['cases', 'CASE'],
+      ['calls', 'CALL'],
+    ]) {
+      const base = '/session/' + area;
+      const own = 'pilot-' + ref;
+      await open(a, base);
+      const link = a.locator('main a').filter({ hasText: own }).first();
+      await expect(link).toBeVisible();
+      await expect(a.locator('main')).not.toContainText('second-');
+      const href = await link.getAttribute('href');
+      await open(a, href);
+      await expect(a.locator('main')).toContainText(own);
+      await open(b, href);
+      await expect(b.locator('main [role=alert]')).toBeVisible();
+      await expect(b.locator('main')).not.toContainText(own);
+      if (area !== 'opinions') {
+        await open(b, base);
+        await expect(b.locator('main')).toContainText('second-' + ref);
+        assert.ok(
+          await b.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+          ),
+        );
+      }
+    }
+    await open(a, '/session/consultations?page=2');
+    await expect(a.locator('main')).toContainText('pilot-CONS-11');
+    await change('removeOpinion');
+    await open(a, '/session/dashboard');
+    await expect(a.locator('main a[href="/session/opinions"]')).toHaveCount(0);
+    await expect(a.locator('main a[href="/session/calls"]')).toBeVisible();
+    await open(a, '/session/opinions');
+    await expect(a.locator('main [role=alert]')).toBeVisible();
+    await change('restoreOpinion');
     await change('addStaffGrant');
     await open(a, '/session/profile');
     await expect(a.locator('main [role=alert]')).toBeVisible();
@@ -290,7 +336,16 @@ async function journey(browser) {
     calls,
     new Set([
       ...(workspace
-        ? ['GET /customer/dashboard', 'GET /customer/profile']
+        ? [
+            'GET /customer/dashboard',
+            'GET /customer/profile',
+            'GET /customer/membership',
+            'GET /customer/quotas',
+            ...['consultations', 'opinions', 'cases', 'calls'].flatMap((k) => [
+              'GET /customer/' + k,
+              'GET /customer/' + k + '/:id',
+            ]),
+          ]
         : []),
       'POST /sessions/start',
       'POST /sessions/callback',

@@ -6,6 +6,7 @@ import { onboardingAction } from '../lib/auth/onboarding';
 import {
   currentSession,
   customerDashboard,
+  serviceRead,
   customerProfile,
   ownTickets,
   devices,
@@ -517,6 +518,92 @@ test('only a confirmed 401 clears a stale cookie, all failures are redacted and 
         'callback',
       )
     ).cookies.has(sessionName),
+    false,
+  );
+});
+test('7I-B only forwards bounded customer paths to the private binding', async () => {
+  const urls: string[] = [];
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const summary = {
+    id,
+    reference: 'Request-1',
+    status: 'pending',
+    submittedAt: new Date().toISOString(),
+  };
+  const cfg = {
+    key,
+    client,
+    workspace: true,
+    binding: {
+      fetch: async (url: string, init: RequestInit) => {
+        assert.equal(init.cache, 'no-store');
+        assert.equal(init.method, 'GET');
+        urls.push(url);
+        return Response.json(
+          url.endsWith(id)
+            ? {
+                ...summary,
+                scheduledAt: null,
+                finishedAt: null,
+                recordingUrl: 'private',
+              }
+            : { items: [summary], page: 2, hasMore: false },
+        );
+      },
+    },
+  };
+  for (const page of [0, 1.1, 10000])
+    assert.equal((await serviceRead(cfg, token, 'calls', page)).ok, false);
+  for (const value of ['../cases', id + '?userId=other', ''])
+    assert.equal((await serviceRead(cfg, token, 'calls', 1, value)).ok, false);
+  assert.equal(
+    (await serviceRead({ ...cfg, workspace: false }, token, 'membership')).ok,
+    false,
+  );
+  assert.equal(urls.length, 0);
+  assert.equal((await serviceRead(cfg, token, 'calls', 2)).ok, true);
+  assert.deepEqual(await serviceRead(cfg, token, 'calls', 1, id), {
+    ok: false,
+    error: 'unavailable',
+  });
+  assert.deepEqual(urls, [
+    api + '/customer/calls?page=2',
+    api + '/customer/calls/' + id,
+  ]);
+});
+test('7I-B rejects contradictory quota states and extra commercial fields', async () => {
+  const { quotas, membership } = await import('../lib/auth/customer-services');
+  const items = [
+    'CONSULTATION',
+    'LEGAL_OPINION',
+    'LITIGATION',
+    'CALL_REQUEST',
+    'SERVICE_REQUEST',
+  ].map((code) => ({
+    code,
+    state: 'excluded',
+    unit: code === 'CALL_REQUEST' ? 'minutes' : 'requests',
+  }));
+  assert.equal(quotas.safeParse({ status: 'active', items }).success, true);
+  assert.equal(quotas.safeParse({ status: 'expired', items }).success, false);
+  assert.equal(
+    quotas.safeParse({ status: 'active', items: items.map(() => items[0]) })
+      .success,
+    false,
+  );
+  const plan = {
+    status: 'none',
+    tier: null,
+    startDate: null,
+    endDate: null,
+    autoRenew: false,
+    purchase: null,
+    included: [],
+    cycle: null,
+  };
+  assert.equal(membership.safeParse(plan).success, true);
+  assert.equal(
+    membership.safeParse({ ...plan, paymentId: 'private' }).success,
     false,
   );
 });

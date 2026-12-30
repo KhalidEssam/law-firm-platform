@@ -1,3 +1,30 @@
+.hint {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  margin-block-start: 0.3rem;
+}
+.links span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.allowance {
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+.allowance h3,
+.allowance p {
+  margin-block: 0.4rem;
+}
+.allowance progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--brass);
+  margin-block-start: 0.75rem;
+}
+.allowance small {
+  color: var(--muted);
+}
 .summary {
   border-block-start: 2px solid var(--bronze);
   padding-block: 1.5rem;

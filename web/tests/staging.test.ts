@@ -122,7 +122,16 @@ test('workspace preview stays off by default and exposes only the two GET pages 
       headers: { 'cf-connecting-ip': '192.0.2.5' },
     });
   const local = { ...env, TARGET_CUSTOMER_MODE: 'read-only' };
-  for (const path of ['/session/dashboard', '/session/profile']) {
+  for (const path of [
+    '/session/dashboard',
+    '/session/profile',
+    '/session/membership',
+    '/session/quotas',
+    ...['calls', 'opinions', 'cases', 'consultations'].flatMap((k) => [
+      '/session/' + k,
+      '/session/' + k + '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    ]),
+  ]) {
     assert.equal((await worker.fetch(request(path), config.vars)).status, 404);
     assert.equal((await worker.fetch(request(path), env)).status, 404);
     assert.equal((await worker.fetch(request(path), local)).status, 200);
@@ -134,6 +143,9 @@ test('workspace preview stays off by default and exposes only the two GET pages 
   for (const path of [
     '/customer/profile',
     '/session/profile/other',
+    '/session/cases/other',
+    '/session/quotas/1',
+    '/customer/calls',
     '/portal',
     '/admin',
     '/work',
