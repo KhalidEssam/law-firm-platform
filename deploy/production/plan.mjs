@@ -15,9 +15,12 @@ export function plan(input) {
     'Unknown phase',
   );
   const shape = phase === 'foundation' ? 'foundation' : 'health';
-  const stack = template(shape);
+  const selected = Object.hasOwn(input, 'profile') ? input.profile : 'original';
+  const stack = template(shape, selected);
   assert.deepEqual(
-    Object.keys(input).sort(),
+    Object.keys(input)
+      .filter((k) => k !== 'profile')
+      .sort(),
     shape === 'health'
       ? ['parameters', 'phase', 'previousDigest']
       : ['parameters', 'phase'],
@@ -44,6 +47,12 @@ export function plan(input) {
     !/stag|preview|test|local|simulat|dev/.test(parameters.DatabaseSuffix),
     'Invalid production suffix',
   );
+  if (parameters.ServicePrefixList)
+    assert.notEqual(
+      parameters.ServicePrefixList,
+      parameters.S3PrefixList,
+      'Distinct service prefix list required',
+    );
   const artifact = { ...parameters };
   if (shape === 'health') {
     assert.ok(
@@ -60,6 +69,10 @@ export function plan(input) {
   }
   const migrationDir = new URL('../../prisma/migrations/', import.meta.url);
   const files = [
+    'profiles.mjs',
+    'stack.mjs',
+    'production.guard',
+    'cost.mjs',
     'roles.sql',
     'boundary.sql',
     'recover.sql',
@@ -79,7 +92,10 @@ export function plan(input) {
     region: 'eu-central-1',
     deploymentApproved: false,
     loginEnabled: false,
-    monthlyUSD: estimate(shape).monthlyUSD,
+    profile: selected,
+    pilotOnly: stack.Metadata.PilotOnly,
+    requiresEgressReview: !!parameters.ServicePrefixList,
+    monthlyUSD: estimate(shape, 730, selected).monthlyUSD,
     templateSHA256: digest(JSON.stringify(stack, null, 2) + '\n'),
     fileChecksums: Object.fromEntries(
       files.map((file) => [

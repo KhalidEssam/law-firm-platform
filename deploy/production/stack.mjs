@@ -2,15 +2,8 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-export const capacity = Object.freeze({
-  tasks: 2,
-  cpu: 512,
-  memory: 1024,
-  storage: 30,
-  maxStorage: 100,
-  db: 'db.t4g.small',
-  zones: 2,
-});
+import { profile } from './profiles.mjs';
+export const capacity = profile();
 const ref = (Ref) => ({ Ref });
 const attr = (id, key) => ({ 'Fn::GetAtt': [id, key] });
 const sub = (value) => ({ 'Fn::Sub': value });
@@ -23,7 +16,8 @@ const param = (Description, AllowedPattern) => ({
   Description,
   AllowedPattern,
 });
-export function template(phase = 'foundation') {
+export function template(phase = 'foundation', name = 'original') {
+  const capacity = profile(name);
   if (!['foundation', 'health'].includes(phase))
     throw new Error('Expected foundation or health');
   const resources = {};
@@ -38,7 +32,7 @@ export function template(phase = 'foundation') {
     ),
     S3PrefixList: param(
       'Frankfurt AWS-managed S3 prefix list for ECR layers',
-      'pl-[a-f0-9]+',
+      'pl-([a-f0-9]{8}|[a-f0-9]{17})',
     ),
     DatabaseSuffix: param(
       'Unique lower-case production identifier suffix',
@@ -49,6 +43,11 @@ export function template(phase = 'foundation') {
       'arn:aws:sns:eu-central-1:[0-9]{12}:target-production-[a-zA-Z0-9_-]+',
     ),
   };
+  if (capacity.publicTasks)
+    parameters.ServicePrefixList = param(
+      'Reviewed customer-managed regional IPv4 list for ECR API, registry, Logs and Secrets Manager. No internet-wide entries.',
+      'pl-([a-f0-9]{8}|[a-f0-9]{17})',
+    );
   const vpc = add(
     'Network',
     'EC2::VPC',
@@ -79,6 +78,23 @@ export function template(phase = 'foundation') {
     { DependsOn: 'Attach' },
   );
   const appRoutes = add('TaskRoutes', 'EC2::RouteTable', { VpcId: vpc });
+  if (capacity.publicTasks)
+    add(
+      'TaskInternet',
+      'EC2::Route',
+      {
+        RouteTableId: appRoutes,
+        GatewayId: igw,
+        DestinationCidrBlock: '0.0.0.0/0',
+      },
+      {
+        DependsOn: 'Attach',
+        ...why(
+          'Only the explicit cost profiles use routable task addresses.',
+          'Retain load-balancer-only ingress and approved HTTPS prefix lists.',
+        ),
+      },
+    );
   const dbRoutes = add('DatabaseRoutes', 'EC2::RouteTable', { VpcId: vpc });
   function subnets(kind, start, table) {
     return Array.from({ length: capacity.zones }, (_, i) => {
@@ -109,10 +125,14 @@ export function template(phase = 'foundation') {
   const tcp = (port) => ({ IpProtocol: 'tcp', FromPort: port, ToPort: port });
   const none = [{ ...tcp(1), CidrIp: '127.0.0.1/32' }]; // suppress EC2 default allow-all
   const database = sg('DatabaseSG', 'Isolated PostgreSQL', none);
-  const endpoints = sg('EndpointSG', 'Private AWS service endpoints', none);
+  const endpoints = capacity.publicTasks
+    ? null
+    : sg('EndpointSG', 'Private AWS service endpoints', none);
   const task = sg('TaskSG', 'Health containers only', [
     { ...tcp(5432), DestinationSecurityGroupId: database },
-    { ...tcp(443), DestinationSecurityGroupId: endpoints },
+    capacity.publicTasks
+      ? { ...tcp(443), DestinationPrefixListId: ref('ServicePrefixList') }
+      : { ...tcp(443), DestinationSecurityGroupId: endpoints },
     { ...tcp(443), DestinationPrefixListId: ref('S3PrefixList') },
   ]);
   const ingress = (id, GroupId, SourceSecurityGroupId, port) =>
@@ -122,21 +142,23 @@ export function template(phase = 'foundation') {
       SourceSecurityGroupId,
     });
   ingress('ToPostgres', database, task, 5432);
-  ingress('ToAWS', endpoints, task, 443);
-  for (const [id, service] of Object.entries({
-    Registry: 'ecr.dkr',
-    Images: 'ecr.api',
-    Logs: 'logs',
-    Secrets: 'secretsmanager',
-  }))
-    add(id + 'Endpoint', 'EC2::VPCEndpoint', {
-      VpcId: vpc,
-      ServiceName: 'com.amazonaws.eu-central-1.' + service,
-      VpcEndpointType: 'Interface',
-      SubnetIds: tasks,
-      PrivateDnsEnabled: true,
-      SecurityGroupIds: [endpoints],
-    });
+  if (!capacity.publicTasks) {
+    ingress('ToAWS', endpoints, task, 443);
+    for (const [id, service] of Object.entries({
+      Registry: 'ecr.dkr',
+      Images: 'ecr.api',
+      Logs: 'logs',
+      Secrets: 'secretsmanager',
+    }))
+      add(id + 'Endpoint', 'EC2::VPCEndpoint', {
+        VpcId: vpc,
+        ServiceName: 'com.amazonaws.eu-central-1.' + service,
+        VpcEndpointType: 'Interface',
+        SubnetIds: tasks,
+        PrivateDnsEnabled: true,
+        SecurityGroupIds: [endpoints],
+      });
+  }
   add('Layers', 'EC2::VPCEndpoint', {
     VpcId: vpc,
     ServiceName: 'com.amazonaws.eu-central-1.s3',
@@ -180,7 +202,7 @@ export function template(phase = 'foundation') {
       ManageMasterUserPassword: true,
       StorageEncrypted: true,
       PubliclyAccessible: false,
-      MultiAZ: true,
+      MultiAZ: capacity.multiAZ,
       DBSubnetGroupName: group,
       DBParameterGroupName: settings,
       VPCSecurityGroups: [database],
@@ -289,7 +311,7 @@ export function template(phase = 'foundation') {
     'AWS/RDS',
     'DatabaseConnections',
     dbDim,
-    70,
+    capacity.dbSize === 'micro' ? 35 : 70,
     'GreaterThanThreshold',
     'Maximum',
   );
@@ -347,8 +369,10 @@ export function template(phase = 'foundation') {
       {
         DependsOn: 'Attach',
         ...why(
-          'Only the gateway is internet-facing.',
-          'No task or database public IPs.',
+          'Only the gateway accepts internet ingress.',
+          capacity.publicTasks
+            ? 'Routable task IPs require reviewed egress. Keep the database private.'
+            : 'No task or database public IPs.',
         ),
       },
     );
@@ -475,7 +499,7 @@ export function template(phase = 'foundation') {
         RequiresCompatibilities: ['FARGATE'],
         NetworkMode: 'awsvpc',
         RuntimePlatform: {
-          CpuArchitecture: 'X86_64',
+          CpuArchitecture: capacity.architecture,
           OperatingSystemFamily: 'LINUX',
         },
         ExecutionRoleArn: attr('Execution', 'Arn'),
@@ -516,6 +540,7 @@ export function template(phase = 'foundation') {
         TaskDefinition: taskDef,
         DesiredCount: capacity.tasks,
         LaunchType: 'FARGATE',
+        PlatformVersion: '1.4.0',
         EnableExecuteCommand: false,
         HealthCheckGracePeriodSeconds: 60,
         DeploymentConfiguration: {
@@ -525,7 +550,7 @@ export function template(phase = 'foundation') {
         },
         NetworkConfiguration: {
           AwsvpcConfiguration: {
-            AssignPublicIp: 'DISABLED',
+            AssignPublicIp: capacity.publicTasks ? 'ENABLED' : 'DISABLED',
             SecurityGroups: [task],
             Subnets: tasks,
           },
@@ -542,10 +567,14 @@ export function template(phase = 'foundation') {
         DependsOn: [
           'ProbeOnly',
           'Layers',
-          'RegistryEndpoint',
-          'ImagesEndpoint',
-          'LogsEndpoint',
-          'SecretsEndpoint',
+          ...(capacity.publicTasks
+            ? ['TaskInternet']
+            : [
+                'RegistryEndpoint',
+                'ImagesEndpoint',
+                'LogsEndpoint',
+                'SecretsEndpoint',
+              ]),
         ],
         ...why(
           'Rolling replacement must retain healthy capacity.',
@@ -574,9 +603,36 @@ export function template(phase = 'foundation') {
       'Target firm LLC PROD-03 ' +
       phase +
       ' in Frankfurt. Separate production account. Never update a health stack with the foundation plan.',
-    Metadata: { AWSToolsMetrics: { AWSAgentToolkit: 'aws-cloudformation@3' } },
+    Metadata: {
+      Profile: name,
+      Phase: phase,
+      PilotOnly: !capacity.multiAZ,
+      AWSToolsMetrics: { AWSAgentToolkit: 'aws-cloudformation@3' },
+    },
     Parameters: parameters,
     Rules: {
+      ...(capacity.publicTasks
+        ? {
+            DistinctDestinations: {
+              Assertions: [
+                {
+                  Assert: {
+                    'Fn::Not': [
+                      {
+                        'Fn::Equals': [
+                          ref('ServicePrefixList'),
+                          ref('S3PrefixList'),
+                        ],
+                      },
+                    ],
+                  },
+                  AssertDescription:
+                    'Independent approved egress lists required',
+                },
+              ],
+            },
+          }
+        : {}),
       Scope: {
         Assertions: [
           {
@@ -600,6 +656,9 @@ if (
   process.argv[1] &&
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 ) {
-  if (process.argv.length !== 3) throw new Error('Select foundation or health');
-  console.log(JSON.stringify(template(process.argv[2]), null, 2));
+  if (![3, 4].includes(process.argv.length))
+    throw new Error('Select foundation or health and optionally a profile');
+  console.log(
+    JSON.stringify(template(process.argv[2], process.argv[3]), null, 2),
+  );
 }

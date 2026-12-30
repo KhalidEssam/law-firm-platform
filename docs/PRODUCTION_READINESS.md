@@ -90,6 +90,8 @@ node deploy/staging/sessions/rehearse.mjs --accounts-register $web
 ## Remaining rollout gates
 
 - [x] PROD-03A — [Offline infrastructure and isolation rehearsal](../deploy/production/README.md). Local migration, restoration, rollback and route denials passed. The [Frankfurt estimate](../deploy/production/COSTS.md) is $207.06/month for the complete health stack.
+- [x] PROD-03A.1 — [Local profile comparison and benchmarks](../deploy/production/PROFILES.md). Five named configurations, two x86 controls, both images, ten linted templates and 161 rejected policy regressions. The original profile remains the default. The private ARM option estimates $158.17/month.
+- [ ] PROD-03B profile verification — Cold starts at 0.25 vCPU failed under ARM emulation. Repeat on native ARM with fresh TLS at the configured limits. Verify RDS memory, connections, credits, failover and backup under load. For routed tasks, independently review prefix list ownership, coverage, update process, quotas and ingress denials. The Single-AZ option is for synthetic pilots only.
 - [ ] PROD-03B — Confirm spend, production account isolation and the managed database runner before provisioning. Verify AWS-specific privilege behavior, mTLS, health checks, backups, restore time, alert delivery, failover and rollback. Keep production login unchanged.
 - [ ] PROD-04 — Verify tenant isolation, exact callbacks, delegated claims, verified email and real signed tokens. Hosted Phase 7C remains blocked by tenant availability.
 - [ ] PROD-05 — Approve signup, account recovery, mobile requirements and staff review policy. Verify delivery and duplicate-account handling.

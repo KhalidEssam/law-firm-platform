@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { capacity } from './stack.mjs';
+import { profile, profileNames } from './profiles.mjs';
 
 const sources = {
   AmazonECS: '20261210175500',
@@ -16,6 +16,11 @@ const sources = {
 };
 // Prices can be verified against the pinned regional files without any AWS session.
 const prices = {
+  armCpu: ['AmazonECS', '9DKFRNBC4PAQNE7S', 0.03725],
+  armMemory: ['AmazonECS', 'N789HAYSJQFYU9GM', 0.00409],
+  micro: ['AmazonRDS', '6NCF44T6CKVRT8R8', 0.037],
+  singleMicro: ['AmazonRDS', 'Q2VA4XH2YFYXPGX4', 0.019],
+  singleStorage: ['AmazonRDS', 'JN8MTUNBMV3GFTFY', 0.137],
   cpu: ['AmazonECS', 'CVZB3RCF48N5AH4A', 0.04656],
   memory: ['AmazonECS', 'X7HM34A7GZK89N7Y', 0.00511],
   db: ['AmazonRDS', 'FUFQ92X3CPTNDE4G', 0.074],
@@ -43,7 +48,17 @@ export function verify(directory) {
       if (service !== code) continue;
       const a = data.products[sku].attributes;
       assert.ok(a.usagetype.startsWith('EUC1-'));
-      if (name === 'db') assert.equal(a.instanceType, capacity.db);
+      if (['db', 'micro', 'singleMicro'].includes(name)) {
+        assert.equal(
+          a.instanceType,
+          name === 'db' ? 'db.t4g.small' : 'db.t4g.micro',
+        );
+        assert.equal(a.databaseEngine, 'PostgreSQL');
+        assert.equal(
+          a.deploymentOption,
+          name === 'singleMicro' ? 'Single-AZ' : 'Multi-AZ',
+        );
+      }
       const dimensions = Object.values(data.terms.OnDemand[sku])[0]
         .priceDimensions;
       const rate = Object.values(dimensions).find(
@@ -53,23 +68,37 @@ export function verify(directory) {
     }
   }
 }
-export function estimate(phase = 'health', hours = 730) {
+export function estimate(phase = 'health', hours = 730, name = 'original') {
+  const capacity = profile(name);
   assert.ok(['foundation', 'health'].includes(phase));
   assert.ok(Number.isInteger(hours) && hours > 0 && hours <= 744);
-  assert.equal(capacity.db, 'db.t4g.small');
+  const keys = {
+    db: capacity.multiAZ
+      ? capacity.dbSize === 'micro'
+        ? 'micro'
+        : 'db'
+      : 'singleMicro',
+    storage: capacity.multiAZ ? 'storage' : 'singleStorage',
+    ...(capacity.architecture === 'ARM64'
+      ? { cpu: 'armCpu', memory: 'armMemory' }
+      : {}),
+  };
   const active = phase === 'health' ? 1 : 0;
   const units = {
     db: hours,
     storage: capacity.storage,
-    endpoint: 4 * capacity.zones * hours,
+    endpoint: capacity.publicTasks ? 0 : 4 * capacity.zones * hours,
     secret: 2,
     alarm: 3 + active,
     cpu: ((active * capacity.tasks * capacity.cpu) / 1024) * hours,
     memory: ((active * capacity.tasks * capacity.memory) / 1024) * hours,
     alb: active * hours,
-    ipv4: active * capacity.zones * hours,
+    ipv4:
+      active *
+      (capacity.zones + (capacity.publicTasks ? capacity.tasks : 0)) *
+      hours,
     lcu: active * 0.1 * hours,
-    traffic: active * 5,
+    traffic: capacity.publicTasks ? 0 : active * 5,
     images: active * 2,
     logs: active * 5,
     archive: active * 2,
@@ -78,13 +107,14 @@ export function estimate(phase = 'health', hours = 730) {
   };
   let total = 0;
   const items = Object.entries(units).map(([name, qty]) => {
-    const [service, sku, rate] = prices[name];
+    const [service, sku, rate] = prices[keys[name] ?? name];
     const micro = Math.round(qty * rate * 1000000);
     total += micro;
     return { name, qty, rate, usd: micro / 1000000, sku, service };
   });
   return {
     phase,
+    profile: name,
     hours,
     items,
     monthlyUSD: (total / 1e6).toFixed(2),
@@ -104,6 +134,14 @@ if (
         version +
         '/eu-central-1/index.json',
     );
+  console.table(
+    profileNames.map((profile) => ({
+      profile,
+      foundation: estimate('foundation', 730, profile).monthlyUSD,
+      monthly: estimate('health', 730, profile).monthlyUSD,
+      yearly: estimate('health', 730, profile).annualUSD,
+    })),
+  );
   for (const phase of ['foundation', 'health']) {
     const { items, monthlyUSD, annualUSD } = estimate(phase);
     if (phase === 'health') console.table(items);

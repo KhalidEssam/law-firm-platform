@@ -2,7 +2,8 @@
 rule database_is_private {
  Resources.Postgres.Properties.PubliclyAccessible == false
  Resources.Postgres.Properties.StorageEncrypted == true
- Resources.Postgres.Properties.MultiAZ == true
+ Metadata.Profile IN ["original", "balanced", "private", "lean", "budget"]
+ Metadata.Phase IN ["health", "foundation"]
  Resources.Postgres.Properties.ManageMasterUserPassword == true
  Resources.Postgres.Properties.MasterUserPassword !exists
  Resources.Postgres.Properties.BackupRetentionPeriod == 35
@@ -30,11 +31,113 @@ rule restricted_listener when Resources.VerifiedTLS exists {
  Resources.ProbeOnly.Properties.Conditions[1].Values[0] == "/infra/live"
 }
 rule restricted_workload when Resources.HealthService exists {
- Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp == "DISABLED"
+ Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups[0].Ref == "TaskSG"
  Resources.HealthService.Properties.EnableExecuteCommand == false
  Resources.HealthService.Properties.DeploymentConfiguration.DeploymentCircuitBreaker.Rollback == true
  Resources.Definition.Properties.ContainerDefinitions[*].ReadonlyRootFilesystem == true
  Resources.Definition.Properties.ContainerDefinitions[*].User == "1000"
  Resources.Definition.Properties.TaskRoleArn !exists
  Resources.Definition.Properties.ContainerDefinitions[*].Privileged !exists
+ Resources.HealthService.Properties.DesiredCount == 2
+ Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.SecurityGroups[1] !exists
+ Resources.EdgeSG.Properties.SecurityGroupIngress !exists
+ Resources.ToEdge.Properties.FromPort == 443
+ Resources.ToEdge.Properties.ToPort == 443
+ Resources.ToEdge.Properties.GroupId.Ref == "EdgeSG"
+ Resources.ToTask.Properties.SourceSecurityGroupId.Ref == "EdgeSG"
+ Resources.ToTask.Properties.GroupId.Ref == "TaskSG"
+ Resources.ToTask.Properties.FromPort == 3000
+ Resources.ToTask.Properties.ToPort == 3000
+ Resources.EdgeSG.Properties.SecurityGroupEgress[0].DestinationSecurityGroupId.Ref == "TaskSG"
+ Resources.Definition.Properties.Memory == "1024"
+}
+rule protection when Metadata.Profile != "budget" {
+ Metadata.PilotOnly == false
+ Resources.Postgres.Properties.MultiAZ == true
+}
+rule synthetic_only when Metadata.Profile == "budget" {
+ Metadata.PilotOnly == true
+ Resources.Postgres.Properties.MultiAZ == false
+}
+rule smaller when Metadata.Profile IN ["private","lean","budget"] {
+ Resources.Postgres.Properties.DBInstanceClass == "db.t4g.micro"
+}
+rule larger when Metadata.Profile IN ["original","balanced"] {
+ Resources.Postgres.Properties.DBInstanceClass == "db.t4g.small"
+}
+let inbound = Resources.*[ Type == "AWS::EC2::SecurityGroupIngress" ]
+let extra_outbound = Resources.*[ Type == "AWS::EC2::SecurityGroupEgress" ]
+let routes = Resources.*[ Type == "AWS::EC2::Route" ]
+let route_count = count(%routes)
+let inbound_count = count(%inbound)
+rule all_profiles {
+ %extra_outbound empty
+ %inbound.Properties.IpProtocol == "tcp"
+ Resources.TaskSG.Properties.SecurityGroupEgress[3] !exists
+ Resources.TaskSG.Properties.SecurityGroupEgress[*].IpProtocol == "tcp"
+ Resources.TaskSG.Properties.SecurityGroupEgress[0].FromPort == 5432
+ Resources.TaskSG.Properties.SecurityGroupEgress[1].FromPort == 443
+ Resources.TaskSG.Properties.SecurityGroupEgress[2].FromPort == 443
+ Resources.TaskSG.Properties.SecurityGroupIngress !exists
+ Resources.DatabaseSG.Properties.SecurityGroupIngress !exists
+ Resources.ToPostgres.Properties.GroupId.Ref == "DatabaseSG"
+ Resources.ToPostgres.Properties.FromPort == 5432
+ Resources.ToPostgres.Properties.ToPort == 5432
+ Resources.TaskSG.Properties.SecurityGroupEgress[*].CidrIp !exists
+ Resources.TaskSG.Properties.SecurityGroupEgress[*].CidrIpv6 !exists
+ Resources.TaskSG.Properties.SecurityGroupEgress[0].DestinationSecurityGroupId.Ref == "DatabaseSG"
+ Resources.TaskSG.Properties.SecurityGroupEgress[0].ToPort == 5432
+ Resources.TaskSG.Properties.SecurityGroupEgress[1].ToPort == 443
+ Resources.TaskSG.Properties.SecurityGroupEgress[2].DestinationPrefixListId.Ref == "S3PrefixList"
+ Resources.TaskSG.Properties.SecurityGroupEgress[2].ToPort == 443
+ Resources.Layers.Properties.RouteTableIds[0].Ref == "TaskRoutes"
+ Resources.Data0Routes.Properties.RouteTableId.Ref == "DatabaseRoutes"
+ Resources.Data1Routes.Properties.RouteTableId.Ref == "DatabaseRoutes"
+ Resources.Tasks0Routes.Properties.RouteTableId.Ref == "TaskRoutes"
+ Resources.Tasks1Routes.Properties.RouteTableId.Ref == "TaskRoutes"
+ when Metadata.Phase == "health" {
+  Resources.VerifiedTLS exists
+  Resources.HealthService exists
+ }
+ when Metadata.Phase == "foundation" {
+  Resources.VerifiedTLS !exists
+  Resources.HealthService !exists
+ }
+}
+rule private_tasks when Metadata.Profile IN ["original","private"] {
+ %route_count == 1
+ when Metadata.Phase == "foundation" { %inbound_count == 2 }
+ when Metadata.Phase == "health" { %inbound_count == 4 }
+ Resources.TaskInternet !exists
+ Resources.RegistryEndpoint exists
+ Resources.ImagesEndpoint exists
+ Resources.LogsEndpoint exists
+ Resources.SecretsEndpoint exists
+ Resources.TaskSG.Properties.SecurityGroupEgress[1].DestinationSecurityGroupId.Ref == "EndpointSG"
+ when Resources.HealthService exists {
+  Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp == "DISABLED"
+ }
+}
+rule managed_egress when Metadata.Profile IN ["balanced","lean","budget"] {
+ %route_count == 2
+ when Metadata.Phase == "foundation" { %inbound_count == 1 }
+ when Metadata.Phase == "health" { %inbound_count == 3 }
+ Resources.TaskInternet.Properties.RouteTableId.Ref == "TaskRoutes"
+ Resources.TaskInternet.Properties.GatewayId.Ref == "Gateway"
+ Resources.TaskSG.Properties.SecurityGroupEgress[1].DestinationPrefixListId.Ref == "ServicePrefixList"
+ Resources.RegistryEndpoint !exists
+ Resources.ImagesEndpoint !exists
+ Resources.LogsEndpoint !exists
+ Resources.SecretsEndpoint !exists
+ when Resources.HealthService exists {
+  Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp == "ENABLED"
+ }
+}
+rule arm when Resources.Definition exists Metadata.Profile != "original" {
+ Resources.Definition.Properties.RuntimePlatform.CpuArchitecture == "ARM64"
+ Resources.Definition.Properties.Cpu == "256"
+}
+rule x86 when Resources.Definition exists Metadata.Profile == "original" {
+ Resources.Definition.Properties.RuntimePlatform.CpuArchitecture == "X86_64"
+ Resources.Definition.Properties.Cpu == "512"
 }

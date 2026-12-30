@@ -2,6 +2,8 @@
 
 **Local review only, 30 December 2026.** These tools render deployment artifacts, build a separate health image and exercise scratch PostgreSQL databases. Nothing here calls an AWS control plane. No DNS, Auth0, live Worker, staging deployment, production role or login change is part of this step. Keep PROD-03B and Phase 7I open.
 
+See [PROD-03A.1 infrastructure profiles](PROFILES.md) for the cost comparison, ARM64 builds, local performance results and remaining decision gates. The sequence and resource counts below describe the default `original` profile. No alternative has been selected.
+
 ## Deployment sequence for review
 
 The [CloudFormation generator](stack.mjs) produces two revisions of **one** proposed Frankfurt stack. The revisions share identical definitions for all 38 foundation resources. The health revision adds 12 resources. Never install them as two independent stacks or use the foundation revision to roll back a service.

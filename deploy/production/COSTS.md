@@ -1,5 +1,7 @@
 # PROD-03A · Frankfurt monthly estimate
 
+This page describes the unchanged `original` baseline. See [PROD-03A.1](PROFILES.md) for the five-profile comparison and constraints.
+
 **$207.06/month or $2,484.76/year** for the proposed two-zone health service. The database and networking foundation on its own is **$133.42/month**. These are alternative stages of the same stack. Do not add the two amounts. No AWS resources were created.
 
 USD on-demand rates in eu-central-1 retrieved 30 December 2026. The model uses 730 hours per average month and rounds each total once. Yearly cost uses twelve unrounded months. Actual bills depend on metered traffic, calendar hours, standby capacity and retention. [AWS Price List Bulk API](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/using-the-aws-price-list-bulk-api-fetching-price-list-files-manually.html) supplies the source data. Each linked price file is the regional revision used in [cost.mjs](cost.mjs). The calculator includes the individual SKU identifiers.
@@ -32,4 +34,4 @@ The foundation includes PostgreSQL compute and storage, all eight endpoint place
 
 ## Reproduce
 
-Run `node deploy/production/cost.mjs` for the itemized price list, versioned URLs and both totals. Save each regional JSON file as its service code plus `.json` in an ignored directory, then run `node deploy/production/cost.mjs .tmp/prod03-prices`. The verifier compares revision, region, SKU and first-tier on-demand price against all 16 rates. Before PROD-03B, compare each pinned revision with the latest prices and update the snapshot and regression expectations if rates have changed.
+Run `node deploy/production/cost.mjs` for the itemized price list, versioned URLs and both totals. Save each regional JSON file as its service code plus `.json` in an ignored directory, then run `node deploy/production/cost.mjs .tmp/prod03-prices`. The verifier compares revision, region, SKU and first-tier on-demand price against all 21 rates across the five profiles. Before PROD-03B, compare each pinned revision with the latest prices and update the snapshot and regression expectations if rates have changed.

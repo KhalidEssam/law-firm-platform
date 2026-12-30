@@ -344,17 +344,35 @@ async function run() {
     for (const cluster of clusters.reverse()) cluster.close();
   }
 }
-run().catch((e) => {
-  console.error(
-    e.stack
-      ?.split('\n')
-      .filter((line) => line.includes('rehearse.cjs:'))
-      .slice(0, 3),
-  );
-  console.error(
-    String(e.message)
-      .replace(/postgresql:\/\/[^\s]+/g, '[redacted]')
-      .slice(-800),
-  );
-  process.exitCode = 1;
-});
+// Build one deterministic empty-schema snapshot for the isolated Docker profiles.
+async function benchmarkSnapshot() {
+  const cluster = await temporaryPostgres();
+  try {
+    const source = await setup(cluster);
+    await migrate(source);
+    await verifyData(source.admin);
+    return {
+      generation: await generation(source.admin),
+      dump: tool('pg_dump', source.config),
+    };
+  } finally {
+    await Promise.allSettled(clients.map((c) => c.end()));
+    cluster.close();
+  }
+}
+module.exports = { benchmarkSnapshot };
+if (require.main === module)
+  run().catch((e) => {
+    console.error(
+      e.stack
+        ?.split('\n')
+        .filter((line) => line.includes('rehearse.cjs:'))
+        .slice(0, 3),
+    );
+    console.error(
+      String(e.message)
+        .replace(/postgresql:\/\/[^\s]+/g, '[redacted]')
+        .slice(-800),
+    );
+    process.exitCode = 1;
+  });
