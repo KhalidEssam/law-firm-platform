@@ -36,9 +36,21 @@ export async function fingerprint(
   beforeRefunds = false,
   beforeMethods = false,
   beforeExact = false,
+  beforeSessions = false,
 ) {
   const tables = Prisma.dmmf.datamodel.models.map((m) => m.dbName ?? m.name);
   const queries = tables
+    .filter(
+      (t) =>
+        !beforeSessions ||
+        ![
+          'LoginTransaction',
+          'SessionEpoch',
+          'SessionCredential',
+          'ApplicationSession',
+          'SessionEvent',
+        ].includes(t),
+    )
     .filter(
       (t) => !beforeExact || !['WalletAccount', 'WalletEntry'].includes(t),
     )
@@ -216,6 +228,11 @@ export async function database(
         'SELECT to_regclass(\'"WalletAccount"\') IS NOT NULL AS ready',
       )
     )[0].ready;
+    const sessionsPending = !(
+      await db.$queryRaw<
+        { ready: boolean }[]
+      >`SELECT to_regclass('"ApplicationSession"') IS NOT NULL AS ready`
+    )[0].ready;
     const before = await fingerprint(
       db,
       pending,
@@ -226,6 +243,7 @@ export async function database(
       refundPending,
       methodsPending,
       exactPending,
+      sessionsPending,
     );
     const rollback = new Error('roll back ownership fixtures');
     await assert.rejects(
@@ -371,6 +389,21 @@ export async function database(
               await tx.$executeRawUnsafe(statement);
             }
           }
+          if (sessionsPending) {
+            const sql = readFileSync(
+              join(
+                __dirname,
+                '../../prisma/migrations/20261230130000_application_sessions/migration.sql',
+              ),
+              'utf8',
+            );
+            for (const statement of sql
+              .split(/;(?=(?:[^$]*\$\$[^$]*\$\$)*[^$]*$)/)
+              .map((s) => s.trim())
+              .filter((s) => s && s !== 'BEGIN' && s !== 'COMMIT')) {
+              await tx.$executeRawUnsafe(statement);
+            }
+          }
           await applyCatalog(tx, true);
           const scoped = new Proxy(tx, {
             get(target, key) {
@@ -423,6 +456,7 @@ export async function database(
         refundPending,
         methodsPending,
         exactPending,
+        sessionsPending,
       ),
       before,
     );

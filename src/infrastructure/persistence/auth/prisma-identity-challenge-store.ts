@@ -1,4 +1,5 @@
 import { authIssuer } from '../../../config/auth0';
+import { requireCurrentCredential } from '../../../auth/sessions/local-revoker';
 import {
   activeIdentity,
   eligibleIdentity,
@@ -71,6 +72,7 @@ export async function consumeChallenge(
   command: IdentityConfirmation,
 ) {
   const { challengeId: id, operation, targetIdentityId } = command;
+  await requireCurrentCredential(tx, command);
   const now = new Date();
   const where = {
     id,
@@ -332,6 +334,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
   reserveRelink(actor: IdentitySession, id: string) {
     return this.prisma.$transaction(async (tx) => {
       await lockIdentityOwner(tx, actor.userId);
+      await requireCurrentCredential(tx, actor);
       const { target } = await claimRestoration(tx, actor, id, 'reserve');
       return target.providerUserId;
     });
@@ -340,6 +343,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
   completeRelink(actor: IdentitySession, id: string) {
     return this.prisma.$transaction(async (tx) => {
       await lockIdentityOwner(tx, actor.userId);
+      await requireCurrentCredential(tx, actor);
       return restoreIdentity(tx, actor, id);
     });
   }
@@ -362,6 +366,7 @@ export class PrismaIdentityChallengeStore extends IdentityChallengeStore {
       return await this.prisma.$transaction(
         async (tx) => {
           await lockIdentityOwner(tx, actor.userId);
+          await requireCurrentCredential(tx, actor);
           const now = new Date();
           const fresh = { gt: new Date(now.getTime() - PROOF_TTL) };
           const [proof] = await tx.identityChallenge.updateManyAndReturn({

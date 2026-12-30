@@ -30,6 +30,7 @@
     "access:reconcile": "node --require ts-node/register prisma/reconcile-access.ts",
     "test:ownership:postgres": "node --require ts-node/register test/ownership.postgres.ts",
     "test:auth:postgres": "node --require ts-node/register test/auth-identity.postgres.ts",
+    "test:sessions:postgres": "node --require ts-node/register test/sessions.postgres.ts",
     "test:opinion:postgres": "node --require ts-node/register test/opinion.postgres.ts",
     "test:litigation:postgres": "node --require ts-node/register test/litigation.postgres.ts",
     "test:support:postgres": "node --require ts-node/register test/ticket.postgres.ts",

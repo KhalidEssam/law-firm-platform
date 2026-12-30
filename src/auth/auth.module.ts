@@ -13,6 +13,15 @@ import { IDENTITY_RESOLVER } from '../core/application/auth/ports/identity-resol
 import { ResolveAuthenticatedUserUseCase } from '../core/application/auth/use-cases/resolve-authenticated-user.use-case';
 import { PrismaIdentityResolver } from '../infrastructure/persistence/auth/prisma-identity-resolver';
 import { PrismaModule } from '../prisma/prisma.module';
+import { ApplicationSessions } from './sessions/application-sessions';
+import { SessionOidc } from './sessions/session-oidc';
+import { SessionsController } from './sessions/sessions.controller';
+import {
+  sessionMode,
+  assertSessionMode,
+  SESSION_CONFIG,
+  sessionConfig,
+} from './sessions/session.config';
 
 @Module({
   imports: [
@@ -20,7 +29,15 @@ import { PrismaModule } from '../prisma/prisma.module';
     Auth0Module,
     PrismaModule,
   ],
+  controllers: sessionMode ? [SessionsController] : [],
   providers: [
+    ...(sessionMode
+      ? [
+          ApplicationSessions,
+          SessionOidc,
+          { provide: SESSION_CONFIG, useFactory: sessionConfig },
+        ]
+      : []),
     JwtStrategy,
     ResolveAuthenticatedUserUseCase,
     { provide: IDENTITY_RESOLVER, useClass: PrismaIdentityResolver },
@@ -29,6 +46,15 @@ import { PrismaModule } from '../prisma/prisma.module';
     { provide: 'IAuthRepository', useClass: AuthRepository },
     { provide: ROLE_PROVIDER, useClass: Auth0RoleProvider },
   ],
-  exports: [IDENTITY_RESOLVER, AuthDomainService, AuthRoleService],
+  exports: [
+    IDENTITY_RESOLVER,
+    AuthDomainService,
+    AuthRoleService,
+    ...(sessionMode ? [ApplicationSessions] : []),
+  ],
 })
-export class AuthModule {}
+export class AuthModule {
+  constructor() {
+    assertSessionMode();
+  }
+}

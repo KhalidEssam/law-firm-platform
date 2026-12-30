@@ -1,10 +1,13 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { IdentityResolver } from '../../../core/application/auth/ports/identity-resolver.port';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 @Injectable()
 export class PrismaIdentityResolver implements IdentityResolver {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: Prisma.TransactionClient,
+  ) {}
 
   async findBySubject(subject: string, issuer: string) {
     // The JWT strategy accepts one issuer. providerUserId stores its full sub.

@@ -7,6 +7,8 @@ const context =
   require('../scripts/auth0/linked-login-time').onExecutePostLogin;
 
 const ns = 'https://exoln.com/';
+const sessionClaims =
+  require('../scripts/auth0/application-session').onExecutePostLogin;
 const base = {
   resource_server: { identifier: manifest.audience },
   client: { client_id: 'wnhANeyKCqSEBZQKOtcBmW7wP8v24SOk' },
@@ -22,6 +24,49 @@ const base = {
   },
   session: { id: 'example', created_at: '2025-01-01T00:00:00Z' },
 };
+test('SESSION-01 uses the isolated confidential code flow and actual factor time without Enterprise metadata', () => {
+  const input = {
+    ...base,
+    tenant: { id: 'target-firm-staging' },
+    session: undefined,
+    secrets: { SESSION_CLIENT_ID: 'session-client' },
+    client: { client_id: 'session-client' },
+    authentication: {
+      methods: [
+        { name: 'mfa', type: 'otp', timestamp: '2025-01-01T00:00:01Z' },
+      ],
+    },
+  };
+  function apply(change) {
+    const access = {},
+      id = {};
+    sessionClaims(
+      { ...input, ...change },
+      {
+        accessToken: { setCustomClaim: (k, v) => (access[k] = v) },
+        idToken: { setCustomClaim: (k, v) => (id[k] = v) },
+      },
+    );
+    return { access, id };
+  }
+  assert.deepEqual(apply({}), {
+    access: {
+      [ns + 'roles']: ['user'],
+      [ns + 'email']: base.user.email,
+      [ns + 'email_verified']: true,
+    },
+    id: { [ns + 'mfa_at']: 1735689601 },
+  });
+  assert.deepEqual(apply({ authentication: base.authentication }).id, {});
+  for (const change of [
+    { tenant: { id: 'rwaq' } },
+    { client: base.client },
+    { secrets: {} },
+    { resource_server: undefined },
+    { transaction: { protocol: 'oauth2-refresh-token' } },
+  ])
+    assert.deepEqual(apply(change), { access: {}, id: {} });
+});
 async function run(extra = {}, actions = [identity, context]) {
   const out = {};
   const api = {

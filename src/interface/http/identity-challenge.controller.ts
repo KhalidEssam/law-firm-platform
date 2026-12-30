@@ -1,4 +1,5 @@
 import { Role } from '../../authorization/catalog';
+import { sessionMode } from '../../auth/sessions/session.config';
 import { AuthProvider } from '@prisma/client';
 import {
   Body,
@@ -44,7 +45,7 @@ class ConfirmRelinkDto {
   @Equals('relink')
   intent: string;
 
-  @Equals('all_apps')
+  @Equals(sessionMode ? 'target_firm' : 'all_apps')
   sessionScope: string;
 }
 

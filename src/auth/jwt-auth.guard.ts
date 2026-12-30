@@ -1,5 +1,14 @@
 import { publicRoute } from './public-routes';
-import { ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  ExecutionContext,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import { ApplicationSessions } from './sessions/application-sessions';
+import { SessionsController } from './sessions/sessions.controller';
+import { sessionMode } from './sessions/session.config';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -8,7 +17,10 @@ import type { RequestPrincipal } from './types/authenticated-user.types';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  constructor(private readonly reflector: Reflector) {
+  constructor(
+    private readonly reflector: Reflector,
+    @Optional() private readonly sessions?: ApplicationSessions,
+  ) {
     super();
   }
 
@@ -22,10 +34,37 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     )
       return !!publicRoute(context.getClass(), handler);
 
-    if (!(await super.canActivate(context))) return false;
     const request = context
       .switchToHttp()
-      .getRequest<{ user: RequestPrincipal }>();
+      .getRequest<
+        Request & { user: RequestPrincipal; applicationSessionId?: string }
+      >();
+    if (sessionMode) {
+      if (!this.sessions) throw new UnauthorizedException();
+      const sessionRoute = context.getClass() === SessionsController;
+      const token = /^Bearer (tf1_[A-Za-z0-9_-]{43})$/.exec(
+        request.headers.authorization ?? '',
+      )?.[1];
+      if (sessionRoute || token) {
+        this.sessions.checkCaller(request.headers['x-session-bff']);
+        if (
+          sessionRoute &&
+          (handler === SessionsController.prototype.start ||
+            handler === SessionsController.prototype.callback)
+        ) {
+          if (request.headers.authorization) throw new UnauthorizedException();
+          return true;
+        }
+        if (!token) throw new UnauthorizedException();
+        const { actor, id } = await this.sessions.authenticate(token);
+        request.applicationSessionId = id;
+        request.user = actor;
+        return true;
+      }
+    }
+    if (!(await super.canActivate(context))) return false;
+    if (sessionMode && request.user.kind !== 'service')
+      throw new UnauthorizedException();
     const { user } = request;
     const onboarding = this.reflector.get(Onboarding, handler);
     return (

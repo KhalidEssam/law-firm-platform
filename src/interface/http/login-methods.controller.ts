@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { Public } from '../../auth/decorators/public.decorator';
 import { getProviderDisplayName } from '../../core/application/use-cases/user-identities.use-case';
 import { IdentitySessionRevoker } from '../../core/application/auth/ports/identity-challenge.port';
+import { sessionMode } from '../../auth/sessions/session.config';
 
 function publicSettings() {
   const clientId = process.env.AUTH0_SETTINGS_CLIENT_ID?.trim();
@@ -110,7 +111,11 @@ export class LoginMethodsController {
       if (!(error instanceof ServiceUnavailableException)) throw error;
       relink = false;
     }
-    return { ...settings, relink };
+    return {
+      ...settings,
+      relink,
+      ...(sessionMode ? { sessionScope: 'target_firm' } : {}),
+    };
   }
 
   @Get('client.js')

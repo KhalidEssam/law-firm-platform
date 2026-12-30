@@ -58,6 +58,10 @@
 
 ## 7C · Isolated token verification
 
+The separate [SESSION-01 pilot](SESSION_01.md) uses a confidential code
+exchange and local revocation. Its local results leave the hosted checks
+below open. Keep the Native verifier and web client separate.
+
 **Open on 2026-12-30.** No Auth0-issued token was obtained. No tenant,
 application, binding, grant, user or subscription was changed. The public
 preview stays anonymous. Phase 5, Phase 6, AUTH-02 and AUTH-04 remain open.

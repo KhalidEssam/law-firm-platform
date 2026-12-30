@@ -1,5 +1,10 @@
 import { Auth0Service } from '../../src/infrastructure/persistence/auth0/auth0.service';
 import {
+  SESSION_CONFIG,
+  type SessionConfig,
+} from '../../src/auth/sessions/session.config';
+import { SessionOidc } from '../../src/auth/sessions/session-oidc';
+import {
   IdentityProofVerifier,
   IdentitySessionRevoker,
 } from '../../src/core/application/auth/ports/identity-challenge.port';
@@ -32,6 +37,7 @@ import type { Request, Response, NextFunction } from 'express';
 export async function startApp(
   db: PrismaClient,
   staging?: { domain: string; clientId: string },
+  sessionFixture?: { config: SessionConfig; oidc: SessionOidc },
 ) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
@@ -183,7 +189,7 @@ export async function startApp(
     const refunds = new TestRefunds(paymob.gateway);
     const otp = new Map<string, string>();
     const identitySubject = 'google-oauth2|fixture-identity';
-    const module = await Test.createTestingModule({ imports: [AppModule] })
+    const builder = Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MEMBERSHIP_EVENTS)
       .useValue(events)
       .overrideProvider(REFUND_GATEWAY)
@@ -234,13 +240,19 @@ export async function startApp(
           hint: 'fixture',
           verifiedAt: new Date(),
         }),
-      })
-      .overrideProvider(IdentitySessionRevoker)
-      .useValue({
+      });
+    if (sessionFixture) {
+      builder
+        .overrideProvider(SESSION_CONFIG)
+        .useValue(sessionFixture.config)
+        .overrideProvider(SessionOidc)
+        .useValue(sessionFixture.oidc);
+    } else
+      builder.overrideProvider(IdentitySessionRevoker).useValue({
         assertConfigured: () => undefined,
         revoke: async () => undefined,
-      })
-      .compile();
+      });
+    const module = await builder.compile();
     const app = module.createNestApplication({ rawBody: true, logger: false });
     configureHttp(app);
     // Record the matched Express template. A literal shadowed by :id must not count.

@@ -1,5 +1,7 @@
 import { LoginMethodsController } from '../../interface/http/login-methods.controller';
 import { Auth0SessionRevoker } from '../persistence/auth0/auth0-session-revoker';
+import { LocalRevoker } from '../../auth/sessions/local-revoker';
+import { sessionMode } from '../../auth/sessions/session.config';
 import { IdentityLinkNoticeWorker } from '../persistence/auth/identity-link-notice.worker';
 import { EmailNotificationSender } from '../../core/application/notification/email-notification.sender';
 import { IdentityChallengeController } from '../../interface/http/identity-challenge.controller';
@@ -81,7 +83,10 @@ import {
     EmailNotificationSender,
     IdentityChallengeUseCase,
     { provide: IdentityChallengeStore, useClass: PrismaIdentityChallengeStore },
-    { provide: IdentitySessionRevoker, useClass: Auth0SessionRevoker },
+    {
+      provide: IdentitySessionRevoker,
+      useClass: sessionMode ? LocalRevoker : Auth0SessionRevoker,
+    },
     { provide: IdentityProofVerifier, useClass: Auth0IdentityProofVerifier },
     // Identity Management Use Cases
     GetUserIdentitiesUseCase,

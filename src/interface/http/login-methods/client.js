@@ -449,7 +449,9 @@ function review(result) {
     };
     label.append(
       check,
-      'Sign this removed login out of all apps in this Auth0 tenant and revoke its refresh tokens. This may also sign it out if restoration fails.',
+      settings.sessionScope === 'target_firm'
+        ? 'End all Target Firm sessions for this login. Other Auth0 applications and the provider session are unaffected.'
+        : 'Sign this removed login out of all apps in this Auth0 tenant and revoke its refresh tokens. This may also sign it out if restoration fails.',
     );
     box.append(label);
   }
@@ -465,7 +467,7 @@ async function confirm() {
     if (operation === 'relink')
       await request(endpoint() + '/confirm-relink', 'POST', {
         intent: 'relink',
-        sessionScope: 'all_apps',
+        sessionScope: settings.sessionScope === 'target_firm' ? 'target_firm' : 'all_apps',
       });
     const path = methods + '/' + encodeURIComponent(target.id);
     if (operation === 'unlink') await request(path, 'DELETE', undefined, id);

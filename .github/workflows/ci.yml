@@ -75,6 +75,9 @@ jobs:
       - name: Verify authentication and membership on disposable PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:auth:postgres
 
+      - name: Verify isolated application sessions on disposable PostgreSQL
+        run: PG_BIN="$(pg_config --bindir)" npm run test:sessions:postgres
+
       - name: Run billing tests on disposable PostgreSQL
         run: PG_BIN="$(pg_config --bindir)" npm run test:billing:postgres
 

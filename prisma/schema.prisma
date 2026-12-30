@@ -311,6 +311,7 @@ model User {
   addresses               UserAddress[]
   membership              Membership?
   sessions                Session[]
+  applicationSessions     ApplicationSession[]
   auditLogs               AuditLog[]
   paymentMethods          PaymentMethod[]
   transactionLogs         TransactionLog[]
@@ -479,6 +480,7 @@ model UserIdentity {
   linkedAt       DateTime?    // Latest explicit link or restoration boundary.
   restoredAt     DateTime?
   linkNotices    IdentityLinkNotice[]
+  applicationSessions ApplicationSession[]
   lastLoginAt    DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -2179,6 +2181,70 @@ model AnalyticsMetric {
 // ============================================
 // COMPLIANCE & AUDIT
 // ============================================
+// Server sessions are independent of the historical reporting table below.
+model LoginTransaction {
+  stateHash String @id
+  browserHash String
+  issuer String
+  clientId String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  consumedAt DateTime?
+  @@index([expiresAt])
+}
+
+model SessionEpoch {
+  key String @id
+  version Int
+  changedAt DateTime
+}
+
+model ApplicationSession {
+  id String @id @default(uuid())
+  userId String
+  identityId String
+  issuer String
+  subject String
+  clientId String
+  roles String[]
+  permissions String[]
+  identityVersion Int
+  securityVersion Int
+  authenticatedAt DateTime
+  mfaAt DateTime?
+  createdAt DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+  idleExpiresAt DateTime
+  absoluteExpiresAt DateTime
+  revokedAt DateTime?
+  revocationReason String?
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  identity UserIdentity @relation(fields:[identityId],references:[id],onDelete:Cascade)
+  credentials SessionCredential[]
+  events SessionEvent[]
+  @@index([userId, revokedAt])
+  @@index([identityId, revokedAt])
+  @@index([absoluteExpiresAt])
+}
+
+model SessionCredential {
+  digest String @id
+  sessionId String
+  issuedAt DateTime @default(now())
+  consumedAt DateTime?
+  session ApplicationSession @relation(fields:[sessionId],references:[id],onDelete:Cascade)
+  @@index([sessionId])
+}
+
+model SessionEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()::text"))
+  sessionId String
+  kind String
+  createdAt DateTime @default(now())
+  session ApplicationSession @relation(fields:[sessionId],references:[id],onDelete:Cascade)
+  @@index([sessionId, createdAt])
+}
+
 model Session {
   id           String    @id @default(uuid())
   userId       String

@@ -73,6 +73,7 @@ async function fixture(t, operation, options = {}) {
       { id: 'auth0', label: 'Password' },
     ],
     relink: true,
+    sessionScope: options.sessionScope,
   };
   let nonce;
   // Intercept every page, popup and API request. No network or real accounts.
@@ -286,15 +287,16 @@ async function fixture(t, operation, options = {}) {
   return { click, wait, verify, page, calls, issues, start };
 }
 
-for (const op of ['link', 'relink']) {
+for (const [op, scope] of [['link'], ['relink'], ['relink', 'target_firm']]) {
   test(
     op +
+      (scope ? ' within Target Firm' : '') +
       ' verifies both logins and reconciles a lost confirmation without replay',
     async (t) => {
       const { start, click, verify, wait, issues, calls, page } = await fixture(
         t,
         op,
-        { lost: true },
+        { lost: true, sessionScope: scope },
       );
       await start(op === 'link' ? 'Connect' : 'Restore');
       await verify();
@@ -303,6 +305,11 @@ for (const op of ['link', 'relink']) {
       await wait('a***@example.org');
       const final = op === 'link' ? 'Confirm connect' : 'Confirm restore';
       if (op === 'relink') {
+        await wait(
+          scope
+            ? 'End all Target Firm sessions'
+            : 'all apps in this Auth0 tenant',
+        );
         assert.ok(await page.getByRole('button', { name: final }).isDisabled());
         await page.getByRole('checkbox').check();
       }
@@ -315,7 +322,7 @@ for (const op of ['link', 'relink']) {
         writes()[0].body,
         op === 'link'
           ? { intent: 'link' }
-          : { intent: 'relink', sessionScope: 'all_apps' },
+          : { intent: 'relink', sessionScope: scope ?? 'all_apps' },
       );
       assert.deepEqual(
         issues.filter((m) => !m.includes('ERR_FAILED')),
