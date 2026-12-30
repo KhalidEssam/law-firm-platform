@@ -1,0 +1,251 @@
+// Local, self-cleaning rehearsal. Never accept a caller's database, project or deployment env.
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const cwd = fileURLToPath(new URL('../', import.meta.url));
+const hex = () => randomBytes(32).toString('hex');
+const project = 'tf7e-' + hex().slice(0, 16);
+const settings = {
+  STAGING_IMAGE: 'target-firm-api:phase7e-local',
+  POSTGRES_PASSWORD: hex(),
+  APP_PASSWORD: hex(),
+  SESSION_PASSWORD: hex(),
+  SESSION_CLIENT_ID: hex().slice(0, 32),
+  SESSION_CLIENT_SECRET: hex(),
+  SESSION_BFF_KEY: hex(),
+};
+const env = { ...process.env, ...settings, COMPOSE_DISABLE_ENV_FILE: '1' };
+for (const k of [
+  'COMPOSE_FILE',
+  'COMPOSE_PROFILES',
+  'COMPOSE_ENV_FILES',
+  'COMPOSE_PROJECT_NAME',
+])
+  delete env[k];
+const clean = (text) =>
+  Object.values(settings)
+    .reduce((s, k) => s.replaceAll(k, '[redacted]'), text)
+    .replace(/tf1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
+function run(cmd, args, input) {
+  const r = spawnSync(cmd, args, {
+    env,
+    cwd,
+    input,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 150000,
+    maxBuffer: 8388608,
+  });
+  if (r.status !== 0)
+    throw new Error(
+      clean(
+        (r.stdout ?? '') + (r.stderr ?? '') + (r.error?.message ?? ''),
+      ).slice(-1600),
+    );
+  return r.stdout;
+}
+if (
+  env.DOCKER_HOST ||
+  !/^(npipe:\/\/|unix:\/\/)/.test(
+    run('docker', [
+      'context',
+      'inspect',
+      '--format',
+      '{{.Endpoints.docker.Host}}',
+    ]),
+  )
+)
+  throw new Error('A local Docker socket is required');
+const files = [
+  'compose',
+  '-p',
+  project,
+  '-f',
+  'compose.yaml',
+  '-f',
+  'sessions/compose.local.yaml',
+  '--profile',
+  'sessions',
+];
+const dc = (...args) => run('docker', [...files, ...args]);
+const sql = (query) =>
+  run(
+    'docker',
+    [
+      ...files,
+      'exec',
+      '-T',
+      'db',
+      'psql',
+      '-XAtq',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      'target_staging',
+    ],
+    query,
+  ).trim();
+const publicChecks = () =>
+  run(process.execPath, ['smoke.mjs', 'http://127.0.0.1:18087', '--demo']);
+const logs = (...services) => dc('logs', '--no-color', ...services);
+try {
+  dc('config', '--quiet');
+  console.log('Starting local disposable project', project);
+  dc('up', '-d', '--wait', '--wait-timeout', '130', 'gateway', 'private');
+  publicChecks();
+  assert.equal(
+    (await fetch('http://127.0.0.1:18087/sessions/current')).status,
+    404,
+  );
+  console.log('Public preview smoke and session separation passed');
+  assert.equal(
+    sql('SET ROLE session_runtime; SELECT session_guard.ready();'),
+    't',
+  );
+  for (const query of [
+    'SELECT email FROM "User"',
+    'SELECT "profileData" FROM "UserIdentity"',
+    'SELECT description FROM "SupportTicket"',
+    'UPDATE "User" SET username=username WHERE false',
+    'UPDATE "UserIdentity" SET issuer=issuer WHERE false',
+    'DELETE FROM "UserRole" WHERE false',
+    'UPDATE "SupportTicket" SET status=status WHERE false',
+    'DELETE FROM "SessionEvent" WHERE false',
+    'UPDATE "ApplicationSession" SET roles=roles WHERE false',
+    'SELECT * FROM "Session"',
+    'CREATE TABLE public.forbidden(id int)',
+    'SET ROLE session_locker',
+  ])
+    assert.throws(
+      () =>
+        sql(
+          'BEGIN; SET SESSION AUTHORIZATION session_runtime; ' +
+            query +
+            '; ROLLBACK;',
+        ),
+      /permission denied|must be/i,
+    );
+  assert.throws(
+    () => sql('SET ROLE preview; SELECT * FROM "ApplicationSession"'),
+    /permission denied/i,
+  );
+  for (const drift of [
+    'GRANT UPDATE ON "User" TO session_runtime',
+    'GRANT UPDATE (roles) ON "ApplicationSession" TO session_runtime',
+    'GRANT SELECT (subject) ON "SupportTicket" TO PUBLIC',
+    'GRANT SELECT ON "Session" TO session_runtime',
+    'REVOKE SELECT (id) ON "SessionEvent" FROM session_runtime',
+    'REVOKE INSERT ON "SessionEvent" FROM session_runtime',
+  ])
+    assert.equal(
+      sql(
+        `BEGIN; ${drift}; SET ROLE session_runtime; SELECT session_guard.ready(); ROLLBACK;`,
+      ),
+      'f',
+      drift,
+    );
+  console.log(
+    'Restricted runtime and preview denials and privilege drift checks passed',
+  );
+  dc(
+    'exec',
+    '-T',
+    'sessions',
+    'node',
+    '-e',
+    `
+    const assert=require('node:assert/strict');
+    const host='https://target-firm-staging.eu.auth0.com';
+    (async()=>{
+      assert.equal((await fetch(host+'/.well-known/jwks.json')).status,200);
+      for(const path of ['/authorize','/api/v2/users','/oauth/token','/.well-known/jwks.json?extra=1'])
+        assert.equal((await fetch(host+path)).status,403);
+      assert.ok(!require('node:fs').readFileSync('/proc/net/route','utf8').split('\\n').some(line=>line.split('\\t')[1]==='00000000'));
+    })().catch(()=>process.exit(1))`,
+  );
+  console.log('Internal-only issuer relay and egress restrictions passed');
+  console.log(dc('run', '--no-deps', '--rm', 'probe').trim());
+  const inventory = [
+    ...logs('api').matchAll(
+      /Mapped \{(\/[^,]*), (GET|HEAD|POST|PATCH|PUT|DELETE|OPTIONS)\} route/g,
+    ),
+  ].map(([, path, method]) => [method, path]);
+  // The HTTP contract suite counts 406 application handlers. Include Prometheus here too.
+  assert.equal(
+    inventory.length,
+    407,
+    'Public API route inventory including Prometheus',
+  );
+  const probe = [
+    'run',
+    '--no-deps',
+    '--rm',
+    '-T',
+    'probe',
+    'node',
+    '/app/probe.mjs',
+  ];
+  console.log(
+    run(
+      'docker',
+      [...files, ...probe, 'routes'],
+      JSON.stringify(inventory),
+    ).trim(),
+  );
+  sql('REVOKE INSERT ON "LoginTransaction" FROM session_runtime');
+  console.log(dc(...probe, 'db-denied').trim());
+  sql('GRANT INSERT ON "LoginTransaction" TO session_runtime');
+  dc('stop', '--timeout', '2', 'issuer');
+  console.log(dc(...probe, 'offline').trim());
+  assert.equal(
+    sql('SELECT count(*) FROM "SessionEvent" WHERE kind=\'reuse\''),
+    '1',
+  );
+  dc('stop', '--timeout', '5', 'db');
+  console.log(dc(...probe, 'db-offline').trim());
+  dc('start', 'db');
+  // Restore the isolated database before checking the original public preview.
+  dc('up', '--no-deps', '--wait', '--wait-timeout', '45', 'db', 'api');
+  const audit = logs('sessions', 'private', 'relay');
+  for (const marker of [
+    settings.SESSION_BFF_KEY,
+    settings.SESSION_CLIENT_SECRET,
+    'untrusted-cookie',
+    'untrusted-agent',
+    'untrusted-id',
+    'untrusted-correlation',
+    'tf1_',
+    'fixture.',
+    'PRIVATE-BODY',
+    'PRIVATE-SUBJECT',
+    'pilot@example.invalid',
+  ])
+    if (audit.includes(marker)) throw new Error('Log privacy check failed');
+  dc('stop', '--timeout', '3', 'private', 'sessions', 'relay');
+  publicChecks();
+  console.log('Log privacy, replay audit and public-only rollback passed');
+} catch (error) {
+  for (const svc of [
+    'certificates',
+    'bootstrap',
+    'private',
+    'relay',
+    'sessions',
+    'api',
+  ]) {
+    const details = logs(svc)
+      .split('\n')
+      .filter((line) =>
+        /error:|fatal|failure|denied|exception:|failed:|invalid/i.test(line),
+      )
+      .slice(-3);
+    if (details.length) console.error(clean(details.join('\n')).slice(-650));
+  }
+  throw error;
+} finally {
+  dc('down', '--volumes', '--timeout', '3');
+}

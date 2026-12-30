@@ -14,6 +14,9 @@
 		reverse_proxy api:3000 {
 			header_up -Authorization
 			header_up -Cookie
+			header_up -X-Session-*
+			header_up -X-Request-Id
+			header_up -X-Correlation-Id
 		}
 	}
 	handle {

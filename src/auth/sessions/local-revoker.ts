@@ -28,6 +28,7 @@ export class LocalRevoker extends IdentitySessionRevoker {
     await this.db.$transaction(async (tx) => {
       const target = await tx.userIdentity.findFirst({
         where: { issuer, providerUserId: subject, deletedAt: { not: null } },
+        select: { id: true },
       });
       if (!target) throw new ForbiddenException();
       const rows = await tx.applicationSession.updateManyAndReturn({

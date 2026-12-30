@@ -107,6 +107,7 @@ export async function fingerprint(
 export async function database(
   local: boolean,
   run: (db: PrismaClient) => Promise<void>,
+  prepareDisposable?: (client: Client) => Promise<void>,
 ) {
   if (!local) {
     const cluster = await temporaryPostgres();
@@ -152,6 +153,7 @@ export async function database(
           }
           await client.query(sql);
         }
+        await prepareDisposable?.(client);
       } finally {
         await client.end();
       }

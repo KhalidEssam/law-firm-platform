@@ -29,6 +29,10 @@ export function sessionConfig() {
   const bffKey = process.env.SESSION_BFF_KEY;
   if (
     !sessionMode ||
+    process.env.SCHEDULED_JOBS_ENABLED !== 'false' ||
+    process.env.AUTH0_CLIENT_SECRET ||
+    process.env.AUTH0_MANAGEMENT_AUDIENCE ||
+    tenant.services.length !== 0 ||
     tenant.domain !== 'https://target-firm-staging.eu.auth0.com' ||
     tenant.audience !== 'urn:target-firm:api' ||
     !clientId ||

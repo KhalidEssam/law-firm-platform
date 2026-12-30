@@ -302,6 +302,11 @@ export class SupportTicketAccessPolicy {
       return work(tx, { kind, userId: id });
     });
   }
+  ownerSummaries(actor: Actor) {
+    return this.participant(actor, actor.userId, 'owner', (tx) =>
+      tx.ownerSummaries(actor.userId),
+    );
+  }
   history(
     actor: Actor,
     id: string,

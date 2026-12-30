@@ -94,6 +94,9 @@ export class GetSupportTicketByNumberUseCase {
 @Injectable()
 export class GetUserSupportTicketsUseCase {
   constructor(private readonly access: SupportTicketAccessPolicy) {}
+  ownSummaries(actor: AuthorizationActor) {
+    return this.access.ownerSummaries(actor);
+  }
   execute(actor: AuthorizationActor, userId: string, input: dto.PageDto) {
     return this.access.history(actor, userId, 'owner', input);
   }

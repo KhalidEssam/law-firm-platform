@@ -4,7 +4,12 @@ The [staging frontend](https://target-firm-staging.rwaq.app/memberships)
 reads the public catalog through Next.js on a separate Cloudflare Worker.
 The HTTPS origin is [api-staging.rwaq.app](https://api-staging.rwaq.app/health/ready).
 Use the readiness path to verify database connectivity. The bare root path
-returns 404 by design. The frontend has not been switched to this API.
+returns 404 by design. The staging frontend uses the anonymous catalog only.
+
+The [Phase 7E runbook](../../docs/AUTH0_PHASE_7E.md) covers a separate local
+session rehearsal on loopback port 18087. Only its public preview publishes
+a port. Keep the simulator, test certificates and disposable database
+bootstrap out of the Lightsail deployment.
 
 ## Deployment record
 

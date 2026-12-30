@@ -31,10 +31,15 @@ const live = (now: Date) => ({
 
 async function lock(tx: Tx, userId: string, identityId: string) {
   // Same lock order as identity changes. Re-read credentials after the wait.
-  await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM "UserIdentity" WHERE id=${identityId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT session_guard.lock_owner(${userId}, ${identityId})`;
   const link = await tx.userIdentity.findFirst({
     where: { id: identityId, userId },
+    select: {
+      issuer: true,
+      providerUserId: true,
+      deletedAt: true,
+      linkedAt: true,
+    },
   });
   if (!link || link.deletedAt) throw new UnauthorizedException();
   const account = await tx.sessionEpoch.findUnique({
@@ -130,6 +135,7 @@ export class ApplicationSessions {
     return this.db.$transaction(async (tx) => {
       const record = await tx.userIdentity.findUnique({
         where: { issuer_providerUserId: { issuer, providerUserId: sub } },
+        select: { id: true, userId: true },
       });
       if (!record || !loginAt) throw new ForbiddenException();
       const { id: identityId, userId } = record;
@@ -248,6 +254,7 @@ export class ApplicationSessions {
           data: { sessionId: s.id, digest: digest(next) },
         });
         await tx.sessionEvent.create({
+          select: { id: true },
           data: { sessionId: s.id, kind: 'rotated' },
         });
       }
@@ -278,7 +285,7 @@ export class ApplicationSessions {
   }
   async logout(userId: string, current: string, target: string) {
     await this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT session_guard.lock_owner(${userId}, NULL)`;
       const s = await tx.applicationSession.findFirst({
         where: { id: current, userId, ...live(new Date()) },
       });

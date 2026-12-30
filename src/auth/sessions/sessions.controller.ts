@@ -75,17 +75,9 @@ export class SessionsController {
   @Permissions(Permission.READ_SUPPORT_TICKETS)
   @LocalGrants(true)
   @Header('Cache-Control', 'private, no-store')
-  async ownTickets(@Req() { user }: SessionRequest) {
+  ownTickets(@Req() { user }: SessionRequest) {
     if (!sessionCapabilities(user).ownTickets) throw new ForbiddenException();
-    const rows = await this.tickets.execute(user, user.userId, {
-      limit: 10,
-      offset: 0,
-    });
-    return rows.map(({ ticketNumber, status, createdAt }) => ({
-      ticketNumber,
-      status,
-      createdAt,
-    }));
+    return this.tickets.ownSummaries(user);
   }
 
   @Post('start')

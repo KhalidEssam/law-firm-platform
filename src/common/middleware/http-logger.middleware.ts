@@ -14,7 +14,9 @@ export class HttpLoggerMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const { method, ip, headers } = req;
     // Never log authorization codes, state or other query credentials.
-    const originalUrl = req.originalUrl.split('?')[0];
+    const originalUrl = req.originalUrl
+      .split('?')[0]
+      .replace(/^\/sessions\/[\da-f-]{36}$/i, '/sessions/:id');
     const userAgent = headers['user-agent'] || 'unknown';
     const startTime = req.startTime || Date.now();
 

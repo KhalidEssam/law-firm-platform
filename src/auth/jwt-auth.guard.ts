@@ -8,6 +8,7 @@ import {
 import type { Request } from 'express';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionsController } from './sessions/sessions.controller';
+import { SessionTraffic } from './sessions/session-traffic';
 import { sessionMode } from './sessions/session.config';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,6 +18,7 @@ import type { RequestPrincipal } from './types/authenticated-user.types';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
+  private readonly traffic = new SessionTraffic();
   constructor(
     private readonly reflector: Reflector,
     @Optional() private readonly sessions?: ApplicationSessions,
@@ -47,6 +49,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       )?.[1];
       if (sessionRoute || token) {
         this.sessions.checkCaller(request.headers['x-session-bff']);
+        if (sessionRoute)
+          this.traffic.client(
+            handler.name,
+            request.headers['x-session-client'],
+          );
         if (
           sessionRoute &&
           (handler === SessionsController.prototype.start ||
@@ -57,6 +64,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         }
         if (!token) throw new UnauthorizedException();
         const { actor, id } = await this.sessions.authenticate(token);
+        if (sessionRoute)
+          this.traffic.authenticated(handler.name, id, actor.userId);
         request.applicationSessionId = id;
         request.user = actor;
         return true;

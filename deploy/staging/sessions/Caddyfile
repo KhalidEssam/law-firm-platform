@@ -1,0 +1,92 @@
+{
+    admin off
+    auto_https off
+    servers {
+        strict_sni_host on
+        timeouts {
+            read_header 5s
+            read_body 10s
+            write 20s
+            idle 30s
+        }
+        max_header_size 16KB
+    }
+    # Caddy proxy error objects may include raw request headers. Keep structured
+    # access events and TLS diagnostics separate from upstream error payloads.
+    log default {
+        exclude http.log.error
+    }
+}
+
+https://sessions-staging.rwaq.app {
+    tls /tls/server.crt /tls/server.key {
+        client_auth {
+            mode require_and_verify
+            trust_pool file /tls/clients.crt
+        }
+    }
+    log {
+        output stdout
+        format filter {
+            wrap json
+            fields {
+                request delete
+                resp_headers delete
+            }
+        }
+    }
+    header {
+        -Server
+        >Cache-Control "private, no-store"
+        X-Robots-Tag "noindex, nofollow"
+        -Access-Control-*
+        -Set-Cookie
+    }
+    # Match the original URI, including any query, before normalization.
+    @read {
+        method GET
+        vars_regexp reads {http.request.orig_uri} "^/sessions(/current(/tickets)?)?$"
+    }
+    @post {
+        method POST
+        vars_regexp writes {http.request.orig_uri} "^/sessions/(start|rotate)$"
+    }
+    @callback {
+        method POST
+        vars_regexp callback {http.request.orig_uri} "^/sessions/callback$"
+        header Content-Type application/json
+    }
+    @delete {
+        method DELETE
+        vars_regexp removals {http.request.orig_uri} "^/sessions/(current|all|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+    }
+    route {
+        request_body {
+            max_size 8KB
+        }
+        vars allowed no
+        vars @read allowed yes
+        vars @post allowed yes
+        vars @callback allowed yes
+        vars @delete allowed yes
+        @blocked vars allowed no
+        respond @blocked 404
+        reverse_proxy sessions:3000 {
+            header_up -*
+            header_up Host sessions:3000
+            header_up User-Agent target-staging-gateway
+            header_up X-Session-Bff {http.request.header.X-Session-Bff}
+            header_up X-Session-Client {http.request.header.X-Session-Client}
+            header_up Authorization {http.request.header.Authorization}
+            header_up Content-Type application/json
+            header_up X-Request-Id {http.request.uuid}
+            header_down -Set-Cookie
+            header_down -Access-Control-*
+            header_down -Location
+            transport http {
+                dial_timeout 2s
+                response_header_timeout 12s
+            }
+        }
+    }
+}

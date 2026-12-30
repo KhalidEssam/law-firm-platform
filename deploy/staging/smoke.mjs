@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const local = 'http://127.0.0.1:18082';
 const remote = 'https://api-staging.rwaq.app';
 const base = process.argv[2] ?? local;
-assert.ok([local, remote].includes(base), 'Use the local or staging origin');
+assert.ok([local, 'http://127.0.0.1:18087', remote].includes(base), 'Use the local or staging origin');
 const origin = 'https://target-firm.rwaq.app';
 
 async function check(path, status, options = {}) {

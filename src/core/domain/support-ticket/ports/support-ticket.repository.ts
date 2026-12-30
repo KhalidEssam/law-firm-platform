@@ -78,6 +78,9 @@ export type TicketAction =
   | 'document-delete'
   | 'document-restore';
 export interface ISupportTicketRepository {
+  ownerSummaries(
+    userId: string,
+  ): Promise<{ ticketNumber: string; status: string; createdAt: Date }[]>;
   grants(userId: string): Promise<{ role: string; permissions: string[] }[]>;
   find(
     key: TicketKey,

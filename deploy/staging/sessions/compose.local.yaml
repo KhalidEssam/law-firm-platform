@@ -1,0 +1,138 @@
+# Add to the staging compose file ONLY in a fresh local project. No published private ports.
+x-app: &app
+  image: ${STAGING_IMAGE:?required}
+  pull_policy: never
+  profiles: [sessions]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  healthcheck:
+    disable: true
+
+x-caddy: &gateway
+  image: caddy:2-alpine
+  profiles: [sessions]
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp, /data:uid=1000, /config:uid=1000]
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"
+
+services:
+  db:
+    networks: [data, session_data]
+  gateway:
+    ports: !override ["127.0.0.1:18087:80"]
+  certificates:
+    <<: *app
+    network_mode: none
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    command: ["sh","-ec","tr -d '\\r' < /setup.sh | sh"]
+    volumes:
+      - ./sessions/certificates.sh:/setup.sh:ro
+      - ingress:/ingress
+      - relay:/relay
+      - worker:/worker
+      - trust:/trust
+  bootstrap:
+    image: postgres:16-bookworm
+    profiles: [sessions]
+    networks: [data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?required}
+      SESSION_PASSWORD: ${SESSION_PASSWORD:?required}
+    command: ["psql","-X","-v","ON_ERROR_STOP=1","-h","db","-U","postgres","-d","target_staging","-f","/preview.sql","-f","/permissions.sql","-f","/seed.sql"]
+    volumes:
+      - ./preview.sql:/preview.sql:ro
+      - ./sessions/permissions.sql:/permissions.sql:ro
+      - ./sessions/seed.sql:/seed.sql:ro
+  issuer:
+    <<: *app
+    networks: [simulation]
+    environment:
+      SESSION_CLIENT_ID: ${SESSION_CLIENT_ID:?required}
+      SESSION_CLIENT_SECRET: ${SESSION_CLIENT_SECRET:?required}
+    command: ["node","/app/issuer.mjs"]
+    volumes: ["./sessions/issuer.mjs:/app/issuer.mjs:ro"]
+  relay:
+    <<: *gateway
+    networks:
+      simulation: {}
+      exchange:
+        aliases: [target-firm-staging.eu.auth0.com]
+    volumes:
+      - ./sessions/Egress.Caddyfile:/etc/caddy/Caddyfile:ro
+      - relay:/tls:ro
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+      issuer:
+        condition: service_started
+  sessions:
+    <<: *app
+    networks: [session_data, exchange, upstream]
+    volumes: ["trust:/trust:ro"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /trust/servers.crt
+      TARGET_SESSION_MODE: isolated
+      DATABASE_URL: postgresql://session_runtime:${SESSION_PASSWORD:?required}@db:5432/target_staging
+      AUTH0_DOMAIN: https://target-firm-staging.eu.auth0.com
+      AUTH0_AUDIENCE: urn:target-firm:api
+      AUTH0_ALLOWED_CLIENT_IDS: ${SESSION_CLIENT_ID:?required}
+      SESSION_CLIENT_ID: ${SESSION_CLIENT_ID:?required}
+      SESSION_CLIENT_SECRET: ${SESSION_CLIENT_SECRET:?required}
+      SESSION_BFF_KEY: ${SESSION_BFF_KEY:?required}
+      CORS_ORIGIN: https://target-firm-staging.rwaq.app
+      MAIL_HOST: 127.0.0.1
+      SCHEDULED_JOBS_ENABLED: "false"
+    healthcheck:
+      disable: false
+      interval: 3s
+      timeout: 3s
+      start_period: 12s
+      retries: 6
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+  private:
+    <<: *gateway
+    networks:
+      upstream: {}
+      clients:
+        aliases: [sessions-staging.rwaq.app]
+    volumes:
+      - ./sessions/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ingress:/tls:ro
+    depends_on:
+      sessions:
+        condition: service_healthy
+  probe:
+    <<: *app
+    networks: [clients]
+    environment:
+      SESSION_BFF_KEY: ${SESSION_BFF_KEY:?required}
+    command: ["node","/app/probe.mjs"]
+    volumes:
+      - ./sessions/probe.mjs:/app/probe.mjs:ro
+      - worker:/worker:ro
+
+volumes:
+  ingress:
+  relay:
+  trust:
+  worker:
+networks:
+  session_data: { internal: true }
+  simulation: { internal: true }
+  clients: { internal: true }
+  exchange: { internal: true }
+  upstream: { internal: true }

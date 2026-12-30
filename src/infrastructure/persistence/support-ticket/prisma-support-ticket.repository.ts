@@ -75,6 +75,14 @@ function fields(t: SupportTicket) {
 
 export class PrismaSupportTicketRepository implements ISupportTicketRepository {
   constructor(private readonly db: Prisma.TransactionClient) {}
+  ownerSummaries(userId: string) {
+    return this.db.supportTicket.findMany({
+      where: { subscriberId: userId, deletedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: 10,
+      select: { ticketNumber: true, status: true, createdAt: true },
+    });
+  }
   async grants(userId: string) {
     const grants = await this.db.userRole.findMany({
       where: {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
@@ -161,7 +162,7 @@ test(
         clientSecret,
         bffKey,
       };
-      await database(false, async (db) => {
+      const exercise: Parameters<typeof database>[1] = async (db) => {
         const h = await startApp(
           db,
           { domain, clientId },
@@ -193,7 +194,10 @@ test(
           });
           const id = user.identities[0].id;
           const api = request(h.app.getHttpServer() as Server);
-          const bff = { 'x-session-bff': bffKey };
+          const bff = {
+            'x-session-bff': bffKey,
+            'x-session-client': digest('loopback'),
+          };
           const headers = (token: string) => ({
             ...bff,
             Authorization: 'Bearer ' + token,
@@ -521,6 +525,11 @@ test(
         } finally {
           await h.close();
         }
+      };
+      await database(false, exercise, async (client) => {
+        await client.query(
+          readFileSync('deploy/staging/sessions/permissions.sql', 'utf8'),
+        );
       });
     } finally {
       provider.close();

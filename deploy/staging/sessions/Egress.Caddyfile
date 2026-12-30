@@ -1,0 +1,34 @@
+{
+    admin off
+    auto_https off
+    log default {
+        exclude http.log.error
+    }
+    servers {
+        strict_sni_host on
+    }
+}
+# Only the local issuer simulator is reachable from this relay.
+https://target-firm-staging.eu.auth0.com {
+    tls /tls/server.crt /tls/server.key
+    @keys {
+        method GET
+        vars_regexp keys {http.request.orig_uri} "^/[.]well-known/jwks[.]json$"
+    }
+    @exchange {
+        method POST
+        vars_regexp token {http.request.orig_uri} "^/oauth/token$"
+    }
+    request_body {
+        max_size 16KB
+    }
+    handle @keys {
+        reverse_proxy issuer:8080
+    }
+    handle @exchange {
+        reverse_proxy issuer:8080
+    }
+    handle {
+        respond 403
+    }
+}

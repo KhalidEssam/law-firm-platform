@@ -1,0 +1,213 @@
+import { request } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const load = (name) => readFileSync('/worker/' + name);
+const bff = process.env.SESSION_BFF_KEY;
+const client = randomBytes(32).toString('hex');
+const host = 'sessions-staging.rwaq.app';
+function send(
+  method,
+  path,
+  { cert = 'worker', token, body, headers = {} } = {},
+) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host,
+        path,
+        method,
+        agent: false,
+        ca: load('servers.crt'),
+        ...(cert
+          ? { cert: load(cert + '.crt'), key: load(cert + '.key') }
+          : {}),
+        headers: {
+          'x-session-bff': bff,
+          'x-session-client': client,
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+          ...(body ? { 'content-type': 'application/json' } : {}),
+          ...headers,
+        },
+        timeout: 14000,
+      },
+      (res) => {
+        let text = '';
+        res.on('data', (chunk) => (text += chunk));
+        res.on('end', () =>
+          resolve({ status: res.statusCode, headers: res.headers, text }),
+        );
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+}
+async function check(method, path, expected, options = {}) {
+  const r = await send(method, path, options);
+  assert.equal(
+    r.status,
+    expected,
+    method + ' ' + path + ' returned ' + r.status,
+  );
+  assert.match(r.headers['cache-control'] ?? '', /no-store/);
+  for (const h of ['access-control-allow-origin', 'location', 'set-cookie'])
+    assert.ok(!r.headers[h]);
+  if (expected >= 400)
+    assert.ok(
+      ![bff, client, 'PRIVATE', 'fixture.', 'tf1_'].some((x) =>
+        r.text.includes(x),
+      ),
+    );
+  return r.text ? JSON.parse(r.text) : null;
+}
+const S = '/sessions';
+const start = () => check('POST', S + '/start', 201);
+async function login() {
+  const { location, browser } = await start();
+  const url = new URL(location);
+  assert.equal(url.origin, 'https://target-firm-staging.eu.auth0.com');
+  const q = url.searchParams;
+  const body = {
+    browser,
+    state: q.get('state'),
+    code: ['fixture', q.get('nonce'), q.get('code_challenge')].join('.'),
+  };
+  const { token } = await check('POST', S + '/callback', 201, { body });
+  assert.ok(/^tf1_[\w-]{43}$/.test(token));
+  await check('POST', S + '/callback', 401, { body });
+  return token;
+}
+async function main() {
+  if (process.argv[2] === 'offline') {
+    const { location, browser } = await start();
+    const state = new URL(location).searchParams.get('state');
+    await check('POST', S + '/callback', 401, {
+      body: { browser, state, code: 'fixture.offline' },
+    });
+    console.log('Issuer outage denied login');
+    return;
+  }
+  if (['db-denied', 'db-offline'].includes(process.argv[2])) {
+    const result = await send('POST', S + '/start');
+    assert.ok([500, 502, 503, 504].includes(result.status));
+    assert.ok(
+      !/browser|tf1_|DATABASE_URL|permission denied|LoginTransaction/.test(
+        result.text,
+      ),
+    );
+    console.log(process.argv[2], 'returned no credential or database details');
+    return;
+  }
+  if (process.argv[2] === 'routes') {
+    const routes = JSON.parse(readFileSync(0, 'utf8'));
+    assert.equal(routes.length, 407);
+    assert.ok(
+      routes.some(([method, path]) => method === 'GET' && path === '/metrics'),
+    );
+    for (const [method, path] of routes) {
+      const result = await send(
+        method,
+        path.replace(
+          /:[A-Za-z_][A-Za-z_0-9]*/g,
+          '11111111-1111-4111-8111-111111111111',
+        ),
+      );
+      assert.equal(result.status, 404, method + ' ' + path);
+      assert.ok(!result.headers['x-request-id']);
+    }
+    console.log(
+      'Private gateway blocked all 406 default handlers plus Prometheus',
+    );
+    return;
+  }
+  for (const cert of ['', 'other', 'expired']) {
+    await assert.rejects(send('POST', S + '/start', { cert }), (err) =>
+      /certificate|tls|ssl|alert|socket hang up/i.test(err.message),
+    );
+  }
+  console.log('Missing, untrusted and expired certificates rejected');
+  for (const [method, path] of [
+    ['GET', '/users/me'],
+    ['GET', '/health/ready'],
+    ['GET', '/metrics'],
+    ['GET', '/api/docs'],
+    ['GET', '/support-tickets'],
+    ['GET', S + '/current?userId=2'],
+    ['GET', S + '/current/'],
+    ['GET', S + '//current'],
+    ['GET', S + '/%63urrent'],
+    ['GET', S + '/start'],
+    ['HEAD', S],
+    ['OPTIONS', S],
+    ['POST', S + '/current'],
+    ['POST', S + '/callback'],
+    ['DELETE', S + '/other'],
+    ['PATCH', S + '/current'],
+    ['POST', '/billing/refunds'],
+  ])
+    await check(method, path, 404);
+  for (const headers of [
+    { 'x-session-bff': '' },
+    { 'x-session-bff': 'invalid' },
+    { 'x-session-client': 'spoof' },
+  ])
+    await check('POST', S + '/start', 401, { headers });
+  await check('GET', S + '/current', 401);
+  const oversized = await send('POST', S + '/callback', {
+    body: { code: 'x'.repeat(9000) },
+  });
+  assert.equal(oversized.status, 413);
+  console.log('Gateway route, method, credential and size policies passed');
+  const old = await login();
+  const token = await login();
+  const headers = {
+    'x-request-id': 'untrusted-id',
+    'x-correlation-id': 'untrusted-correlation',
+    'user-agent': 'untrusted-agent',
+    cookie: 'session=untrusted-cookie',
+    origin: 'https://target-firm-staging.rwaq.app',
+  };
+  const raw = await send('GET', S + '/current', { token, headers });
+  assert.equal(raw.status, 200);
+  assert.ok(!JSON.stringify(raw.headers).includes('untrusted'));
+  assert.ok(!raw.headers['access-control-allow-origin']);
+  const summary = await check('GET', S + '/current', 200, { token });
+  assert.equal(summary.capabilities.ownTickets, true);
+  const rows = await check('GET', S + '/current/tickets', 200, { token });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].ticketNumber, 'pilot-101');
+  assert.deepEqual(Object.keys(rows[0]).sort(), [
+    'createdAt',
+    'status',
+    'ticketNumber',
+  ]);
+  const devices = await check('GET', S, 200, { token });
+  assert.equal(devices.length, 2);
+  await check('DELETE', S + '/' + devices.find((d) => !d.current).id, 204, {
+    token,
+  });
+  await check('GET', S + '/current', 401, { token: old });
+  const next = await check('POST', S + '/rotate', 201, { token });
+  await check('GET', S + '/current', 200, next);
+  await check('DELETE', S + '/current', 204, next);
+  await check('GET', S, 401, next);
+  const fresh = await login();
+  const replacement = await check('POST', S + '/rotate', 201, { token: fresh });
+  await check('POST', S + '/rotate', 401, { token: fresh });
+  await check('GET', S, 401, replacement);
+  const last = await login();
+  for (let i = 0; i < 30; i++)
+    await check('GET', S + '/current/tickets', 200, { token: last });
+  await check('GET', S + '/current/tickets', 429, { token: last });
+  await check('GET', S + '/current', 200, { token: last });
+  await check('DELETE', S + '/all', 204, { token: last });
+  await check('GET', S, 401, { token: last });
+  console.log(
+    '9/9 session routes, signed issuer, ownership, device revocation, rotation and replay passed',
+  );
+}
+await main();
