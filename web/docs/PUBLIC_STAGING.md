@@ -206,6 +206,31 @@ The server accepts only a bounded page number or canonical UUID and validates
 each response against its section. Amounts retain their currency and exact
 minor units. A missing amount is shown as under review. Documents show metadata
 only. Notification copy requires an explicit local release. Other notices
-use translated labels and authorized targets. No action marks a notice read.
+use translated labels and authorized targets. Opening a notice leaves it unread.
 Ticket messages and agent history are withheld. See the backend's
 `docs/AUTH0_PHASE_7I.md` for verification and outstanding hosted checks.
+
+## Phase 7I-D · Local customer forms
+
+Use `node deploy/staging/sessions/rehearse.mjs --mutations .tmp/phase7-web/web`
+from the backend after both builds. The runner supplies the temporary
+`TARGET_CUSTOMER_MUTATIONS=local` flag in the isolated workspace.
+Leave this flag and all simulator secrets out of deployed settings.
+The regular `--workspace` journey remains read-only.
+
+- Profile edits cover city and profession. Changing a name requires fresh
+  authentication and a second confirmation. Ticket creation accepts a
+  category, subject and description. Only open tickets can be edited.
+  Reopening a closed or resolved ticket also requires fresh confirmation.
+- Notification controls explicitly mark one item read or unread, or all
+  read. Opening an item does not submit a form.
+- A form posts to `/session/change` with a session-bound proof. After a
+  timeout, check the receipt on `/session/recovery/[key]` before retrying.
+  The dashboard can reopen the last submitted receipt in the same tab.
+  Only the opaque operation key is kept in tab storage. Reauthenticate
+  after expiry and check the receipt again. Unfinished approvals cannot
+  move to a new session. A pending verification never submits changes
+  automatically.
+- Review a version conflict on the latest record. No draft survives
+  logout in browser storage. Keep financial, file, legal service and
+  support messaging actions disabled pending their separate reviews.

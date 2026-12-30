@@ -122,6 +122,32 @@ test('workspace preview stays off by default and exposes only the two GET pages 
       headers: { 'cf-connecting-ip': '192.0.2.5' },
     });
   const local = { ...env, TARGET_CUSTOMER_MODE: 'read-only' };
+  const active = { ...local, TARGET_CUSTOMER_MUTATIONS: 'local' };
+  assert.equal(
+    (await worker.fetch(request('/session/change', 'POST'), local)).status,
+    404,
+  );
+  assert.equal(
+    (await worker.fetch(request('/session/change', 'POST'), active)).status,
+    200,
+  );
+  assert.equal(
+    (await worker.fetch(request('/session/change'), active)).status,
+    404,
+  );
+  assert.equal(
+    (await worker.fetch(request('/customer/profile', 'PATCH'), active)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await worker.fetch(request('/session/change', 'POST'), {
+        ...config.vars,
+        TARGET_CUSTOMER_MUTATIONS: 'local',
+      })
+    ).status,
+    503,
+  );
   for (const path of [
     '/session/billing',
     ...[

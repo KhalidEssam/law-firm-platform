@@ -157,6 +157,10 @@ const item = z.discriminatedUnion('section', [
 ]);
 const fullTicket = ticket
   .extend({
+    version: z
+      .string()
+      .regex(/^\d{1,17}$/)
+      .optional(),
     subject: z.string().max(512),
     description: z.string().max(20000),
     attachments: z.array(file).max(10),

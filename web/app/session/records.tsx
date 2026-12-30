@@ -1,3 +1,4 @@
+import { RecordChanges } from './changes';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -363,10 +364,15 @@ export async function RecordsPage({
       <Intro
         icon={icons[section]}
         title={titles[section]}
-        text={tr(
-          'Read-only records. Times are shown in Cairo time.',
-          'سجلات للعرض فقط. الأوقات بتوقيت القاهرة.',
-        )}
+        text={
+          process.env.TARGET_CUSTOMER_MUTATIONS === 'local' &&
+          (section === 'notifications' || section === 'tickets')
+            ? tr('Times are shown in Cairo time.', 'الأوقات بتوقيت القاهرة.')
+            : tr(
+                'Read-only records. Times are shown in Cairo time.',
+                'سجلات للعرض فقط. الأوقات بتوقيت القاهرة.',
+              )
+        }
       />
       <Reading>
         {!view.ok && <Notice lang={lang} error={view.error} />}
@@ -427,6 +433,13 @@ export async function RecordsPage({
           </>
         )}
         {data && !('items' in data) && <Details item={data} lang={lang} />}
+        {data && (
+          <RecordChanges
+            section={section}
+            item={'items' in data ? undefined : data}
+            lang={lang}
+          />
+        )}
         <nav className={styles.links}>
           {id && (
             <Link href={base} prefetch={false}>

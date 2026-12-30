@@ -57,8 +57,11 @@ export function sessionSettings(
   client?: string | null,
 ) {
   const key = env.SESSION_BFF_KEY;
+  const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
   const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'local'].includes(mutations) ||
+    (mutations === 'local' && workspace !== 'read-only') ||
     !['disabled', 'read-only'].includes(workspace) ||
     (workspace === 'read-only' && env.TARGET_ONBOARDING_MODE !== 'local') ||
     env.TARGET_DEPLOYMENT_MODE !== 'local-isolated' ||
@@ -81,7 +84,13 @@ export function sessionSettings(
       SESSION_MTLS?: Binding;
     };
     if (typeof binding?.fetch !== 'function') return null;
-    return { key, client, binding, workspace: workspace === 'read-only' };
+    return {
+      key,
+      client,
+      binding,
+      mutations: mutations === 'local',
+      workspace: workspace === 'read-only',
+    };
   } catch {
     // No Worker context (including plain Next.js). Never downgrade to public fetch.
     return null;
@@ -89,7 +98,8 @@ export function sessionSettings(
 }
 
 type Binding = { fetch: (url: string, init: RequestInit) => Promise<Response> };
-type Settings = {
+export type Settings = {
+  mutations?: boolean;
   key: string;
   client: string;
   binding: Binding;
@@ -135,7 +145,10 @@ const summary = z
           .object({
             dashboard: z.boolean(),
             profile: z.boolean(),
-            editProfile: z.literal(false),
+            editProfile: z.boolean(),
+            markNotifications: z.boolean().optional(),
+            createTicket: z.boolean().optional(),
+            updateTicket: z.boolean().optional(),
             documents: z.boolean().optional(),
             billing: z.boolean().optional(),
             notifications: z.boolean().optional(),
@@ -227,6 +240,10 @@ export const customerProfile = (settings: Settings, token: string) =>
     z
       .object({
         ...verification,
+        version: z
+          .string()
+          .regex(/^\d{1,17}$/)
+          .optional(),
         city: z.string().max(80).nullable(),
         profession: z.string().max(80).nullable(),
       })

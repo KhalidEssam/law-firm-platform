@@ -73,7 +73,7 @@ const binding = {
       throw new Error('invalid session request');
     const method = init.method;
     const operation =
-      method + ' ' + pathname.replace(/\/[0-9a-f-]{36}$/, '/:id');
+      method + ' ' + pathname.replace(/\/[0-9a-f-]{36}(?=\/|$)/, '/:id');
     if (operation === 'GET /sessions/current') reads.push(Date.now());
     counters[operation] = (counters[operation] ?? 0) + 1;
     const reply = await send({
@@ -84,6 +84,12 @@ const binding = {
       invalidCertificate: simulation.invalidCertificate,
     });
     if (reply.status < 300) calls.add(operation);
+    if (simulation.drop === operation && reply.status < 300) {
+      simulation.drop = null;
+      throw new Error('Simulated lost response after commit');
+    }
+    if (pathname.startsWith('/customer/') && method !== 'GET')
+      console.log('7I mutation ' + method + ' ' + reply.status);
     if (
       !reply.headers['cache-control']?.includes('no-store') ||
       reply.headers['set-cookie']

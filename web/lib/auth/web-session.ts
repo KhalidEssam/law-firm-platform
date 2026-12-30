@@ -18,7 +18,7 @@ import {
 import { loginSession, loginSettings } from './session';
 
 // Request-local only. Keep both credentials out of page props and client components.
-const isolatedContext = cache(async () => {
+export const isolatedContext = cache(async () => {
   const h = await headers();
   const settings = sessionSettings(
     process.env,

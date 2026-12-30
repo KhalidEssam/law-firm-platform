@@ -1,3 +1,4 @@
+import { mutationJourney, verifyReceipt } from './mutation-journey.mjs';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { onboardingJourney } from './onboarding-journey.mjs';
@@ -88,6 +89,7 @@ async function journey(browser) {
     for (const key of Object.keys(counters)) delete counters[key];
   }
   const a = await create();
+  const mutations = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
   const workspace = process.env.TARGET_CUSTOMER_MODE === 'read-only';
   if (workspace) {
     await open(a, '/session/profile');
@@ -147,7 +149,7 @@ async function journey(browser) {
       await expect(main).toContainText(city);
       await expect(main).toContainText(profession);
       await expect(main).not.toContainText(foreign);
-      await expect(main.locator('form')).toHaveCount(0);
+      if (!mutations) await expect(main.locator('form')).toHaveCount(0);
       assert.ok(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth + 1,
@@ -231,7 +233,7 @@ async function journey(browser) {
       const href = await link.getAttribute('href');
       await open(a, href);
       await expect(main.locator('h2').first()).toBeVisible();
-      await expect(main.locator('form')).toHaveCount(0);
+      if (!mutations) await expect(main.locator('form')).toHaveCount(0);
       if (section === 'notifications') {
         await expect(main.locator('a[href^="/session/cases/"]')).toBeVisible();
         await open(a, base);
@@ -264,6 +266,10 @@ async function journey(browser) {
     await open(a, supportNotice);
     await expect(main).toContainText('Your support request is open.');
     await expect(main.locator('a[href^="/session/tickets/"]')).toBeVisible();
+    if (mutations) {
+      const key = await mutationJourney({ a, b, open, step });
+      await verifyReceipt({ b, key, open, login, action });
+    }
     await change('removeOpinion');
     await open(a, '/session/documents');
     await expect(main).not.toContainText('evidence.txt');
@@ -443,6 +449,21 @@ async function journey(browser) {
             ]),
           ]
         : []),
+      ...(mutations
+        ? [
+            'PATCH /customer/profile',
+            'POST /customer/tickets',
+            'PATCH /customer/tickets/:id',
+            'POST /customer/tickets/:id/reopen',
+            'PATCH /customer/notifications/:id/read',
+            'PATCH /customer/notifications/:id/unread',
+            'POST /customer/notifications/read-all',
+            'POST /customer/changes/start',
+            'POST /customer/changes/verify',
+            'POST /customer/changes/cancel',
+            'GET /customer/changes/:id',
+          ]
+        : []),
       'POST /sessions/start',
       'POST /sessions/callback',
       'GET /sessions',
@@ -483,7 +504,9 @@ main()
   })
   .catch((error) => {
     const line =
-      error.stack?.match(/(?:session|onboarding)-journey\.mjs:(\d+)/)?.[1] ?? 0;
+      error.stack?.match(
+        /(?:session|onboarding|mutation)-journey\.mjs:(\d+)/,
+      )?.[1] ?? 0;
     console.log('7F failure ' + phase + ' ' + error.name + ' line ' + line);
     console.log(
       '7F completed ' +

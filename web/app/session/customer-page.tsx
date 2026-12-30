@@ -1,3 +1,5 @@
+import { ProfileChanges } from './changes';
+import { LastReceipt } from './pending';
 import Link from 'next/link';
 import {
   ArrowUpRight,
@@ -36,15 +38,20 @@ export async function CustomerPage({
         title={profile ? profileTitle : dashboardTitle}
         icon={profile ? CircleUserRound : LayoutDashboard}
         text={
-          profile
+          profile && view.ok && view.capabilities.customer?.editProfile
             ? tr(
-                'Review the personal details on your account. Contact the firm to request a correction.',
-                'راجع بيانات حسابك الشخصية. تواصل مع المكتب لطلب تصحيحها.',
+                'Review or update your account details.',
+                'راجع بيانات حسابك أو حدّثها.',
               )
-            : tr(
-                'Check your verification status and manage your sign-ins.',
-                'راجع حالة التحقق من حسابك وأدِر جلسات الدخول.',
-              )
+            : profile
+              ? tr(
+                  'Review the personal details on your account. Contact the firm to request a correction.',
+                  'راجع بيانات حسابك الشخصية. تواصل مع المكتب لطلب تصحيحها.',
+                )
+              : tr(
+                  'Check your verification status and manage your sign-ins.',
+                  'راجع حالة التحقق من حسابك وأدِر جلسات الدخول.',
+                )
         }
       />
       <Reading>
@@ -106,6 +113,14 @@ export async function CustomerPage({
                 )}
               </dl>
             </section>
+            {view.capabilities.customer?.editProfile &&
+              ('city' in view.data ? (
+                <ProfileChanges lang={lang} data={view.data} />
+              ) : (
+                <LastReceipt
+                  label={tr('Check my last submission', 'التحقق من آخر طلب')}
+                />
+              ))}
             {!profile && view.capabilities.customer && (
               <>
                 <WorkspaceLinks

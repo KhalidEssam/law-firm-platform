@@ -6,6 +6,7 @@ export function stagingWorker(app) {
       const mode = env.TARGET_DEPLOYMENT_MODE ?? 'public-preview';
       const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
       const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
+      const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
       const sessions =
         mode === 'local-isolated' &&
         env.TARGET_SESSION_MODE === 'isolated' &&
@@ -14,6 +15,8 @@ export function stagingWorker(app) {
         typeof env.SESSION_MTLS?.fetch === 'function' &&
         /^[A-Za-z0-9_-]{43,128}$/.test(env.SESSION_BFF_KEY ?? '');
       if (
+        !['disabled', 'local'].includes(mutations) ||
+        (mutations === 'local' && workspace !== 'read-only') ||
         (!sessions && mode !== 'public-preview') ||
         !['disabled', 'read-only'].includes(workspace) ||
         (workspace === 'read-only' && (!sessions || onboarding !== 'local')) ||
@@ -34,6 +37,15 @@ export function stagingWorker(app) {
         return new Response(null, { status: 503 });
       }
       if (
+        (/^\/session\/(change|recovery)(\/|$)/i.test(url.pathname) &&
+          (mutations !== 'local' ||
+            !(
+              (request.method === 'POST' &&
+                url.pathname === '/session/change' &&
+                !url.search) ||
+              (request.method === 'GET' &&
+                /^\/session\/recovery\/[a-f0-9-]{36}$/.test(url.pathname))
+            ))) ||
         /^\/customer(\/|$)/i.test(url.pathname) ||
         (/^\/session\/(billing|notifications|documents|tickets)(\/|$)/i.test(
           url.pathname,
