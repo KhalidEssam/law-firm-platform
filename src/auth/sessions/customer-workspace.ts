@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   Injectable,
+  NotFoundException,
   Req,
   ServiceUnavailableException,
   type OnModuleInit,
@@ -14,7 +15,8 @@ import { Role } from '../../authorization/catalog';
 import { LocalGrants } from '../decorators/local-grants.decorator';
 import { Roles } from '../roles.decorator';
 import type { AuthenticatedRequest } from '../types/authenticated-user.types';
-import { customerOnly } from './customer-policy';
+import { benefits, utc, type Snapshot } from './customer-benefits';
+import { customerOnly, canRead, type Area } from './customer-policy';
 import { digest } from './session.config';
 
 type SessionRequest = Pick<
@@ -28,6 +30,14 @@ type Profile = {
   emailVerified: boolean;
   mobileVerified: boolean;
 };
+type Matter = {
+  id: string;
+  reference: string;
+  status: string;
+  submittedAt: string;
+  finishedAt: string | null;
+  scheduledAt: string | null;
+};
 type Row = Profile & { activeSessions: number | null };
 
 @Injectable()
@@ -36,23 +46,24 @@ export class CustomerWorkspace implements OnModuleInit {
   async onModuleInit() {
     const [check] = await this.db.$queryRaw<
       { ok: boolean }[]
-    >`SELECT customer_private.ready() AS ok`;
+    >`SELECT customer_private.services_ready() AS ok`;
     if (!check?.ok) throw new Error('Invalid customer workspace privileges');
   }
-  private async read(
-    req: SessionRequest,
-    section: 'access' | 'dashboard' | 'profile',
-  ) {
+  private proof(req: SessionRequest) {
     if (!customerOnly(req.user) || !req.applicationSessionId) return;
     const token = /^Bearer (tf1_[\w-]{43})$/.exec(
       req.headers.authorization ?? '',
     )?.[1];
-    if (!token) return;
+    return token ? digest(token) : undefined;
+  }
+  private async read(req: SessionRequest, section: 'dashboard' | 'profile') {
+    const proof = this.proof(req);
+    if (!proof) return;
     // Ownership comes from the authenticated request, never from route or query parameters.
     const [row] = await this.db.$queryRaw<
       Row[]
     >`SELECT * FROM customer_private.self_read(
-     ${req.applicationSessionId},${req.user.userId},${digest(token)},${section})`.catch(
+     ${req.applicationSessionId},${req.user.userId},${proof},${section})`.catch(
       () => {
         throw new ServiceUnavailableException('Customer workspace unavailable');
       },
@@ -60,17 +71,94 @@ export class CustomerWorkspace implements OnModuleInit {
     return row;
   }
   async capabilities(req: SessionRequest) {
-    const allowed = !!(await this.read(req, 'access'));
-    return { dashboard: allowed, profile: allowed, editProfile: false };
+    const proof = this.proof(req);
+    const grants = proof
+      ? (
+          await this.db.$queryRaw<
+            { areas: Area[] | null }[]
+          >`SELECT customer_private.service_access(${req.applicationSessionId},${req.user.userId},${proof}) AS areas`.catch(
+            unavailable,
+          )
+        )[0]?.areas
+      : null;
+    const allowed = Array.isArray(grants);
+    const has = (area: Area) =>
+      allowed && grants.includes(area) && canRead(req.user, area);
+    return {
+      dashboard: allowed,
+      profile: allowed,
+      editProfile: false,
+      ...(allowed
+        ? {
+            membership: true,
+            quotas: true,
+            consultations: has('consultations'),
+            opinions: has('opinions'),
+            cases: has('cases'),
+            calls: has('calls'),
+          }
+        : {}),
+    };
   }
-  private validate(req: SessionRequest) {
+  private validate(req: SessionRequest, page = false) {
     if (
       req.method !== 'GET' ||
-      req.originalUrl.includes('?') ||
+      (!page && req.originalUrl.includes('?')) ||
       req.headers['transfer-encoding'] ||
       (req.headers['content-length'] && req.headers['content-length'] !== '0')
     )
       throw new BadRequestException('No input expected');
+  }
+  async plan(req: SessionRequest, section: 'membership' | 'quotas') {
+    this.validate(req);
+    const proof = this.proof(req);
+    if (!proof) throw new ForbiddenException();
+    const [row] = await this.db.$queryRaw<
+      { data: Snapshot | null }[]
+    >`SELECT customer_private.benefits(${req.applicationSessionId},${req.user.userId},${proof}) AS data`.catch(
+      unavailable,
+    );
+    if (!row?.data) throw new ForbiddenException();
+    return benefits(row.data)[section];
+  }
+  async matters(req: SessionRequest, area: Area, detail = false) {
+    this.validate(req, !detail);
+    const proof = this.proof(req);
+    if (!proof || !canRead(req.user, area)) throw new ForbiddenException();
+    const prefix = '/customer/' + area;
+    const suffix = req.originalUrl.slice(prefix.length);
+    const valid = detail
+      ? /^\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      : /^(?:\?page=[1-9]\d{0,3})?$/;
+    if (!req.originalUrl.startsWith(prefix) || !valid.test(suffix))
+      throw new BadRequestException();
+    const id = detail ? suffix.slice(1) : null;
+    const page = detail || !suffix ? 1 : Number(suffix.slice(6));
+    const [row] = await this.db.$queryRaw<
+      { data: Matter[] | null }[]
+    >`SELECT customer_private.matters(${req.applicationSessionId},${req.user.userId},${proof},${area},${id}::text,${page}::int) AS data`.catch(
+      unavailable,
+    );
+    if (!row?.data) throw new ForbiddenException();
+    const summary = (item: Matter) => ({
+      id: item.id,
+      reference: item.reference,
+      status: item.status,
+      submittedAt: utc(item.submittedAt),
+    });
+    if (!detail)
+      return {
+        items: row.data.slice(0, 10).map(summary),
+        page,
+        hasMore: page < 9999 && row.data.length > 10,
+      };
+    const item = row.data[0];
+    if (!item || item.id !== id) throw new NotFoundException();
+    return {
+      ...summary(item),
+      finishedAt: item.finishedAt ? utc(item.finishedAt) : null,
+      scheduledAt: item.scheduledAt ? utc(item.scheduledAt) : null,
+    };
   }
   async dashboard(req: SessionRequest) {
     this.validate(req);
@@ -97,6 +185,10 @@ export class CustomerWorkspace implements OnModuleInit {
   }
 }
 
+function unavailable(): never {
+  throw new ServiceUnavailableException('Customer workspace unavailable');
+}
+
 @Roles(Role.USER)
 @LocalGrants(true)
 @Controller('customer')
@@ -111,5 +203,55 @@ export class CustomerController {
   @Header('Cache-Control', 'private, no-store')
   profile(@Req() req: SessionRequest) {
     return this.workspace.profile(req);
+  }
+  @Get('membership')
+  @Header('Cache-Control', 'private, no-store')
+  membership(@Req() req: SessionRequest) {
+    return this.workspace.plan(req, 'membership');
+  }
+  @Get('quotas')
+  @Header('Cache-Control', 'private, no-store')
+  quotas(@Req() req: SessionRequest) {
+    return this.workspace.plan(req, 'quotas');
+  }
+  @Get('consultations')
+  @Header('Cache-Control', 'private, no-store')
+  consultations(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'consultations');
+  }
+  @Get('opinions')
+  @Header('Cache-Control', 'private, no-store')
+  opinions(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'opinions');
+  }
+  @Get('cases')
+  @Header('Cache-Control', 'private, no-store')
+  cases(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'cases');
+  }
+  @Get('calls')
+  @Header('Cache-Control', 'private, no-store')
+  calls(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'calls');
+  }
+  @Get('consultations/:id')
+  @Header('Cache-Control', 'private, no-store')
+  consultationsDetail(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'consultations', true);
+  }
+  @Get('opinions/:id')
+  @Header('Cache-Control', 'private, no-store')
+  opinionsDetail(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'opinions', true);
+  }
+  @Get('cases/:id')
+  @Header('Cache-Control', 'private, no-store')
+  casesDetail(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'cases', true);
+  }
+  @Get('calls/:id')
+  @Header('Cache-Control', 'private, no-store')
+  callsDetail(@Req() req: SessionRequest) {
+    return this.workspace.matters(req, 'calls', true);
   }
 }

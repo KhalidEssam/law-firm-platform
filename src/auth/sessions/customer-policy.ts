@@ -16,3 +16,22 @@ export function customerOnly(actor: AuthenticatedUser) {
     actor.roles.every((role) => customerRoleNames.has(role))
   );
 }
+
+export const serviceReads = {
+  consultations: ['subscriber', 'consultation:read'],
+  opinions: ['client', 'opinion:read'],
+  cases: ['subscriber', 'case:read'],
+  calls: ['subscriber', 'call:read'],
+} as const;
+export type Area = keyof typeof serviceReads;
+export const workspaceScopes = Object.values(serviceReads).map(
+  ([, permission]) => permission,
+);
+export function canRead(actor: AuthenticatedUser, area: Area) {
+  const [role, permission] = serviceReads[area];
+  return (
+    customerOnly(actor) &&
+    actor.roles.includes(role) &&
+    actor.permissions.includes(permission)
+  );
+}

@@ -250,8 +250,45 @@ async function main() {
       dashboard: true,
       profile: true,
       editProfile: false,
+      membership: true,
+      quotas: true,
+      consultations: false,
+      opinions: false,
+      cases: false,
+      calls: false,
     });
   else assert.equal(summary.capabilities.customer, undefined);
+  for (const area of [
+    'membership',
+    'quotas',
+    'cases',
+    'opinions',
+    'consultations',
+    'calls',
+  ]) {
+    const path = '/customer/' + area;
+    const service = !['membership', 'quotas'].includes(area);
+    await check('GET', path, workspace ? (service ? 403 : 200) : 404, {
+      token,
+    });
+    for (const suffix of [
+      '?userId=another',
+      '?page=0',
+      '?page=1&page=2',
+      '/bad',
+      '/',
+      '?page=10000',
+    ])
+      await check('GET', path + suffix, 404, { token });
+    await check('POST', path, 404, { token });
+    if (service)
+      await check(
+        'GET',
+        path + '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        workspace ? 403 : 404,
+        { token },
+      );
+  }
   const rows = await check('GET', S + '/current/tickets', 200, { token });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].ticketNumber, 'pilot-101');

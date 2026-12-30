@@ -129,7 +129,16 @@ try {
     404,
   );
   console.log('Public preview smoke and session separation passed');
-  for (const path of ['dashboard', 'profile'])
+  for (const path of [
+    'dashboard',
+    'profile',
+    'membership',
+    'quotas',
+    'calls',
+    'cases',
+    'consultations',
+    'opinions',
+  ])
     assert.equal(
       (await fetch('http://127.0.0.1:18087/customer/' + path)).status,
       404,
@@ -139,6 +148,8 @@ try {
     for (const query of [
       'SELECT "fullName" FROM "User"',
       'SET ROLE customer_reader',
+      'SELECT "recordingUrl" FROM "CallRequest"',
+      'UPDATE "MembershipQuotaWindow" SET used=0 WHERE false',
       'SELECT city FROM "User"',
     ])
       assert.throws(
@@ -154,6 +165,8 @@ try {
       '7I-A customer projection, owner checks and privilege drift passed',
     );
   }
+  if (workspace)
+    sql(readFileSync(new URL('./services-test.sql', import.meta.url), 'utf8'));
   if (browser) {
     await browserRun({
       webPath: process.argv[3],
@@ -165,6 +178,8 @@ try {
       publicChecks,
     });
     publicChecks();
+    if (workspace)
+      assert.equal(sql('SELECT sum(used) FROM "MembershipQuotaWindow"'), '11');
   }
   assert.equal(
     sql('SET ROLE session_runtime; SELECT session_guard.ready();'),

@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { JwksClient } from 'jwks-rsa';
 import { createHmac } from 'node:crypto';
 import { verifiedClaims } from '../jwt.strategy';
-import { customerRoleNames } from './customer-policy';
+import { customerRoleNames, workspaceScopes } from './customer-policy';
 import type { JwtPayload } from '../types/authenticated-user.types';
 import {
   SESSION_CONFIG,
@@ -62,12 +62,17 @@ export class SessionOidc {
     oidc.enableNonRepudiationChecks(config);
     return { config, oidc };
   }
-  async authorize(state: string, browser: string) {
+  async authorize(state: string, browser: string, enroll = false) {
     const { config, oidc } = await this.client();
     const { nonce, verifier } = binding(state, browser);
     return oidc.buildAuthorizationUrl(config, {
       audience: this.settings.tenant.audience,
-      scope: 'openid email read:support-tickets',
+      scope: [
+        'openid',
+        'email',
+        'read:support-tickets',
+        ...(customerMode && !enroll ? workspaceScopes : []),
+      ].join(' '),
       state,
       nonce,
       response_type: 'code',
@@ -150,7 +155,16 @@ export class SessionOidc {
         claims.sub !== user.sub ||
         !payload.exp ||
         !user.issuedAt ||
-        user.permissions.some((p) => p !== 'read:support-tickets')
+        user.permissions.some(
+          (p) =>
+            p !== 'read:support-tickets' &&
+            !(
+              customerMode &&
+              !enroll &&
+              user.roles.includes('user') &&
+              workspaceScopes.some((scope) => p === scope)
+            ),
+        )
       )
         throw new Error();
       const fresh = (v: unknown): v is number =>

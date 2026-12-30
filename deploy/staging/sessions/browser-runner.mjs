@@ -8,13 +8,15 @@ import assert from 'node:assert/strict';
 // Only these fixed operations are available to the browser test. The runner
 // owns the disposable database. No connection string reaches the web process.
 const changes = {
+  removeOpinion: `UPDATE "RolePermission" SET "deletedAt"=now() WHERE "roleId"=(SELECT id FROM "Role" WHERE name='client') AND "permissionId"=(SELECT id FROM "Permission" WHERE name='opinion:read')`,
+  restoreOpinion: `UPDATE "RolePermission" SET "deletedAt"=NULL WHERE "roleId"=(SELECT id FROM "Role" WHERE name='client') AND "permissionId"=(SELECT id FROM "Permission" WHERE name='opinion:read')`,
   addStaffGrant: `INSERT INTO "UserRole"("userId","roleId") SELECT u.id,r.id FROM "User" u CROSS JOIN "Role" r WHERE u.username='pilot' AND r.name='admin'`,
   dropStaffGrant: `DELETE FROM "UserRole" WHERE "userId"=(SELECT id FROM "User" WHERE username='pilot') AND "roleId"=(SELECT id FROM "Role" WHERE name='admin')`,
   move: `UPDATE "SupportTicket" SET "subscriberId"=(SELECT id FROM "User" WHERE username='second') WHERE "ticketNumber"='pilot-101'`,
   restore: `UPDATE "SupportTicket" SET "subscriberId"=(SELECT id FROM "User" WHERE username='pilot') WHERE "ticketNumber"='pilot-101'`,
   removeGrant: `UPDATE "RolePermission" SET "deletedAt"=now() WHERE "roleId"=(SELECT id FROM "Role" WHERE name='user') AND "permissionId"=(SELECT id FROM "Permission" WHERE name='read:support-tickets')`,
   restoreGrant: `UPDATE "RolePermission" SET "deletedAt"=NULL WHERE "roleId"=(SELECT id FROM "Role" WHERE name='user') AND "permissionId"=(SELECT id FROM "Permission" WHERE name='read:support-tickets')`,
-  removeRole: `UPDATE "UserRole" SET "deletedAt"=now() WHERE "userId"=(SELECT id FROM "User" WHERE username='second')`,
+  removeRole: `UPDATE "UserRole" SET "deletedAt"=now() WHERE "userId"=(SELECT id FROM "User" WHERE username='second') AND "roleId"=(SELECT id FROM "Role" WHERE name='user')`,
   suspend: `UPDATE "User" SET "profileStatus"='suspended' WHERE username='second'`,
   revoke: `UPDATE "UserIdentity" SET "isPrimary"=false,"deletedAt"=now() WHERE "providerUserId"='auth0|linked'`,
   idle: `UPDATE "ApplicationSession" SET "idleExpiresAt"=now()-interval '1 second' WHERE subject='auth0|pilot' AND "revokedAt" IS NULL`,

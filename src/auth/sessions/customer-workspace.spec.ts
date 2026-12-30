@@ -83,12 +83,20 @@ describe('Phase 7I-A customer policy', () => {
     expect(query).not.toHaveBeenCalled();
   });
   it('only uses server identity, session and credential digest and projects safe fields', async () => {
-    query.mockResolvedValue([
-      { ...values, activeSessions: 2, email: 'private', userId: 'hidden' },
-    ]);
+    query
+      .mockResolvedValueOnce([{ areas: [] }])
+      .mockResolvedValue([
+        { ...values, activeSessions: 2, email: 'private', userId: 'hidden' },
+      ]);
     expect(await workspace.capabilities(request)).toEqual({
       dashboard: true,
       profile: true,
+      membership: true,
+      quotas: true,
+      consultations: false,
+      opinions: false,
+      cases: false,
+      calls: false,
       editProfile: false,
     });
     expect(await workspace.profile(request)).toEqual(values);
@@ -137,5 +145,77 @@ describe('Phase 7I-A customer policy', () => {
       status: 503,
       message: 'Customer workspace unavailable',
     });
+  });
+  const client = {
+    ...request,
+    user: {
+      ...actor,
+      roles: ['user', 'subscriber', 'client'],
+      permissions: ['opinion:read'],
+    },
+    originalUrl: '/customer/opinions',
+  };
+  it('requires the controller role as well as the delegated permission for history', async () => {
+    for (const user of [
+      { ...client.user, roles: ['user', 'subscriber'] },
+      { ...client.user, permissions: [] },
+    ]) {
+      await expect(
+        workspace.matters({ ...client, user }, 'opinions'),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+    expect(query).not.toHaveBeenCalled();
+    query
+      .mockResolvedValueOnce([{ areas: [] }])
+      .mockResolvedValueOnce([{ areas: ['opinions'] }])
+      .mockResolvedValue([{ data: null }]);
+    expect((await workspace.capabilities(client)).opinions).toBe(false);
+    expect((await workspace.capabilities(client)).opinions).toBe(true);
+    await expect(workspace.matters(client, 'opinions')).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+  it('rejects selectors, malformed identifiers and ambiguous pages before a query', async () => {
+    for (const suffix of [
+      '?userId=other',
+      '?page=01',
+      '?page=2&page=3',
+      '?page=10000',
+      '/id',
+      '/../admin',
+    ]) {
+      await expect(
+        workspace.matters(
+          { ...client, originalUrl: client.originalUrl + suffix },
+          'opinions',
+          suffix.startsWith('/'),
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+  it('bounds lists, hides private columns and gives a uniform missing detail response', async () => {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const item = {
+      id,
+      reference: 'A',
+      status: 'pending',
+      submittedAt: '2026-01-01T00:00:00',
+      description: 'private',
+    };
+    query
+      .mockResolvedValueOnce([{ data: Array(11).fill(item) }])
+      .mockResolvedValueOnce([{ data: [] }]);
+    const list = await workspace.matters(client, 'opinions');
+    expect(list).toMatchObject({ page: 1, hasMore: true });
+    expect('items' in list && list.items).toHaveLength(10);
+    expect(JSON.stringify(list)).not.toContain('private');
+    await expect(
+      workspace.matters(
+        { ...client, originalUrl: client.originalUrl + '/' + id },
+        'opinions',
+        true,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

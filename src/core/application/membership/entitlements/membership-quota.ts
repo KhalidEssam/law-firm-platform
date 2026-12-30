@@ -25,6 +25,16 @@ export type Balance = {
   endsAt: Date;
 };
 
+// Shared by the transaction and the read-only customer projection.
+export function effectiveLimit(
+  w: { monthly: number | null; annual: number | null; used: number },
+  yearUsed: number,
+) {
+  if (w.annual === null) return w.monthly;
+  const cap = Math.max(0, w.annual - yearUsed + w.used);
+  return w.monthly === null ? cap : Math.min(w.monthly, cap);
+}
+
 // Mutations are called with the membership row locked in the same transaction.
 export async function windowBalance(
   tx: Prisma.TransactionClient,
@@ -68,10 +78,10 @@ export async function windowBalance(
   if (rows.length !== 1)
     throw new ForbiddenException('Service excluded or coverage ambiguous');
   const w = rows[0];
-  let limit = w.monthly;
+  let yearUsed = 0;
   if (w.annual !== null) {
     const year = annualStart(m.startDate, now);
-    const used =
+    yearUsed =
       (
         await tx.membershipQuotaWindow.aggregate({
           where: {
@@ -82,9 +92,8 @@ export async function windowBalance(
           _sum: { used: true },
         })
       )._sum.used ?? 0;
-    const cap = Math.max(0, w.annual - used + w.used);
-    limit = limit === null ? cap : Math.min(limit, cap);
   }
+  const limit = effectiveLimit(w, yearUsed);
   const used = w.used + units;
   if (units > 0) {
     if (used > 2147483647 || (limit !== null && used > limit))

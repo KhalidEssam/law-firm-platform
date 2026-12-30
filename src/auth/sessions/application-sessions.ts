@@ -105,7 +105,7 @@ export class ApplicationSessions {
     if (enroll && !this.onboarding) throw new ForbiddenException();
     const state = secret(),
       browser = secret();
-    const location = await this.oidc.authorize(state, browser);
+    const location = await this.oidc.authorize(state, browser, enroll);
     await this.db.loginTransaction.deleteMany({
       where: { expiresAt: { lte: new Date() } },
     });

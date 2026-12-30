@@ -12,5 +12,7 @@ END $$;
 \if :workspace
 \ir migrations/customer-read.sql
 \ir migrations/customer-read.sql
+\ir migrations/customer-services.sql
+\ir migrations/customer-services.sql
 \endif
 \endif
