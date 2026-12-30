@@ -83,7 +83,8 @@ export function onboardingContext(h: Pick<Headers, 'get'>, jar: Jar) {
     h.get('host'),
     h.get('x-session-client'),
   );
-  if (!settings) return null;
+  if (!settings || (settings.accounts && !settings.accounts.registration))
+    return null;
   const token = jar.get(enrollmentName)?.value;
   const browser = jar.get(browserName)?.value;
   return { settings, token, browser };

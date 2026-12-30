@@ -84,6 +84,12 @@ async function journey(browser) {
     });
     return context.newPage();
   };
+  if (process.env.TARGET_RELEASE_PROFILE === 'accounts') {
+    const { accountJourney } = await import('./account-journey.mjs');
+    await accountJourney({ page: await create(), open, login, action, step });
+    assert.deepEqual([...failures], []);
+    return;
+  }
   if (process.env.TARGET_ONBOARDING_MODE === 'local') {
     await onboardingJourney({ create, login, cookie, action, open });
     calls.clear();
@@ -525,7 +531,7 @@ main()
   .catch((error) => {
     const line =
       error.stack?.match(
-        /(?:session|onboarding|mutation|submission)-journey\.mjs:(\d+)/,
+        /(?:session|onboarding|mutation|submission|account)-journey\.mjs:(\d+)/,
       )?.[1] ?? 0;
     console.log('7F failure ' + phase + ' ' + error.name + ' line ' + line);
     console.log(

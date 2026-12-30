@@ -38,9 +38,10 @@ export const webSession = cache(async () => {
       signedIn: !!current && !current.expired,
     };
   }
-  const state = context.token
-    ? await currentSession(context.settings, context.token)
-    : null;
+  const state =
+    context.token && (context.settings.accounts?.login ?? true)
+      ? await currentSession(context.settings, context.token)
+      : null;
   return {
     mode: 'application-session' as const,
     signedIn: state?.ok === true,
@@ -52,6 +53,11 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   const session = await webSession();
   const context = await isolatedContext();
   if (!context || session.mode !== 'application-session') notFound();
+  if (
+    context.settings.accounts &&
+    (!context.settings.accounts.login || area === 'ownTickets')
+  )
+    notFound();
   const { state } = session;
   if (!state || !context.token) {
     if (area === 'ownTickets') redirect('/session');
@@ -60,6 +66,16 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   if (!state.ok) {
     if (state.error === 'expired') redirect('/session/expired');
     return { error: state.error, signedIn: false } as const;
+  }
+  if (context.settings.accounts) {
+    if (!context.settings.accounts.devices)
+      return {
+        signedIn: true,
+        error: null,
+        dashboard:
+          context.settings.accounts.profile && state.data.customer?.dashboard,
+        ownTickets: false,
+      } as const;
   }
   if (area === 'ownTickets') {
     if (!state.data.ownTickets)
@@ -74,8 +90,11 @@ export async function sessionView(area: 'devices' | 'ownTickets') {
   if (!result.ok && result.error === 'expired') redirect('/session/expired');
   return {
     devices: result.ok ? result.data : undefined,
-    dashboard: context.settings.workspace && state.data.customer?.dashboard,
-    ownTickets: state.data.ownTickets,
+    dashboard:
+      context.settings.workspace &&
+      (context.settings.accounts?.profile ?? true) &&
+      state.data.customer?.dashboard,
+    ownTickets: !context.settings.accounts && state.data.ownTickets,
     signedIn: true,
     error: result.ok ? null : result.error,
   };
@@ -86,6 +105,12 @@ async function customerAccess(
 ) {
   const ctx = await isolatedContext();
   if (!ctx?.settings.workspace) notFound();
+  if (
+    ctx.settings.accounts &&
+    (!ctx.settings.accounts.profile ||
+      !['dashboard', 'profile'].includes(section))
+  )
+    notFound();
   if (!ctx.token) redirect('/session');
   const session = await webSession();
   if (session.mode !== 'application-session' || !session.state) notFound();

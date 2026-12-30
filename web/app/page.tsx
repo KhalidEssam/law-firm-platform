@@ -12,7 +12,10 @@ export default async function Home() {
     t = translate(lang);
   return (
     <div className="landing" key={lang}>
-      <Hero lang={lang} />
+      <Hero
+        lang={lang}
+        accounts={process.env.TARGET_RELEASE_PROFILE === 'accounts'}
+      />
       <section
         className="choices"
         id="services"
@@ -41,26 +44,28 @@ export default async function Home() {
           </div>
         </div>
       </section>
-      <section className="journey" aria-labelledby="portal-title">
-        <div className="reading">
-          <Chapter>
-            <h2 id="portal-title">
-              {t('Inside your client portal', 'داخل بوابة العميل')}
-            </h2>
-            <p>
-              {t(
-                'Sign in to send a request and follow it through to a response.',
-                'سجّل الدخول لإرسال طلبك ومتابعته حتى يصلك الرد.',
-              )}
-            </p>
-          </Chapter>
-          <PortalGuide lang={lang} />
-          <Link className="text-link" prefetch={false} href="/portal">
-            {t('Open client portal', 'الدخول إلى بوابة العميل')}{' '}
-            <ArrowRight size={18} />
-          </Link>
-        </div>
-      </section>
+      {process.env.TARGET_RELEASE_PROFILE !== 'accounts' && (
+        <section className="journey" aria-labelledby="portal-title">
+          <div className="reading">
+            <Chapter>
+              <h2 id="portal-title">
+                {t('Inside your client portal', 'داخل بوابة العميل')}
+              </h2>
+              <p>
+                {t(
+                  'Sign in to send a request and follow it through to a response.',
+                  'سجّل الدخول لإرسال طلبك ومتابعته حتى يصلك الرد.',
+                )}
+              </p>
+            </Chapter>
+            <PortalGuide lang={lang} />
+            <Link className="text-link" prefetch={false} href="/portal">
+              {t('Open client portal', 'الدخول إلى بوابة العميل')}{' '}
+              <ArrowRight size={18} />
+            </Link>
+          </div>
+        </section>
+      )}
       <section aria-labelledby="plan-title" className="plan-note">
         <div className="reading">
           <Chapter>

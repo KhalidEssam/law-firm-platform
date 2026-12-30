@@ -24,15 +24,23 @@ export default async function Intake({ params }: Props) {
       <Reading>
         <h2>{copy.prompt}</h2>
         <p>{copy.prepare}</p>
-        <p>
-          {tr(
-            'Sign in to prepare your request. You can review the details before you send it.',
-            'سجّل الدخول لإعداد طلبك. يمكنك مراجعة التفاصيل قبل إرساله.',
-          )}
-        </p>
-        <Action href={'/sign-in?service=' + item.slug}>
-          {tr('Sign in to continue', 'سجّل الدخول للمتابعة')}
-        </Action>
+        {process.env.TARGET_RELEASE_PROFILE === 'accounts' ? (
+          <Action href="/contact">
+            {tr('Contact the firm', 'تواصل مع المكتب')}
+          </Action>
+        ) : (
+          <>
+            <p>
+              {tr(
+                'Sign in to prepare your request. You can review the details before you send it.',
+                'سجّل الدخول لإعداد طلبك. يمكنك مراجعة التفاصيل قبل إرساله.',
+              )}
+            </p>
+            <Action href={'/sign-in?service=' + item.slug}>
+              {tr('Sign in to continue', 'سجّل الدخول للمتابعة')}
+            </Action>
+          </>
+        )}
         <TextLink href="/services">
           {tr('All legal services', 'جميع الخدمات القانونية')}
         </TextLink>

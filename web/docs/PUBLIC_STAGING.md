@@ -254,3 +254,23 @@ from the backend after both builds. The disposable runner alone supplies
   the record and allowance before starting a new request. The browser
   never saves the legal text to tab storage. No external dispatch or
   payment is enabled.
+
+## PROD-01 and PROD-02 account rehearsal
+
+Leave both deployed Worker configurations unchanged. The live site uses
+identity-only login. The preview serves a disabled sign-in page. Neither
+should receive account flags or the simulator credentials.
+
+In the backend checkout use the local `deploy/production/inventory.mjs`
+and `inventory.test.mjs` scripts with the path to this web directory.
+The second checks that both servers agree for all 64 flag combinations.
+After a web build the backend session rehearsal accepts `--accounts`,
+`--accounts-register` or `--accounts-paused` followed by this directory.
+
+Only the isolated rehearsal uses `TARGET_RELEASE_PROFILE=accounts`.
+Login requires verified email. Profile and device controls require their
+own flags. Registration requires both registration and mobile verification.
+Logout stays available during a pause. The Worker filters routes before
+rendering and the server independently checks actions and session reads.
+Do not place switches in browser storage or expose the BFF key to the client.
+Keep hosted verification and Phase 7I open.

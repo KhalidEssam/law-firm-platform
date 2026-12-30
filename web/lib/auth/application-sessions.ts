@@ -1,3 +1,8 @@
+import {
+  releasePolicy,
+  accountPage,
+  type Accounts,
+} from '../../account-policy.mjs';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   areas,
@@ -88,6 +93,7 @@ export function sessionSettings(
     };
     if (typeof binding?.fetch !== 'function') return null;
     return {
+      accounts: releasePolicy(env),
       key,
       client,
       binding,
@@ -103,6 +109,7 @@ export function sessionSettings(
 
 type Binding = { fetch: (url: string, init: RequestInit) => Promise<Response> };
 export type Settings = {
+  accounts?: Accounts | null;
   submissions?: boolean;
   mutations?: boolean;
   key: string;
@@ -345,6 +352,12 @@ export async function sessionAction(request: NextRequest, action: string) {
   );
   if (!cfg || request.nextUrl.origin !== web)
     return new NextResponse(null, { status: 404, headers: noStore });
+  if (
+    cfg.accounts &&
+    (!accountPage(cfg.accounts, request.method, request.nextUrl) ||
+      request.nextUrl.pathname !== '/session/' + action)
+  )
+    return new NextResponse(null, { status: 404, headers: noStore });
   const callback = action === 'callback';
   const token = request.cookies.get(sessionName)?.value;
   const local = process.env.TARGET_ONBOARDING_MODE === 'local';
@@ -355,7 +368,8 @@ export async function sessionAction(request: NextRequest, action: string) {
   if (action === 'expired' && request.method === 'GET') {
     if (!token) return redirect('/session');
     const state = await currentSession(cfg, token);
-    if (state.ok || state.error !== 'expired') return redirect('/sign-in');
+    if (state.ok || state.error !== 'expired')
+      return redirect(cfg.accounts ? '/session' : '/sign-in');
     const res = redirect('/session?error=expired');
     res.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
     return res;
@@ -372,6 +386,7 @@ export async function sessionAction(request: NextRequest, action: string) {
   const rotating = action === 'rotate';
   if (rotating && request.headers.get('x-session-control') !== 'rotate')
     return new NextResponse(null, { status: 403, headers: noStore });
+  const pausedLogout = action === 'current' && cfg.accounts?.login === false;
   const fail = (status?: number) => {
     const authenticated =
       !callback && action !== 'start' && action !== 'enroll';
@@ -381,7 +396,7 @@ export async function sessionAction(request: NextRequest, action: string) {
         : sessionFailure(status);
     const response = rotating
       ? NextResponse.json({ error }, { status: 400, headers: noStore })
-      : redirect('/session?error=' + error);
+      : redirect(pausedLogout ? '/' : '/session?error=' + error);
     if (authenticated && status === 401)
       response.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
     if (callback)
@@ -496,7 +511,7 @@ export async function sessionAction(request: NextRequest, action: string) {
     if (!token || !opaque.safeParse(token).success) return fail(401);
     const response = await call(cfg, 'DELETE', '/' + action, token);
     if (response.status !== 204) return fail(response.status);
-    const res = redirect();
+    const res = redirect(pausedLogout ? '/' : '/session');
     if (action === 'current' || action === 'all') {
       res.cookies.set(sessionName, '', { ...cookie, maxAge: 0 });
       res.cookies.set(transaction, '', { ...cookie, maxAge: 0 });

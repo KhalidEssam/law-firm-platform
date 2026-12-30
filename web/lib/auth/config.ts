@@ -23,6 +23,8 @@ export function origin(value?: string) {
 export function loginConfig(env: Record<string, string | undefined>) {
   // An isolated or unrecognized session configuration must never activate the SDK.
   if (
+    (env.TARGET_RELEASE_PROFILE ?? 'legacy') !== 'legacy' ||
+    Object.keys(env).some((k) => k.startsWith('FEATURE_')) ||
     (env.TARGET_DEPLOYMENT_MODE ?? 'disabled') !== 'disabled' ||
     (env.TARGET_ONBOARDING_MODE ?? 'disabled') !== 'disabled'
   )

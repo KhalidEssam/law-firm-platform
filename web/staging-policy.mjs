@@ -1,8 +1,15 @@
+import { releasePolicy, accountPage } from './account-policy.mjs';
 // Keep the generated OpenNext entry out of the policy tests.
 export function stagingWorker(app) {
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
+      let accounts;
+      try {
+        accounts = releasePolicy(env);
+      } catch {
+        return new Response(null, { status: 503 });
+      }
       const mode = env.TARGET_DEPLOYMENT_MODE ?? 'public-preview';
       const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
       const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
@@ -45,6 +52,39 @@ export function stagingWorker(app) {
           env.TARGET_SESSION_MODE !== 'disabled')
       ) {
         return new Response(null, { status: 503 });
+      }
+      if (accounts) {
+        if (
+          url.pathname === '/session/language' &&
+          request.method === 'POST' &&
+          !url.search &&
+          request.headers.get('origin') === url.origin
+        ) {
+          const locale = /(?:^|;\s*)locale=ar(?:;|$)/.test(
+            request.headers.get('cookie') ?? '',
+          )
+            ? 'en'
+            : 'ar';
+          return new Response(null, {
+            status: 303,
+            headers: {
+              location: url.origin + '/',
+              'cache-control': 'private, no-store',
+              'set-cookie':
+                'locale=' +
+                locale +
+                '; Secure; SameSite=Lax; HttpOnly; Path=/; Max-Age=31536000',
+            },
+          });
+        }
+        if (
+          request.headers.has('next-action') ||
+          !accountPage(accounts, request.method, url)
+        )
+          return new Response(null, {
+            status: 404,
+            headers: { 'cache-control': 'private, no-store' },
+          });
       }
       if (
         (/^\/session\/(change|recovery)(\/|$)/i.test(url.pathname) &&

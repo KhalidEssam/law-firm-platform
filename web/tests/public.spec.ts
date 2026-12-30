@@ -9,6 +9,8 @@ async function fit(page: Page) {
   ).toBe(true);
 }
 async function checkAccessibility(page: Page) {
+  // Locale navigation can stream the document metadata after the language changes.
+  await expect(page).toHaveTitle(/\S/);
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

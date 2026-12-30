@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { sessionView } from '@/lib/auth/web-session';
+import { isolatedContext, sessionView } from '@/lib/auth/web-session';
 import { Notice } from './notice';
 import { Rotate } from './rotate';
 import { MonitorCheck } from 'lucide-react';
@@ -22,6 +22,7 @@ export default async function SessionPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  const accounts = (await isolatedContext())?.settings.accounts;
   const view = await sessionView('devices');
   const lang = await language(),
     tr = translate(lang);
@@ -43,14 +44,20 @@ export default async function SessionPage({
       />
       <Reading>
         <Notice error={view.error ?? (await searchParams).error} lang={lang} />
-        {!view.signedIn && process.env.TARGET_ONBOARDING_MODE === 'local' && (
-          <Link prefetch={false} href="/session/register" className="text-link">
-            {tr(
-              'Create or resume a customer account',
-              'إنشاء حساب عميل أو متابعة التسجيل',
-            )}
-          </Link>
-        )}
+        {!view.signedIn &&
+          (accounts?.registration ?? true) &&
+          process.env.TARGET_ONBOARDING_MODE === 'local' && (
+            <Link
+              prefetch={false}
+              href="/session/register"
+              className="text-link"
+            >
+              {tr(
+                'Create or resume a customer account',
+                'إنشاء حساب عميل أو متابعة التسجيل',
+              )}
+            </Link>
+          )}
         {'dashboard' in view && view.dashboard && (
           <p>
             <Link

@@ -22,6 +22,7 @@ export async function CustomerPage({
 }: {
   section: 'dashboard' | 'profile';
 }) {
+  const accounts = process.env.TARGET_RELEASE_PROFILE === 'accounts';
   const view = await customerView(section);
   const lang = await language(),
     tr = translate(lang);
@@ -113,7 +114,8 @@ export async function CustomerPage({
                 )}
               </dl>
             </section>
-            {view.capabilities.customer?.editProfile &&
+            {!accounts &&
+              view.capabilities.customer?.editProfile &&
               ('city' in view.data ? (
                 <ProfileChanges lang={lang} data={view.data} />
               ) : (
@@ -121,7 +123,7 @@ export async function CustomerPage({
                   label={tr('Check my last submission', 'التحقق من آخر طلب')}
                 />
               ))}
-            {!profile && view.capabilities.customer && (
+            {!accounts && !profile && view.capabilities.customer && (
               <>
                 <WorkspaceLinks
                   lang={lang}
@@ -159,7 +161,7 @@ export async function CustomerPage({
                 {sessions}
                 <ArrowUpRight />
               </Link>
-              {view.capabilities.ownTickets && (
+              {!accounts && view.capabilities.ownTickets && (
                 <Link prefetch={false} href="/session/tickets">
                   <LifeBuoy />
                   {tr('My support tickets', 'تذاكر الدعم الخاصة بي')}

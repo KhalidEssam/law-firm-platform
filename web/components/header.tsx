@@ -17,11 +17,15 @@ export function Header({
   switchLocale,
   signedIn,
   isolated,
+  accounts = false,
+  login = true,
 }: {
   lang: Language;
   switchLocale: () => Promise<void>;
   signedIn: boolean;
   isolated: boolean;
+  accounts?: boolean;
+  login?: boolean;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -98,25 +102,32 @@ export function Header({
           })}
         </nav>
         <div className="tools">
-          <form action={switchLocale}>
+          <form
+            action={accounts ? '/session/language' : switchLocale}
+            method={accounts ? 'post' : undefined}
+          >
             <button className="locale" onClick={close} lang={tr('ar', 'en')}>
               <Globe2 size={18} />
               {tr('العربية', 'English')}
             </button>
           </form>
-          <Link
-            className="sign"
-            href={isolated ? '/session' : signedIn ? '/onboarding' : '/sign-in'}
-            prefetch={false}
-            onClick={close}
-          >
-            <UserRound size={17} />
-            {signedIn
-              ? isolated
-                ? tr('Sessions', 'الجلسات')
-                : tr('Account', 'حسابي')
-              : tr('Sign in', 'تسجيل الدخول')}
-          </Link>
+          {login && (
+            <Link
+              className="sign"
+              href={
+                isolated ? '/session' : signedIn ? '/onboarding' : '/sign-in'
+              }
+              prefetch={false}
+              onClick={close}
+            >
+              <UserRound size={17} />
+              {signedIn
+                ? isolated
+                  ? tr('Sessions', 'الجلسات')
+                  : tr('Account', 'حسابي')
+                : tr('Sign in', 'تسجيل الدخول')}
+            </Link>
+          )}
         </div>
       </div>
     </header>

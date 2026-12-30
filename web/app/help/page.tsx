@@ -68,18 +68,24 @@ export default async function Help() {
       />
       <Reading wide>
         <div className="questions">
-          {questions.map(([question, answer, href, label], i) => (
-            <details name="help" key={href} open={i === 0}>
-              <summary>
-                {question}
-                <Plus size={23} />
-              </summary>
-              <div>
-                <p>{answer}</p>
-                <TextLink href={href}>{label}</TextLink>
-              </div>
-            </details>
-          ))}
+          {questions
+            .filter(
+              ([, , href]) =>
+                process.env.TARGET_RELEASE_PROFILE !== 'accounts' ||
+                !['/portal', '/recovery'].includes(href),
+            )
+            .map(([question, answer, href, label], i) => (
+              <details name="help" key={href} open={i === 0}>
+                <summary>
+                  {question}
+                  <Plus size={23} />
+                </summary>
+                <div>
+                  <p>{answer}</p>
+                  <TextLink href={href}>{label}</TextLink>
+                </div>
+              </details>
+            ))}
         </div>
       </Reading>
       <ContactBand lang={lang} />

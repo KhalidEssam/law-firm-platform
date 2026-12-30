@@ -16,7 +16,10 @@ import { Action } from './common';
 
 type Locale = { lang: Language };
 
-export function Hero({ lang }: Locale) {
+export function Hero({
+  lang,
+  accounts = false,
+}: Locale & { accounts?: boolean }) {
   const t = translate(lang);
   return (
     <Skyline home>
@@ -29,13 +32,20 @@ export function Hero({ lang }: Locale) {
           <em>{t('online.', 'بين يديك')}</em>
         </h1>
         <p>
-          {t(
-            'Consult a lawyer, get a written legal opinion, or follow your case from one online portal.',
-            'استشر محاميًا، أو اطلب رأيًا قانونيًا مكتوبًا، أو تابع قضيتك من خلال بوابة واحدة.',
-          )}
+          {accounts
+            ? t(
+                'Explore our legal services and contact the firm for advice.',
+                'تعرّف على خدماتنا القانونية وتواصل مع المكتب للحصول على المشورة.',
+              )
+            : t(
+                'Consult a lawyer, get a written legal opinion, or follow your case from one online portal.',
+                'استشر محاميًا، أو اطلب رأيًا قانونيًا مكتوبًا، أو تابع قضيتك من خلال بوابة واحدة.',
+              )}
         </p>
         <Action href="/consultations">
-          {t('Start a consultation', 'ابدأ استشارة')}
+          {accounts
+            ? t('Explore consultations', 'تعرّف على الاستشارات')
+            : t('Start a consultation', 'ابدأ استشارة')}
         </Action>
       </div>
       <a className="explore" href="#services">

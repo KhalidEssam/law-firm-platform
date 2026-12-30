@@ -1,4 +1,5 @@
-import { webSession } from '@/lib/auth/web-session';
+import { releasePolicy } from '../account-policy.mjs';
+import { isolatedContext, webSession } from '@/lib/auth/web-session';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import '@fontsource-variable/dm-sans';
@@ -29,6 +30,9 @@ export default async function Layout({
   children: React.ReactNode;
 }) {
   const [lang, current] = await Promise.all([language(), webSession()]);
+  const accounts = releasePolicy(process.env);
+  const pausedSession =
+    accounts?.login === false && !!(await isolatedContext())?.token;
   const tr = translate(lang);
   return (
     <html lang={lang} dir={tr('ltr', 'rtl')} data-scroll-behavior="smooth">
@@ -45,11 +49,20 @@ export default async function Layout({
           </aside>
         )}
         <Header
+          accounts={!!accounts}
+          login={accounts?.login ?? true}
           signedIn={current.signedIn}
           isolated={current.mode === 'application-session'}
           lang={lang}
           switchLocale={changeLanguage}
         />
+        {pausedSession && (
+          <form className="wrap" method="post" action="/session/current">
+            <button className="text-link" type="submit">
+              {tr('Sign out here', 'تسجيل الخروج من هنا')}
+            </button>
+          </form>
+        )}
         <main id="main" tabIndex={-1}>
           {children}
         </main>
