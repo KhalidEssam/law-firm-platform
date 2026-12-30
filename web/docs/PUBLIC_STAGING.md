@@ -34,6 +34,15 @@ local Playwright fixtures cover empty, error and retry states separately.
 
 ## Authentication boundary
 
+The SESSION-01 pilot adds a separate `/session` device page and server routes.
+The default preview explicitly blocks them. Only a future isolated build with
+`TARGET_SESSION_MODE=isolated`, `PUBLIC_CATALOG_PREVIEW=false`,
+`AUTH0_MODE=disabled`, the pinned staging origins and a separate server-only
+`SESSION_BFF_KEY` may reach them. Configure the matching NestJS deployment
+first using the backend runbook in `docs/SESSION_01.md`. Never forward this key
+to browsers or use it for the live site. The pilot authenticates existing
+reviewed users only. It does not activate onboarding or protected workspaces.
+
 The preview rejects login, callback and private routes. The sign-in page
 explains unavailability. Only a distinct random session secret is stored for
 future use. No issuer or client credentials are configured. There are no new

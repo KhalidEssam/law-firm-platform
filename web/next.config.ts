@@ -9,7 +9,7 @@ const config: NextConfig = {
     return [
       {
         source:
-          '/:area(auth|sign-in|sign-out|account|onboarding|portal|work|admin|support|recovery|session-expired|access-denied|pending|unlinked|suspended)/:path*',
+          '/:area(auth|sign-in|sign-out|account|onboarding|portal|work|admin|support|recovery|session|session-expired|access-denied|pending|unlinked|suspended)/:path*',
         headers: [
           { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },

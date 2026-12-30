@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import { sessionSettings } from '@/lib/auth/application-sessions';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import { Call } from '@/components/common';
 import { Intro, Reading } from '@/components/public';
@@ -19,6 +21,7 @@ export default async function SignIn({
     tr = translate(lang),
     item = findService((await searchParams).service);
   const current = await loginSession();
+  const isolated = sessionSettings(process.env, (await headers()).get('host'));
   const suffix = item ? '?service=' + item.slug : '';
   return (
     <>
@@ -40,7 +43,11 @@ export default async function SignIn({
         }
       />
       <Reading>
-        {!auth ? (
+        {isolated ? (
+          <Link className="text-link" href="/session">
+            {tr('Sign in or manage devices', 'تسجيل الدخول أو إدارة الأجهزة')}
+          </Link>
+        ) : !auth ? (
           <>
             <h2>
               {tr(
