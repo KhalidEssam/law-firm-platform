@@ -1,0 +1,40 @@
+# Target firm production invariants, applied to both generated templates.
+rule database_is_private {
+ Resources.Postgres.Properties.PubliclyAccessible == false
+ Resources.Postgres.Properties.StorageEncrypted == true
+ Resources.Postgres.Properties.MultiAZ == true
+ Resources.Postgres.Properties.ManageMasterUserPassword == true
+ Resources.Postgres.Properties.MasterUserPassword !exists
+ Resources.Postgres.Properties.BackupRetentionPeriod == 35
+ Resources.Postgres.Properties.DeletionProtection == true
+ Resources.Postgres.DeletionPolicy == "Retain"
+ Resources.Postgres.UpdateReplacePolicy == "Retain"
+ Resources.DbParameters.Properties.Parameters.'rds.force_ssl' == "1"
+ Resources.ToPostgres.Properties.SourceSecurityGroupId.Ref == "TaskSG"
+}
+rule private_transport {
+ Resources.Tasks0.Properties.MapPublicIpOnLaunch == false
+ Resources.Tasks1.Properties.MapPublicIpOnLaunch == false
+ Resources.Data0.Properties.MapPublicIpOnLaunch == false
+ Resources.Data1.Properties.MapPublicIpOnLaunch == false
+ Resources.Repository.Properties.ImageTagMutability == "IMMUTABLE"
+ Resources.HealthSecret.Properties.SecretString !exists
+ Resources.Internet.Properties.RouteTableId.Ref == "PublicRoutes"
+}
+rule restricted_listener when Resources.VerifiedTLS exists {
+ Resources.VerifiedTLS.Properties.Protocol == "HTTPS"
+ Resources.VerifiedTLS.Properties.MutualAuthentication.Mode == "verify"
+ Resources.VerifiedTLS.Properties.MutualAuthentication.IgnoreClientCertificateExpiry == false
+ Resources.VerifiedTLS.Properties.DefaultActions[*].Type == "fixed-response"
+ Resources.VerifiedTLS.Properties.DefaultActions[*].FixedResponseConfig.StatusCode == "404"
+ Resources.ProbeOnly.Properties.Conditions[1].Values[0] == "/infra/live"
+}
+rule restricted_workload when Resources.HealthService exists {
+ Resources.HealthService.Properties.NetworkConfiguration.AwsvpcConfiguration.AssignPublicIp == "DISABLED"
+ Resources.HealthService.Properties.EnableExecuteCommand == false
+ Resources.HealthService.Properties.DeploymentConfiguration.DeploymentCircuitBreaker.Rollback == true
+ Resources.Definition.Properties.ContainerDefinitions[*].ReadonlyRootFilesystem == true
+ Resources.Definition.Properties.ContainerDefinitions[*].User == "1000"
+ Resources.Definition.Properties.TaskRoleArn !exists
+ Resources.Definition.Properties.ContainerDefinitions[*].Privileged !exists
+}

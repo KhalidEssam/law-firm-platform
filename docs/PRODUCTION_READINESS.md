@@ -89,7 +89,8 @@ node deploy/staging/sessions/rehearse.mjs --accounts-register $web
 
 ## Remaining rollout gates
 
-- [ ] PROD-03 — Establish the production API, private gateway and independent PostgreSQL environment. Test backup recovery and rollback.
+- [x] PROD-03A — [Offline infrastructure and isolation rehearsal](../deploy/production/README.md). Local migration, restoration, rollback and route denials passed. The [Frankfurt estimate](../deploy/production/COSTS.md) is $207.06/month for the complete health stack.
+- [ ] PROD-03B — Confirm spend, production account isolation and the managed database runner before provisioning. Verify AWS-specific privilege behavior, mTLS, health checks, backups, restore time, alert delivery, failover and rollback. Keep production login unchanged.
 - [ ] PROD-04 — Verify tenant isolation, exact callbacks, delegated claims, verified email and real signed tokens. Hosted Phase 7C remains blocked by tenant availability.
 - [ ] PROD-05 — Approve signup, account recovery, mobile requirements and staff review policy. Verify delivery and duplicate-account handling.
 - [ ] PROD-06 — Verify application session cookies, revocation, rotation and private transport on approved hosted origins.

@@ -1,0 +1,14 @@
+{
+  "phase": "health",
+  "parameters": {
+    "ProductionAccount": "123456789012",
+    "S3PrefixList": "pl-01234567",
+    "DatabaseSuffix": "sample01",
+    "AlertTopic": "arn:aws:sns:eu-central-1:123456789012:target-production-alerts",
+    "ImageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "Generation": "11111111-1111-4111-8111-111111111111",
+    "Certificate": "arn:aws:acm:eu-central-1:123456789012:certificate/11111111-1111-4111-8111-111111111111",
+    "TrustStore": "arn:aws:elasticloadbalancing:eu-central-1:123456789012:truststore/target-production-probes/1234567890abcdef"
+  },
+  "previousDigest": null
+}
