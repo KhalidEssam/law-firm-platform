@@ -53,6 +53,7 @@ export function stagingWorker(app) {
         for (const h of [
           'authorization',
           'x-session-bff',
+          'x-onboarding-binding',
           'x-forwarded-for',
           'x-real-ip',
           'forwarded',

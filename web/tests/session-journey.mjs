@@ -1,5 +1,6 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { onboardingJourney } from './onboarding-journey.mjs';
 import {
   site,
   issuer,
@@ -79,6 +80,11 @@ async function journey(browser) {
     });
     return context.newPage();
   };
+  if (process.env.TARGET_ONBOARDING_MODE === 'local') {
+    await onboardingJourney({ create, login, cookie, action, open });
+    calls.clear();
+    for (const key of Object.keys(counters)) delete counters[key];
+  }
   const a = await create();
   step('anonymous and private workspaces');
   await open(a, '/session/tickets');
@@ -270,7 +276,8 @@ main()
     process.exit(0);
   })
   .catch((error) => {
-    const line = error.stack?.match(/session-journey\.mjs:(\d+)/)?.[1] ?? 0;
+    const line =
+      error.stack?.match(/(?:session|onboarding)-journey\.mjs:(\d+)/)?.[1] ?? 0;
     console.log('7F failure ' + phase + ' ' + error.name + ' line ' + line);
     console.log(
       '7F completed ' +

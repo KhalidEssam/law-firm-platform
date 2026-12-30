@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { loginConfig } from '../lib/auth/config';
+import { onboardingAction } from '../lib/auth/onboarding';
 import {
   currentSession,
   ownTickets,
@@ -44,6 +45,67 @@ const req = (path: string, method = 'POST', origin = web) =>
       cookie: sessionName + '=' + token + '; __Host-tf-login=' + binding,
     },
   });
+test('onboarding requires explicit mode, origin, browser binding and minimal forms', async (t) => {
+  const original = process.env;
+  process.env = { ...original, ...env, TARGET_ONBOARDING_MODE: 'disabled' };
+  t.after(() => {
+    process.env = original;
+  });
+  const transport = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      state: 'profile_required',
+      ending: null,
+      expiresAt: new Date(Date.now() + 300000).toISOString(),
+      onboardingToken: 'ob1_' + 'b'.repeat(43),
+    }),
+  );
+  const form = (body = 'confirm=yes', origin = web, withBrowser = true) =>
+    new NextRequest(web + '/session/onboarding-action/register', {
+      method: 'POST',
+      headers: {
+        host,
+        origin,
+        'x-session-client': client,
+        'content-type': 'application/x-www-form-urlencoded',
+        cookie:
+          '__Host-tf-enroll=ob1_' +
+          'a'.repeat(43) +
+          (withBrowser ? '; __Host-tf-enroll-browser=' + binding : ''),
+      },
+      body,
+    });
+  const post = (request: NextRequest) => onboardingAction(request, 'register');
+  assert.equal((await post(form())).status, 404);
+  process.env.TARGET_ONBOARDING_MODE = 'local';
+  assert.equal((await onboardingAction(form(), 'review')).status, 404);
+  assert.equal(
+    (await post(form(undefined, 'https://example.invalid'))).status,
+    403,
+  );
+  assert.equal(
+    (await post(form(undefined, web, false))).headers.get('location'),
+    web + '/session/onboarding/recovery',
+  );
+  for (const extra of [
+    'role=admin',
+    'confirm=yes',
+    'userId=1',
+    'verified=true',
+  ])
+    assert.equal(
+      (await post(form('confirm=yes&' + extra))).headers.get('location'),
+      web + '/session/onboarding?error=invalid',
+    );
+  assert.equal(transport.mock.callCount(), 0);
+  const response = await post(form());
+  assert.equal(
+    response.headers.get('location'),
+    web + '/session/onboarding/profile',
+  );
+  assert.equal(transport.mock.callCount(), 1);
+  assert.equal(response.cookies.get('__Host-tf-enroll')?.httpOnly, true);
+  assert.equal(response.cookies.has(sessionName), false);
+});
 test('sessions stay off on live and public preview', () => {
   for (const input of [
     { ...env, TARGET_SESSION_MODE: '' },

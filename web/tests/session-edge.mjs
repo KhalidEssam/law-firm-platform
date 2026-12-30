@@ -212,7 +212,7 @@ export async function startEdge() {
           failures.add('browser cache');
         if (
           data.includes(env.SESSION_BFF_KEY) ||
-          /tf1_|PRIVATE-BODY|PRIVATE-SUBJECT|@example.invalid|eyJ[a-zA-Z0-9_-]+\.eyJ/.test(
+          /ob1_|tf1_|PRIVATE-BODY|PRIVATE-SUBJECT|@example.invalid|eyJ[a-zA-Z0-9_-]+\.eyJ/.test(
             data.toString(),
           )
         )

@@ -11,13 +11,16 @@ const gateway = 'https://sessions-staging.rwaq.app';
 const issuer = 'https://target-firm-staging.eu.auth0.com';
 export const sessionName = '__Host-tf-app';
 const transaction = '__Host-tf-login';
-const cookie = {
+export const enrollmentName = '__Host-tf-enroll';
+export const browserName = '__Host-tf-enroll-browser';
+export const enrollmentToken = z.string().regex(/^ob1_[A-Za-z0-9_-]{43}$/);
+export const cookie = {
   httpOnly: true,
   secure: true,
   sameSite: 'lax',
   path: '/',
 } as const;
-const noStore = {
+export const noStore = {
   'Cache-Control': 'private, no-store',
   'Referrer-Policy': 'no-referrer',
 };
@@ -153,7 +156,7 @@ export const devices = (settings: Settings, token: string) =>
   read(settings, token, '', z.array(device).max(5));
 export const ownTickets = (settings: Settings, token: string) =>
   read(settings, token, '/current/tickets', z.array(ticket).max(10));
-function redirect(path = '/session') {
+export function redirect(path = '/session') {
   return NextResponse.redirect(new URL(path, web), {
     status: 303,
     headers: noStore,
@@ -169,6 +172,9 @@ export async function sessionAction(request: NextRequest, action: string) {
     return new NextResponse(null, { status: 404, headers: noStore });
   const callback = action === 'callback';
   const token = request.cookies.get(sessionName)?.value;
+  const local = process.env.TARGET_ONBOARDING_MODE === 'local';
+  if (action === 'enroll' && (!local || token))
+    return new NextResponse(null, { status: 404, headers: noStore });
   // Only remove a stale browser cookie after checking the current credential again.
   // A different tab may have replaced it since the page received a 401.
   if (action === 'expired' && request.method === 'GET') {
@@ -192,7 +198,8 @@ export async function sessionAction(request: NextRequest, action: string) {
   if (rotating && request.headers.get('x-session-control') !== 'rotate')
     return new NextResponse(null, { status: 403, headers: noStore });
   const fail = (status?: number) => {
-    const authenticated = !callback && action !== 'start';
+    const authenticated =
+      !callback && action !== 'start' && action !== 'enroll';
     const error =
       !status || (!authenticated && status === 401)
         ? 'retry'
@@ -207,8 +214,14 @@ export async function sessionAction(request: NextRequest, action: string) {
     return response;
   };
   try {
-    if (action === 'start') {
-      const r = await call(cfg, 'POST', '/start');
+    if (action === 'start' || action === 'enroll') {
+      const r = await call(
+        cfg,
+        'POST',
+        '/start',
+        undefined,
+        action === 'enroll' ? { enroll: true } : undefined,
+      );
       if (!r.ok) return fail(r.status);
       const value = z
         .object({ location: z.string(), browser: binding })
@@ -251,15 +264,49 @@ export async function sessionAction(request: NextRequest, action: string) {
         response = await call(cfg, 'POST', '/rotate', token);
       }
       if (!response.ok) return fail(response.status);
+      const payload: unknown = await response.json();
+      if (local && callback && !token) {
+        const enrollment = z
+          .object({
+            onboardingToken: enrollmentToken,
+            expiresAt: z.string().datetime(),
+          })
+          .strict()
+          .safeParse(payload);
+        if (enrollment.success) {
+          const expires = new Date(enrollment.data.expiresAt);
+          if (
+            expires.getTime() <= Date.now() ||
+            expires.getTime() > Date.now() + 600000
+          )
+            return fail(503);
+          const res = redirect('/session/onboarding');
+          res.cookies.set(transaction, '', { ...cookie, maxAge: 0 });
+          res.cookies.set(enrollmentName, enrollment.data.onboardingToken, {
+            ...cookie,
+            expires,
+          });
+          res.cookies.set(
+            browserName,
+            binding.parse(request.cookies.get(transaction)?.value),
+            { ...cookie, expires },
+          );
+          return res;
+        }
+      }
       const result = z
         .object({ token: opaque, expiresAt: z.string().datetime() })
         .strict()
-        .parse(await response.json());
+        .parse(payload);
       if (Date.parse(result.expiresAt) <= Date.now()) return fail(503);
       const res = rotating
         ? new NextResponse(null, { status: 204, headers: noStore })
         : redirect();
       if (callback) res.cookies.set(transaction, '', { ...cookie, maxAge: 0 });
+      if (callback && local) {
+        res.cookies.set(enrollmentName, '', { ...cookie, maxAge: 0 });
+        res.cookies.set(browserName, '', { ...cookie, maxAge: 0 });
+      }
       res.cookies.set(sessionName, result.token, {
         ...cookie,
         expires: new Date(result.expiresAt),

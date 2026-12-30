@@ -129,3 +129,21 @@ changed. Keep both preview and live settings as deployed.
   redirect behavior, two separate customers, immediate grant removal,
   logout across devices, recovery, gateway redaction and rollback. See
   the backend's `docs/AUTH0_PHASE_7.md` and `docs/SESSION_01.md`.
+
+## Phase 7G · Local customer onboarding
+
+**Open pending isolated hosted verification.** Leave the live site and
+anonymous staging Worker unchanged. Do not set onboarding flags in Wrangler.
+Build this checkout without environment files. Follow the backend's
+`docs/AUTH0_PHASE_7G.md` to run the separate browser journey with
+`node deploy/staging/sessions/rehearse.mjs --onboarding .tmp/phase7-web/web`
+from the backend root. It supplies the local environment and a test-only
+Worker binding. The regular Playwright suite uses independent fixtures.
+
+The local entry point is `/session/register`. Sign-in starts a restricted
+transaction. The Next.js server reads progress from the private gateway
+and chooses the next page. Only explicit forms can create a pending
+account, save consent, verify a mobile and submit for manual review.
+The operator reads test codes from disposable memory via the runner.
+No SMS or WhatsApp message is sent. Approval requires a separate fresh
+sign-in. Never forward onboarding cookies to normal session endpoints.

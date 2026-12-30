@@ -43,6 +43,14 @@ export default async function SessionPage({
       />
       <Reading>
         <Notice error={view.error ?? (await searchParams).error} lang={lang} />
+        {!view.signedIn && process.env.TARGET_ONBOARDING_MODE === 'local' && (
+          <Link prefetch={false} href="/session/register" className="text-link">
+            {tr(
+              'Create or resume a customer account',
+              'إنشاء حساب عميل أو متابعة التسجيل',
+            )}
+          </Link>
+        )}
         {'ownTickets' in view && view.ownTickets && (
           <Link prefetch={false} href="/session/tickets" className="text-link">
             {tr('My support tickets', 'تذاكر الدعم الخاصة بي')}
