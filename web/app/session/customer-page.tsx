@@ -134,6 +134,14 @@ export async function CustomerPage({
               className={styles.links}
               aria-label={tr('Customer account', 'حساب العميل')}
             >
+              {!profile &&
+                process.env.TARGET_CUSTOMER_SUBMISSIONS === 'local' && (
+                  <Link prefetch={false} href="/session/services">
+                    <LayoutDashboard />
+                    {tr('Request a legal service', 'طلب خدمة قانونية')}
+                    <ArrowUpRight />
+                  </Link>
+                )}
               {view.capabilities.customer?.[
                 profile ? 'dashboard' : 'profile'
               ] && (

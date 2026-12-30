@@ -6,6 +6,14 @@ export function stagingWorker(app) {
       const mode = env.TARGET_DEPLOYMENT_MODE ?? 'public-preview';
       const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
       const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
+      const submissions = env.TARGET_CUSTOMER_SUBMISSIONS ?? 'disabled';
+      const legalPage =
+        submissions === 'local' &&
+        request.method === 'GET' &&
+        !url.search &&
+        /^\/session\/(services|(opinions|calls|cases|consultations)\/new|opinions\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/(edit|submit))$/.test(
+          url.pathname,
+        );
       const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
       const sessions =
         mode === 'local-isolated' &&
@@ -15,6 +23,8 @@ export function stagingWorker(app) {
         typeof env.SESSION_MTLS?.fetch === 'function' &&
         /^[A-Za-z0-9_-]{43,128}$/.test(env.SESSION_BFF_KEY ?? '');
       if (
+        !['disabled', 'local'].includes(submissions) ||
+        (submissions === 'local' && mutations !== 'local') ||
         !['disabled', 'local'].includes(mutations) ||
         (mutations === 'local' && workspace !== 'read-only') ||
         (!sessions && mode !== 'public-preview') ||
@@ -60,14 +70,15 @@ export function stagingWorker(app) {
             !/^\/session\/(billing|(documents|notifications|tickets|billing\/(invoices|refunds|transactions|disputes))(\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$/.test(
               url.pathname,
             ))) ||
-        (/^\/session\/(dashboard|profile|membership|quotas|consultations|opinions|calls|cases)(\/|$)/i.test(
+        (/^\/session\/(services|dashboard|profile|membership|quotas|consultations|opinions|calls|cases)(\/|$)/i.test(
           url.pathname,
         ) &&
           (workspace !== 'read-only' ||
             request.method !== 'GET' ||
-            !/^\/session\/(dashboard|profile|membership|quotas|(consultations|opinions|calls|cases)(\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$/.test(
-              url.pathname,
-            ))) ||
+            (!legalPage &&
+              !/^\/session\/(dashboard|profile|membership|quotas|(consultations|opinions|calls|cases)(\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$/.test(
+                url.pathname,
+              )))) ||
         (!sessions && /^\/session(\/|$)/i.test(url.pathname)) ||
         /^\/(auth|account|onboarding|portal|admin|work|support|sign-out)(\/|$)/i.test(
           url.pathname,

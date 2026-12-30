@@ -51,6 +51,7 @@ function labels(lang: Language) {
     pending_payment: tr('Awaiting payment', 'بانتظار السداد'),
     cancelled: tr('Cancelled', 'ملغاة'),
     revoked: tr('Revoked', 'مسحوبة'),
+    draft: tr('Draft', 'مسودة'),
     pending: tr('Pending', 'قيد الانتظار'),
     confirmed: tr('Awaiting activation', 'بانتظار التفعيل'),
     applied: tr('Applied', 'تم التفعيل'),
@@ -222,11 +223,16 @@ export async function ServicePage({
                       {q.limit !== null && q.limit > 0 && (
                         <progress
                           aria-label={words[q.code]}
-                          value={Math.min(q.used, q.limit)}
+                          value={Math.min(q.used + (q.reserved ?? 0), q.limit)}
                           max={q.limit}
                         />
                       )}
                       <p>
+                        {!!q.reserved && (
+                          <>
+                            {tr('Reserved', 'المحجوز')} {num(q.reserved)} ·{' '}
+                          </>
+                        )}
                         {tr('Used', 'المستخدم')} {num(q.used)}
                         {q.limit !== null ? ' / ' + num(q.limit) : ''}{' '}
                         {q.unit === 'minutes'
@@ -279,8 +285,19 @@ export async function ServicePage({
               <bdi>{data.reference}</bdi>
             </h2>
             <dl className={styles.details}>
-              {row(tr('Status', 'الحالة'), words[data.status])}
-              {row(tr('Submitted', 'تاريخ التقديم'), date(data.submittedAt))}
+              {row(
+                tr('Status', 'الحالة'),
+                data.draft ? tr('Draft', 'مسودة') : words[data.status],
+              )}
+              {data.draft && (
+                <>{row(tr('Subject', 'الموضوع'), data.draft.subject)}</>
+              )}
+              {row(
+                data.draft
+                  ? tr('Created', 'تاريخ الإنشاء')
+                  : tr('Submitted', 'تاريخ التقديم'),
+                date(data.submittedAt),
+              )}
               {data.scheduledAt &&
                 row(tr('Scheduled', 'الموعد'), date(data.scheduledAt))}
               {data.finishedAt &&
@@ -296,6 +313,16 @@ export async function ServicePage({
           </section>
         )}
         <nav className={styles.links}>
+          {data && 'draft' in data && data.draft && (
+            <>
+              <Link prefetch={false} href={base + '/' + id + '/edit'}>
+                {tr('Edit draft', 'تعديل المسودة')}
+              </Link>
+              <Link prefetch={false} href={base + '/' + id + '/submit'}>
+                {tr('Review and submit', 'مراجعة وتقديم')}
+              </Link>
+            </>
+          )}
           {id && (
             <Link prefetch={false} href={base}>
               {titles[section]}

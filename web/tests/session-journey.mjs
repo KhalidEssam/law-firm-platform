@@ -1,3 +1,4 @@
+import { submissionJourney } from './submission-journey.mjs';
 import { mutationJourney, verifyReceipt } from './mutation-journey.mjs';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -89,6 +90,7 @@ async function journey(browser) {
     for (const key of Object.keys(counters)) delete counters[key];
   }
   const a = await create();
+  const submissions = process.env.TARGET_CUSTOMER_SUBMISSIONS === 'local';
   const mutations = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
   const workspace = process.env.TARGET_CUSTOMER_MODE === 'read-only';
   if (workspace) {
@@ -270,6 +272,7 @@ async function journey(browser) {
       const key = await mutationJourney({ a, b, open, step });
       await verifyReceipt({ b, key, open, login, action });
     }
+    if (submissions) await submissionJourney({ a, b, open, step });
     await change('removeOpinion');
     await open(a, '/session/documents');
     await expect(main).not.toContainText('evidence.txt');
@@ -355,12 +358,18 @@ async function journey(browser) {
   await expect(a.getByText(/Rotation unavailable/)).toBeVisible();
   assert.ok(!counters['POST /sessions/rotate']);
   await tab.close();
-  await Promise.all([
-    a.waitForResponse(
-      (r) => r.url() === site + '/session/rotate' && r.status() === 204,
-    ),
+  // Edge may resolve close before releasing locks held by the old document.
+  await a.waitForFunction(
+    async () =>
+      !(await navigator.locks.query()).held.some(
+        (lock) => lock.name === 'tf-session-rotation',
+      ),
+  );
+  const [rotation] = await Promise.all([
+    a.waitForResponse((r) => r.url() === site + '/session/rotate'),
     rotate.click(),
   ]);
+  assert.equal(rotation.status(), 204);
   await expect
     .poll(async () => {
       const current = await cookie(a);
@@ -449,6 +458,17 @@ async function journey(browser) {
             ]),
           ]
         : []),
+      ...(submissions
+        ? [
+            'GET /customer/submissions/eligibility',
+            'POST /customer/consultations',
+            'POST /customer/opinions',
+            'PATCH /customer/opinions/:id',
+            'POST /customer/opinions/:id/submit',
+            'POST /customer/cases',
+            'POST /customer/calls',
+          ]
+        : []),
       ...(mutations
         ? [
             'PATCH /customer/profile',
@@ -505,7 +525,7 @@ main()
   .catch((error) => {
     const line =
       error.stack?.match(
-        /(?:session|onboarding|mutation)-journey\.mjs:(\d+)/,
+        /(?:session|onboarding|mutation|submission)-journey\.mjs:(\d+)/,
       )?.[1] ?? 0;
     console.log('7F failure ' + phase + ' ' + error.name + ' line ' + line);
     console.log(

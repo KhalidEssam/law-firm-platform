@@ -75,7 +75,25 @@ for (const kind of ['consultations', 'opinions', 'litigation', 'calls']) {
       await expect(page.locator('.portal-line')).toContainText(
         'Revised office lease terms',
       );
-      await page.reload();
+      const response = await page.reload();
+      if (kind === 'opinions') {
+        // Check the initial HTML separately from the hydrated action below.
+        const initiallyDisabled = await page.evaluate(
+          (html) => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const panel = [...doc.querySelectorAll('details')].find((node) =>
+              node
+                .querySelector('summary')
+                ?.textContent?.includes('Submit draft'),
+            );
+            return panel
+              ?.querySelector('button[type=submit]')
+              ?.hasAttribute('disabled');
+          },
+          await response!.text(),
+        );
+        expect(initiallyDisabled).toBe(true);
+      }
       await expect(page.locator('.portal-line')).toContainText(
         'Revised office lease terms',
       );

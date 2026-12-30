@@ -233,4 +233,24 @@ The regular `--workspace` journey remains read-only.
   automatically.
 - Review a version conflict on the latest record. No draft survives
   logout in browser storage. Keep financial, file, legal service and
-  support messaging actions disabled pending their separate reviews.
+  support messaging actions disabled in the 7I-D configuration.
+
+## Phase 7I-E local legal service forms
+
+Run `node deploy/staging/sessions/rehearse.mjs --submissions .tmp/phase7-web/web`
+from the backend after both builds. The disposable runner alone supplies
+`TARGET_CUSTOMER_SUBMISSIONS=local`. Keep it off in all hosted environments.
+
+- Start at `/session/services` in English or Arabic. Use `/new` under
+  consultations, opinions, cases or calls. Opinion details link to
+  `/session/opinions/[id]/edit` and `/session/opinions/[id]/submit`.
+- Check service availability again when sending. The server enforces
+  membership and quota. A consultation uses one request. Opinion drafts
+  are free. Final opinions and cases require fresh login and a second
+  confirmation before one request is consumed.
+- Requesting a call does not reserve minutes. Scheduling reserves them.
+  The quota view separates reservations from completed usage.
+- Recover an interrupted request using the receipt. On conflict reload
+  the record and allowance before starting a new request. The browser
+  never saves the legal text to tab storage. No external dispatch or
+  payment is enabled.

@@ -1,9 +1,15 @@
 'use client';
-import { useState, useTransition } from 'react';
+import { useState, useSyncExternalStore, useTransition } from 'react';
 import { change } from '@/lib/portal/actions';
 import { fields, labels, words } from '@/lib/portal/fields';
 import type { Kind, Operation } from '@/lib/portal/access';
 import { translate, type Language } from '@/lib/content';
+
+// There is no native POST handler on the page. Wait for the client submit
+// handler before enabling any legal service action, including after reload.
+const subscribe = () => () => {};
+const client = () => true;
+const server = () => false;
 
 export function RequestForm({
   lang,
@@ -24,6 +30,7 @@ export function RequestForm({
   initial?: Record<string, string>;
   quoteVersion?: number;
 }) {
+  const ready = useSyncExternalStore(subscribe, client, server);
   const tr = translate(lang);
   const [pending, start] = useTransition();
   const [result, set] = useState<{ status: number; field?: string }>();
@@ -215,7 +222,9 @@ export function RequestForm({
       <button
         type="submit"
         className={'action ' + (op === 'cancel' ? 'danger' : '')}
-        disabled={pending || (!!status && ![200, 400].includes(status))}
+        disabled={
+          !ready || pending || (!!status && ![200, 400].includes(status))
+        }
       >
         {pending ? tr('Saving…', 'جارٍ الحفظ…') : title}
       </button>

@@ -57,9 +57,12 @@ export function sessionSettings(
   client?: string | null,
 ) {
   const key = env.SESSION_BFF_KEY;
+  const submissions = env.TARGET_CUSTOMER_SUBMISSIONS ?? 'disabled';
   const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
   const workspace = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'local'].includes(submissions) ||
+    (submissions === 'local' && mutations !== 'local') ||
     !['disabled', 'local'].includes(mutations) ||
     (mutations === 'local' && workspace !== 'read-only') ||
     !['disabled', 'read-only'].includes(workspace) ||
@@ -88,6 +91,7 @@ export function sessionSettings(
       key,
       client,
       binding,
+      submissions: submissions === 'local',
       mutations: mutations === 'local',
       workspace: workspace === 'read-only',
     };
@@ -99,6 +103,7 @@ export function sessionSettings(
 
 type Binding = { fetch: (url: string, init: RequestInit) => Promise<Response> };
 export type Settings = {
+  submissions?: boolean;
   mutations?: boolean;
   key: string;
   client: string;
@@ -211,6 +216,16 @@ async function read<T>(
   } catch {
     return { ok: false, error: 'unavailable' };
   }
+}
+import { eligibility } from './legal';
+export function submissionAccess(settings: Settings, token: string) {
+  if (!settings.submissions) throw new Error('Unavailable');
+  return read(
+    settings,
+    token,
+    '/customer/submissions/eligibility',
+    eligibility,
+  );
 }
 export const currentSession = (settings: Settings, token: string) =>
   read(settings, token, '/current', summary);

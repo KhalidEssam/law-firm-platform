@@ -10,6 +10,7 @@ import {
   type Settings,
 } from './application-sessions';
 
+import { legalActions, legalFields } from './legal';
 const host = 'https://target-firm-staging.rwaq.app';
 const api = 'https://sessions-staging.rwaq.app/customer/';
 const issuer = 'https://target-firm-staging.eu.auth0.com';
@@ -22,6 +23,7 @@ const uuid = z
 const opaque = z.string().regex(/^[\w-]{43}$/);
 const version = z.string().regex(/^\d{1,17}$/);
 const action = z.enum([
+  ...legalActions,
   'profile',
   'name',
   'create',
@@ -39,7 +41,13 @@ const receipt = z
     state: z.enum(['pending', 'checking', 'approved', 'cancelled', 'done']),
     id: uuid.nullable().optional(),
     draft: z
-      .object({ version, fullName: z.string().max(120).optional() })
+      .object({
+        version: version.optional(),
+        title: z.string().max(200).optional(),
+        description: z.string().max(1500).optional(),
+        caseType: z.string().max(40).optional(),
+        fullName: z.string().max(120).optional(),
+      })
       .strict()
       .optional(),
   })
@@ -49,6 +57,7 @@ const ticket = {
   description: z.string().trim().min(20).max(10000),
 };
 const fields = {
+  ...legalFields,
   profile: z
     .object({
       city: z.string().trim().min(2).max(80).or(z.literal('')).optional(),
@@ -145,11 +154,17 @@ export function parseSubmission(
   } = Object.fromEntries(params);
   uuid.parse(key);
   const kind = action.parse(op);
-  if (['edit', 'reopen', 'read', 'unread'].includes(kind)) uuid.parse(target);
+  if (['edit', 'reopen', 'read', 'unread', 'revise', 'submit'].includes(kind))
+    uuid.parse(target);
   else z.literal('').parse(target);
-  if (['profile', 'name', 'edit', 'reopen'].includes(kind)) version.parse(rev);
+  if (['profile', 'name', 'edit', 'reopen', 'revise', 'submit'].includes(kind))
+    version.parse(rev);
   else z.literal('').parse(rev);
-  const sensitive = kind === 'name' || kind === 'reopen';
+  if (kind === 'submit' || kind === 'revise')
+    z.string()
+      .regex(/^[1-9]\d{0,8}$/)
+      .parse(rev);
+  const sensitive = ['name', 'reopen', 'litigation', 'submit'].includes(kind);
   if (sensitive) z.enum(['start', 'confirm']).parse(stage);
   else z.literal('submit').parse(stage);
   const expected = csrf(secret, token, key, op, target, rev, stage);
@@ -159,11 +174,8 @@ export function parseSubmission(
   )
     throw new Error('Invalid proof');
   const data =
-    kind === 'name' ||
-    kind === 'profile' ||
-    kind === 'edit' ||
-    kind === 'create'
-      ? fields[kind].parse(raw)
+    kind in fields
+      ? fields[kind as keyof typeof fields].parse(raw)
       : z.object({}).strict().parse(raw);
   const payload = {
     key,
@@ -171,6 +183,12 @@ export function parseSubmission(
     ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== '')),
   };
   const routes = {
+    consult: 'consultations',
+    draft: 'opinions',
+    revise: 'opinions/' + target,
+    submit: 'opinions/' + target + '/submit',
+    litigation: 'cases',
+    call: 'calls',
     profile: 'profile',
     name: 'profile',
     create: 'tickets',
@@ -190,7 +208,18 @@ export function parseSubmission(
       : payload,
     path: start ? 'changes/start' : routes[kind],
     method:
-      start || ['cancel', 'create', 'reopen', 'readAll'].includes(kind)
+      start ||
+      [
+        'cancel',
+        'create',
+        'reopen',
+        'readAll',
+        'consult',
+        'draft',
+        'submit',
+        'litigation',
+        'call',
+      ].includes(kind)
         ? 'POST'
         : 'PATCH',
   };
@@ -214,6 +243,11 @@ export async function submit(req: NextRequest) {
   const params = new URLSearchParams(text);
   let submission;
   try {
+    if (
+      !ctx.cfg.submissions &&
+      Object.hasOwn(legalFields, params.get('op') ?? '')
+    )
+      return reject(404);
     submission = parseSubmission(params, ctx.cfg.key, ctx.token);
   } catch {
     const key = params.get('key');

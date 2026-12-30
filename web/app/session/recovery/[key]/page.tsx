@@ -6,6 +6,7 @@ import { language } from '@/lib/locale';
 import { translate } from '@/lib/content';
 import { isolatedContext } from '@/lib/auth/web-session';
 import { status } from '@/lib/auth/changes';
+import { destination, type LegalAction } from '@/lib/auth/legal';
 import { Change } from '../../changes';
 
 export default async function Recovery({
@@ -27,22 +28,30 @@ export default async function Recovery({
   const receipt = typeof result === 'number' ? null : result;
   const ticket =
     receipt && ['edit', 'create', 'reopen'].includes(receipt.action);
-  const next = ticket
-    ? '/session/tickets' + (receipt.id ? '/' + receipt.id : '')
-    : receipt && ['name', 'profile'].includes(receipt.action)
-      ? '/session/profile'
-      : '/session/notifications';
+  const next =
+    receipt && Object.hasOwn(destination, receipt.action)
+      ? receipt.id
+        ? '/session/' +
+          destination[receipt.action as LegalAction] +
+          '/' +
+          receipt.id
+        : '/session/services'
+      : ticket
+        ? '/session/tickets' + (receipt.id ? '/' + receipt.id : '')
+        : receipt && ['name', 'profile'].includes(receipt.action)
+          ? '/session/profile'
+          : '/session/notifications';
   const done = receipt?.state === 'done';
   const confirm =
     receipt?.state === 'approved' &&
     receipt.draft &&
-    (receipt.action === 'name' || receipt.action === 'reopen') &&
+    ['name', 'reopen', 'submit', 'litigation'].includes(receipt.action) &&
     !error;
   const message =
     error === 409
       ? tr(
-          'Your request conflicts with a saved change. Reload the record before trying again.',
-          'يتعارض الطلب مع تغيير محفوظ. أعد تحميل السجل قبل المحاولة.',
+          'The record changed or your allowance is exhausted. Check your balance and reload before retrying.',
+          'تغيّر السجل أو نفدت الحصة. راجع رصيدك وأعد تحميل الصفحة.',
         )
       : error === 400
         ? tr(
@@ -98,7 +107,33 @@ export default async function Recovery({
             stage="confirm"
             label={tr('Confirm change', 'تأكيد التغيير')}
           >
-            {receipt.action === 'name' ? (
+            {receipt.action === 'litigation' ? (
+              <>
+                <p>
+                  {tr(
+                    'Open a case using one request?',
+                    'فتح قضية باستخدام طلب واحد؟',
+                  )}
+                </p>
+                {Object.entries(receipt.draft).map(([name, value]) => (
+                  <p key={name}>
+                    <bdi>{value}</bdi>
+                    <input type="hidden" name={name} value={value} />
+                  </p>
+                ))}
+              </>
+            ) : receipt.action === 'submit' ? (
+              <p>
+                {tr(
+                  'Submit this draft and use one request?',
+                  'تقديم هذه المسودة واستهلاك طلب واحد؟',
+                )}{' '}
+                <Link prefetch={false} href={next}>
+                  {tr('Review draft', 'راجع المسودة')}
+                </Link>{' '}
+                · {receipt.draft.version}
+              </p>
+            ) : receipt.action === 'name' ? (
               <p>
                 {tr('New full name', 'الاسم الكامل الجديد')}{' '}
                 <bdi>{receipt.draft.fullName}</bdi>

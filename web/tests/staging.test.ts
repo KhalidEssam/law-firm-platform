@@ -123,6 +123,35 @@ test('workspace preview stays off by default and exposes only the two GET pages 
     });
   const local = { ...env, TARGET_CUSTOMER_MODE: 'read-only' };
   const active = { ...local, TARGET_CUSTOMER_MUTATIONS: 'local' };
+  const pilot = { ...active, TARGET_CUSTOMER_SUBMISSIONS: 'local' };
+  const id = 'abcd1234-1234-4123-8123-123456789ab1';
+  for (const path of [
+    'services',
+    'consultations/new',
+    'opinions/new',
+    'cases/new',
+    'calls/new',
+    'opinions/' + id + '/edit',
+    'opinions/' + id + '/submit',
+  ]) {
+    const url = '/session/' + path;
+    assert.equal((await worker.fetch(request(url), active)).status, 404);
+    assert.equal((await worker.fetch(request(url), pilot)).status, 200);
+    assert.equal(
+      (await worker.fetch(request(url + '?owner=other'), pilot)).status,
+      404,
+    );
+    assert.equal((await worker.fetch(request(url, 'POST'), pilot)).status, 404);
+  }
+  assert.equal(
+    (
+      await worker.fetch(request('/session/services'), {
+        ...local,
+        TARGET_CUSTOMER_SUBMISSIONS: 'local',
+      })
+    ).status,
+    503,
+  );
   assert.equal(
     (await worker.fetch(request('/session/change', 'POST'), local)).status,
     404,

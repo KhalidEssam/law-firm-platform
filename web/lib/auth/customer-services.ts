@@ -40,7 +40,13 @@ export const membership = z
   })
   .strict();
 const resource = { code, unit: z.enum(['minutes', 'requests']) };
-const usage = { ...resource, used: count, startsAt: date, endsAt: date };
+const usage = {
+  reserved: count.optional(),
+  ...resource,
+  used: count,
+  startsAt: date,
+  endsAt: date,
+};
 const quota = z
   .union([
     z
@@ -64,7 +70,7 @@ const quota = z
       .strict()
       .refine(
         (v) =>
-          v.remaining === Math.max(0, v.limit - v.used) &&
+          v.remaining === Math.max(0, v.limit - v.used - (v.reserved ?? 0)) &&
           (v.state === 'exhausted') === (v.remaining === 0),
       ),
   ])
@@ -84,6 +90,7 @@ const summary = z
     reference: z.string().min(1).max(128),
     submittedAt: date,
     status: z.enum([
+      'draft',
       'pending',
       'assigned',
       'scheduled',
@@ -99,8 +106,16 @@ const summary = z
     ]),
   })
   .strict();
+import { opinion } from './legal';
 export const detail = summary
-  .extend({ scheduledAt: date.nullable(), finishedAt: date.nullable() })
+  .extend({
+    draft: opinion
+      .extend({ version: z.string().regex(/^[1-9]\d{0,8}$/) })
+      .nullable()
+      .optional(),
+    scheduledAt: date.nullable(),
+    finishedAt: date.nullable(),
+  })
   .strict();
 export const history = z
   .object({

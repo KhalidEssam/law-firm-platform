@@ -16,6 +16,49 @@ const form = {
   subject: 'Billing question',
   description: 'Please check my invoice amount.',
 };
+test('service requests reject billing and timing fields, bind revisions and separate confirmation', () => {
+  for (const stage of ['start', 'confirm']) {
+    const params = new URLSearchParams({
+      key,
+      op: 'submit',
+      target,
+      rev: '2',
+      stage,
+      proof: csrf(secret, token, key, 'submit', target, '2', stage),
+    });
+    const command = parseSubmission(params, secret, token);
+    assert.equal(command.method, 'POST');
+    assert.equal(
+      command.path,
+      stage === 'start' ? 'changes/start' : 'opinions/' + target + '/submit',
+    );
+    params.set('rev', '3');
+    assert.throws(() => parseSubmission(params, secret, token));
+  }
+  const params = new URLSearchParams({
+    key,
+    op: 'call',
+    stage: 'submit',
+    proof: csrf(secret, token, key, 'call'),
+    purpose: 'Please call me back',
+    confirm: 'yes',
+  });
+  assert.equal(parseSubmission(params, secret, token).path, 'calls');
+  for (const field of [
+    'actualDuration',
+    'units',
+    'owner',
+    'charge',
+    'serviceId',
+    'scheduledAt',
+  ]) {
+    params.append(field, '1');
+    assert.throws(() => parseSubmission(params, secret, token));
+    params.delete(field);
+  }
+  params.delete('confirm');
+  assert.throws(() => parseSubmission(params, secret, token));
+});
 test('session, resource, version, stage and key are bound to the form', () => {
   const params = new URLSearchParams(form);
   const result = parseSubmission(params, secret, token);
