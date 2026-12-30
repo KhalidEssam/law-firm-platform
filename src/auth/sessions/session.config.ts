@@ -5,12 +5,17 @@ import { auth0Config } from '../../config/auth0';
 // Decide once, before Nest builds the module graph. No runtime downgrade.
 export const sessionMode = process.env.TARGET_SESSION_MODE === 'isolated';
 export const enrollmentMode = process.env.TARGET_ONBOARDING_MODE === 'local';
+export const customerMode = process.env.TARGET_CUSTOMER_MODE === 'read-only';
 // Hosted is an offline plan only. No combination of runtime flags enables it.
 export function deploymentMode(env: NodeJS.ProcessEnv) {
   const mode = env.TARGET_DEPLOYMENT_MODE ?? 'disabled';
   const sessions = env.TARGET_SESSION_MODE ?? 'disabled';
   const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
+  const customer = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'read-only'].includes(customer) ||
+    (customer === 'read-only' &&
+      (mode !== 'local-isolated' || onboarding !== 'local')) ||
     ![
       'disabled',
       'public-preview',
@@ -36,6 +41,8 @@ export function deploymentMode(env: NodeJS.ProcessEnv) {
 }
 export function assertSessionMode() {
   deploymentMode(process.env);
+  if (customerMode !== (process.env.TARGET_CUSTOMER_MODE === 'read-only'))
+    throw new Error('Customer workspace mode changed during startup');
   const mode = process.env.TARGET_SESSION_MODE;
   const enrollment = process.env.TARGET_ONBOARDING_MODE ?? 'disabled';
   if (

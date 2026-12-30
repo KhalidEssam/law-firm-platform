@@ -213,6 +213,45 @@ async function main() {
   assert.ok(!raw.headers['access-control-allow-origin']);
   const summary = await check('GET', S + '/current', 200, { token });
   assert.equal(summary.capabilities.ownTickets, true);
+  const workspace = process.env.TARGET_CUSTOMER_MODE === 'read-only';
+  for (const path of ['/customer/dashboard', '/customer/profile']) {
+    await check('GET', path, workspace ? 401 : 404);
+    await check('GET', path, workspace ? 401 : 404, { token: restricted });
+    await check('GET', path, workspace ? 401 : 404, {
+      token,
+      headers: { 'x-session-bff': 'bad' },
+    });
+    for (const suffix of ['?userId=second', '/', '/second'])
+      await check('GET', path + suffix, 404, { token });
+    for (const method of ['POST', 'PATCH', 'DELETE', 'HEAD'])
+      await check(method, path, 404, { token });
+    const data = await check('GET', path, workspace ? 200 : 404, {
+      token,
+      headers: { 'x-user-id': 'second' },
+    });
+    if (workspace) {
+      assert.equal(data.fullName, 'Pilot Reader');
+      assert.deepEqual(
+        Object.keys(data).sort(),
+        path.endsWith('dashboard')
+          ? ['activeSessions', 'emailVerified', 'fullName', 'mobileVerified']
+          : [
+              'city',
+              'emailVerified',
+              'fullName',
+              'mobileVerified',
+              'profession',
+            ],
+      );
+    }
+  }
+  if (workspace)
+    assert.deepEqual(summary.capabilities.customer, {
+      dashboard: true,
+      profile: true,
+      editProfile: false,
+    });
+  else assert.equal(summary.capabilities.customer, undefined);
   const rows = await check('GET', S + '/current/tickets', 200, { token });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].ticketNumber, 'pilot-101');

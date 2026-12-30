@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 // Only these fixed operations are available to the browser test. The runner
 // owns the disposable database. No connection string reaches the web process.
 const changes = {
+  addStaffGrant: `INSERT INTO "UserRole"("userId","roleId") SELECT u.id,r.id FROM "User" u CROSS JOIN "Role" r WHERE u.username='pilot' AND r.name='admin'`,
+  dropStaffGrant: `DELETE FROM "UserRole" WHERE "userId"=(SELECT id FROM "User" WHERE username='pilot') AND "roleId"=(SELECT id FROM "Role" WHERE name='admin')`,
   move: `UPDATE "SupportTicket" SET "subscriberId"=(SELECT id FROM "User" WHERE username='second') WHERE "ticketNumber"='pilot-101'`,
   restore: `UPDATE "SupportTicket" SET "subscriberId"=(SELECT id FROM "User" WHERE username='pilot') WHERE "ticketNumber"='pilot-101'`,
   removeGrant: `UPDATE "RolePermission" SET "deletedAt"=now() WHERE "roleId"=(SELECT id FROM "Role" WHERE name='user') AND "permissionId"=(SELECT id FROM "Permission" WHERE name='read:support-tickets')`,
@@ -176,6 +178,7 @@ export async function browserRun({
       NEXT_TELEMETRY_DISABLED: '1',
       SESSION_BFF_KEY: env.SESSION_BFF_KEY,
       TARGET_ONBOARDING_MODE: env.TARGET_ONBOARDING_MODE,
+      TARGET_CUSTOMER_MODE: env.TARGET_CUSTOMER_MODE,
     },
     windowsHide: true,
     silent: true,
@@ -188,7 +191,7 @@ export async function browserRun({
         /ob1_|tf1_|[?&](code|state)=|PRIVATE-BODY|@example.invalid/.test(line)
       )
         sensitive = true;
-      else if (/^7[FGH] [\w .,:()/-]+$/.test(line)) console.log(line);
+      else if (/^7[FGHI] [\w .,:()/-]+$/.test(line)) console.log(line);
     });
   }
   let timeout;

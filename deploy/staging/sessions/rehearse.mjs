@@ -7,17 +7,19 @@ import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 import { alerts } from './monitor.mjs';
 
-const onboarding = process.argv[2] === '--onboarding';
+const workspace = process.argv[2] === '--workspace';
+const onboarding = workspace || process.argv[2] === '--onboarding';
 const browser = onboarding || process.argv[2] === '--browser';
 if (process.argv.length !== (browser ? 4 : 2))
   throw new Error(
-    'Usage: node rehearse.mjs [--browser|--onboarding <path-to-web>]',
+    'Usage: node rehearse.mjs [--browser|--onboarding|--workspace <path-to-web>]',
   );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const hex = () => randomBytes(32).toString('hex');
 const project =
-  (onboarding ? 'tf7h-' : browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
+  (workspace ? 'tf7ia-' : onboarding ? 'tf7h-' : browser ? 'tf7f-' : 'tf7e-') +
+  hex().slice(0, 16);
 const settings = {
   STAGING_IMAGE: 'target-firm-api:phase7e-local',
   POSTGRES_PASSWORD: hex(),
@@ -33,6 +35,8 @@ env.TARGET_ONBOARDING_MODE = onboarding ? 'local' : 'disabled';
 env.TARGET_OTP_PROVIDER = onboarding ? 'local' : 'disabled';
 if (!onboarding) delete env.LOCAL_OTP_SECRET;
 env.ENABLE_ENROLLMENT = String(onboarding);
+env.TARGET_CUSTOMER_MODE = workspace ? 'read-only' : 'disabled';
+env.ENABLE_CUSTOMER = String(workspace);
 for (const k of [
   'COMPOSE_FILE',
   'COMPOSE_PROFILES',
@@ -125,6 +129,31 @@ try {
     404,
   );
   console.log('Public preview smoke and session separation passed');
+  for (const path of ['dashboard', 'profile'])
+    assert.equal(
+      (await fetch('http://127.0.0.1:18087/customer/' + path)).status,
+      404,
+    );
+  if (workspace) {
+    sql(readFileSync(new URL('./customer-test.sql', import.meta.url), 'utf8'));
+    for (const query of [
+      'SELECT "fullName" FROM "User"',
+      'SET ROLE customer_reader',
+      'SELECT city FROM "User"',
+    ])
+      assert.throws(
+        () =>
+          sql(
+            'BEGIN; SET SESSION AUTHORIZATION session_runtime; ' +
+              query +
+              '; ROLLBACK;',
+          ),
+        /permission denied|must be/i,
+      );
+    console.log(
+      '7I-A customer projection, owner checks and privilege drift passed',
+    );
+  }
   if (browser) {
     await browserRun({
       webPath: process.argv[3],
@@ -314,6 +343,8 @@ try {
     ...(onboarding ? [settings.LOCAL_OTP_SECRET] : []),
     'ob1_',
     'newcomer@example.invalid',
+    'Pilot Reader',
+    'Second Reader',
     'untrusted-cookie',
     'untrusted-agent',
     'untrusted-id',

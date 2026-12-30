@@ -21,6 +21,7 @@ const people = new Set([
   'approved',
   'declined',
   'staff',
+  'mixed',
   'staff-no-mfa',
   'unverified',
   'linked',
@@ -127,7 +128,7 @@ createServer(async (req, res) => {
   const account =
     person === 'no-mfa'
       ? 'linked'
-      : ['bad-nonce', 'expired-grant'].includes(person)
+      : ['mixed', 'bad-nonce', 'expired-grant'].includes(person)
         ? 'pilot'
         : person === 'approved'
           ? 'newcomer'
@@ -153,7 +154,11 @@ createServer(async (req, res) => {
       scope: 'openid email ' + grant,
       permissions: person === 'newcomer' ? [] : [grant],
       'https://exoln.com/roles':
-        person === 'newcomer' ? [] : [account === 'staff' ? 'admin' : 'user'],
+        person === 'newcomer'
+          ? []
+          : person === 'mixed'
+            ? ['user', 'admin']
+            : [account === 'staff' ? 'admin' : 'user'],
       'https://exoln.com/email': email,
       'https://exoln.com/email_verified': person !== 'unverified',
     }),

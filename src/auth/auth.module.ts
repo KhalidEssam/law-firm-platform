@@ -16,10 +16,15 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionOidc } from './sessions/session-oidc';
 import { SessionsController } from './sessions/sessions.controller';
+import {
+  CustomerController,
+  CustomerWorkspace,
+} from './sessions/customer-workspace';
 import { CustomerOnboardingModule } from './onboarding/onboarding.module';
 import { SupportTicketModule } from '../infrastructure/modules/support-ticket.module';
 import {
   sessionMode,
+  customerMode,
   enrollmentMode,
   assertSessionMode,
   SESSION_CONFIG,
@@ -34,8 +39,11 @@ import {
     ...(enrollmentMode ? [CustomerOnboardingModule] : []),
     PrismaModule,
   ],
-  controllers: sessionMode ? [SessionsController] : [],
+  controllers: sessionMode
+    ? [SessionsController, ...(customerMode ? [CustomerController] : [])]
+    : [],
   providers: [
+    ...(customerMode ? [CustomerWorkspace] : []),
     ...(sessionMode
       ? [
           ApplicationSessions,

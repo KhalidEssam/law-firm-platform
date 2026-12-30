@@ -8,4 +8,9 @@ END $$;
 \ir migrations/apply.sql
 -- Exercise repeat installation before opening ingress.
 \ir migrations/apply.sql
+\getenv workspace ENABLE_CUSTOMER
+\if :workspace
+\ir migrations/customer-read.sql
+\ir migrations/customer-read.sql
+\endif
 \endif

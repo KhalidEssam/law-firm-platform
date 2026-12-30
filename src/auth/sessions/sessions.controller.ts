@@ -7,6 +7,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Optional,
   ParseUUIDPipe,
   Post,
   Req,
@@ -29,6 +30,8 @@ import { Roles } from '../roles.decorator';
 import { Permissions } from '../permissions.decorator';
 import { LocalGrants } from '../decorators/local-grants.decorator';
 import { ApplicationSessions } from './application-sessions';
+import { CustomerWorkspace } from './customer-workspace';
+import { customerOnly } from './customer-policy';
 
 class StartDto {
   @ValidateIf((_, v: unknown) => v !== undefined)
@@ -42,18 +45,9 @@ class CodeDto {
 }
 type SessionRequest = AuthenticatedRequest & { applicationSessionId: string };
 
-const customerRoles = new Set<string>([
-  Role.USER,
-  Role.CLIENT,
-  Role.SUBSCRIBER,
-]);
-
 export function sessionCapabilities(actor: AuthenticatedUser) {
   const ownTickets =
-    actor.status === 'active' &&
-    actor.kind !== 'service' &&
-    actor.roles.includes(Role.USER) &&
-    actor.roles.every((role) => customerRoles.has(role)) &&
+    customerOnly(actor) &&
     actor.permissions.includes(Permission.READ_SUPPORT_TICKETS);
   return {
     ownTickets,
@@ -69,16 +63,26 @@ export class SessionsController {
   constructor(
     private readonly sessions: ApplicationSessions,
     private readonly tickets: GetUserSupportTicketsUseCase,
+    @Optional() private readonly workspace?: CustomerWorkspace,
   ) {}
 
   @Get('current')
   @Header('Cache-Control', 'private, no-store')
-  current(@Req() { user }: SessionRequest) {
+  async current(@Req() req: SessionRequest) {
+    const { user } = req;
+    const capabilities = sessionCapabilities(user);
+    const customer = await this.workspace?.capabilities(req);
     return {
       status: user.status,
       roles: user.roles,
       permissions: user.permissions,
-      capabilities: sessionCapabilities(user),
+      capabilities: customer
+        ? {
+            ...capabilities,
+            ownTickets: capabilities.ownTickets && customer.dashboard,
+            customer,
+          }
+        : capabilities,
     };
   }
 
@@ -87,8 +91,13 @@ export class SessionsController {
   @Permissions(Permission.READ_SUPPORT_TICKETS)
   @LocalGrants(true)
   @Header('Cache-Control', 'private, no-store')
-  ownTickets(@Req() { user }: SessionRequest) {
-    if (!sessionCapabilities(user).ownTickets) throw new ForbiddenException();
+  async ownTickets(@Req() req: SessionRequest) {
+    const { user } = req;
+    if (
+      !sessionCapabilities(user).ownTickets ||
+      (this.workspace && !(await this.workspace.capabilities(req)).dashboard)
+    )
+      throw new ForbiddenException();
     return this.tickets.ownSummaries(user);
   }
 

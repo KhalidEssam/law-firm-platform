@@ -60,6 +60,11 @@ https://sessions-staging.rwaq.app {
         method DELETE
         vars_regexp removals {http.request.orig_uri} "^/sessions/(current|all|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
     }
+    @customer {
+        vars workspace read-only
+        method GET
+        vars_regexp customer {http.request.orig_uri} "^/customer/(dashboard|profile)$"
+    }
     @progress {
         vars enrollment local
         method GET DELETE
@@ -82,6 +87,8 @@ https://sessions-staging.rwaq.app {
             max_size 8KB
         }
         vars allowed no
+        vars workspace {$TARGET_CUSTOMER_MODE:disabled}
+        vars @customer allowed yes
         vars enrollment {$TARGET_ONBOARDING_MODE:disabled}
         vars @progress allowed yes
         vars @enroll allowed yes

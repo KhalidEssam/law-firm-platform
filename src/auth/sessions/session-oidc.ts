@@ -3,9 +3,11 @@ import { JwtService } from '@nestjs/jwt';
 import { JwksClient } from 'jwks-rsa';
 import { createHmac } from 'node:crypto';
 import { verifiedClaims } from '../jwt.strategy';
+import { customerRoleNames } from './customer-policy';
 import type { JwtPayload } from '../types/authenticated-user.types';
 import {
   SESSION_CONFIG,
+  customerMode,
   type SessionConfig,
   callback,
   minute,
@@ -119,6 +121,15 @@ export class SessionOidc {
       const user = verifiedClaims(payload, tenant);
       // Reject unexpected claims before canonicalization can discard them.
       const suppliedRoles = payload['https://exoln.com/roles'];
+      // A staff claim discarded during grant intersection must not turn a
+      // mixed-role login into a customer session.
+      if (
+        customerMode &&
+        user.roles.includes('user') &&
+        (!Array.isArray(suppliedRoles) ||
+          suppliedRoles.some((role) => !customerRoleNames.has(role)))
+      )
+        throw new Error();
       if (
         enroll &&
         (!Array.isArray(suppliedRoles) ||
