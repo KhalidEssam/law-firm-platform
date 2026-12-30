@@ -8,11 +8,16 @@ import {
 import type { Request } from 'express';
 import { ApplicationSessions } from './sessions/application-sessions';
 import { SessionsController } from './sessions/sessions.controller';
+import { SubmissionController } from './sessions/legal-submissions';
 import { MutationController } from './sessions/customer-mutations';
 import { CustomerController } from './sessions/customer-workspace';
 import { CustomerOnboardingController } from './onboarding/onboarding.controller';
 import { SessionTraffic } from './sessions/session-traffic';
-import { sessionMode, enrollmentMode } from './sessions/session.config';
+import {
+  sessionMode,
+  enrollmentMode,
+  submissionMode,
+} from './sessions/session.config';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './decorators/public.decorator';
@@ -49,7 +54,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       const sessionRoute =
         context.getClass() === SessionsController ||
         context.getClass() === CustomerController ||
-        context.getClass() === MutationController;
+        context.getClass() === MutationController ||
+        context.getClass() === SubmissionController;
       if (
         enrollmentMode &&
         context.getClass() === CustomerOnboardingController
@@ -70,6 +76,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       const token = /^Bearer (tf1_[A-Za-z0-9_-]{43})$/.exec(
         request.headers.authorization ?? '',
       )?.[1];
+      // The local submission credential is scoped to the self-service controllers.
+      if (submissionMode && token && !sessionRoute)
+        throw new UnauthorizedException();
       if (sessionRoute || token) {
         this.sessions.checkCaller(request.headers['x-session-bff']);
         if (sessionRoute) {

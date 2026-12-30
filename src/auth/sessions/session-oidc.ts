@@ -9,14 +9,25 @@ import {
   SESSION_CONFIG,
   customerMode,
   mutationMode,
+  submissionMode,
   type SessionConfig,
   callback,
   minute,
 } from './session.config';
 
 const customerScopes = [
+  // Keep submission permissions separate from enrollment.
   ...workspaceScopes,
   ...(mutationMode ? ['create:support-tickets', 'update:support-tickets'] : []),
+  ...(submissionMode
+    ? [
+        'consultation:create',
+        'opinion:create',
+        'opinion:update',
+        'case:create',
+        'call:create',
+      ]
+    : []),
 ];
 function binding(state: string, browser: string) {
   const derive = (purpose: string) =>

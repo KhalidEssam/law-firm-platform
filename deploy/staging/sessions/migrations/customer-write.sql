@@ -63,7 +63,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_te
 DECLARE
  o customer_write.operation%ROWTYPE; c customer_write.challenge%ROWTYPE;
  iid text; delegated text[]; needs_mfa boolean; count_hits int; resource_id text;
- ver text; current_status public."TicketStatus"; before_row record; after_row record;
+ legal boolean; rejected int; ver text; current_status public."TicketStatus"; before_row record; after_row record;
  now_utc timestamp; has_op boolean; needed text; result_id text;
  denied constant jsonb:='{"error":403}'; missing constant jsonb:='{"error":404}';
  conflict constant jsonb:='{"error":409}'; invalid constant jsonb:='{"error":400}';
@@ -90,7 +90,15 @@ BEGIN
    IF NOT has_op THEN RETURN missing; END IF;
    op:=o.action; resource:=o.target;
  END IF;
- IF op IS NULL OR op NOT IN ('profile','name','read','unread','readAll','create','edit','reopen')
+ legal:=op IN ('consult','draft','revise','submit','litigation','call');
+ IF legal THEN
+   IF to_regclass('customer_write.intake') IS NULL THEN RETURN missing; END IF;
+   rejected:=customer_write.legal_access(sid,uid,proof,op,resource,o.result);
+   IF rejected<>0 THEN
+     DELETE FROM customer_write.challenge WHERE key=k AND customer_write.challenge.sid=$1;
+     RETURN jsonb_build_object('error',rejected);
+   END IF;
+ ELSIF op IS NULL OR op NOT IN ('profile','name','read','unread','readAll','create','edit','reopen')
  OR ((op IN ('read','unread','edit','reopen'))<>(resource IS NOT NULL)) THEN RETURN invalid; END IF;
  IF op IN ('create','edit','reopen') THEN
    needed:=CASE WHEN op='create' THEN 'create:support-tickets' ELSE 'update:support-tickets' END;
@@ -154,7 +162,10 @@ BEGIN
    UPDATE customer_write.operation SET state='approved' WHERE key=k;
    RETURN jsonb_build_object('state','approved','action',op);
  END IF;
- IF op IN ('profile','name') THEN
+ IF legal THEN
+   rejected:=customer_write.check_legal(uid,op,resource,b);
+   IF rejected<>0 THEN RETURN jsonb_build_object('error',rejected); END IF;
+ ELSIF op IN ('profile','name') THEN
    SELECT (extract(epoch FROM "updatedAt")*1000)::bigint::text INTO ver FROM public."User" WHERE id=uid;
    IF b->>'version' IS DISTINCT FROM ver THEN RETURN conflict; END IF;
  ELSIF op IN ('edit','reopen') THEN
@@ -163,7 +174,7 @@ BEGIN
     (op='reopen' AND before_row.status NOT IN ('resolved','closed')) THEN RETURN conflict; END IF;
  END IF;
  IF phase='begin' THEN
-   IF has_op OR op NOT IN ('name','reopen') THEN RETURN conflict; END IF;
+   IF has_op OR op NOT IN ('name','reopen','litigation','submit') THEN RETURN conflict; END IF;
    -- Drop expired encrypted drafts even when the browser never returns.
    DELETE FROM customer_write.challenge c2 USING customer_write.operation o2
      WHERE c2.key=o2.key AND o2.expires<=clock_timestamp();
@@ -172,9 +183,10 @@ BEGIN
    INSERT INTO customer_write.challenge VALUES(k,sid,b->>'binding',NULL,b->>'sealed');
    RETURN jsonb_build_object('state','pending','action',op);
  END IF;
- IF op IN ('name','reopen') AND o.state IS DISTINCT FROM 'approved' THEN RETURN denied; END IF;
+ IF op IN ('name','reopen','litigation','submit') AND o.state IS DISTINCT FROM 'approved' THEN RETURN denied; END IF;
  result_id:=resource;
  CASE
+ WHEN legal THEN result_id:=customer_write.legal_save(uid,k,op,resource,b);
  WHEN op IN ('profile','name') THEN
    IF (op='name' AND coalesce(length(btrim(b->>'fullName')),0) NOT BETWEEN 2 AND 120)
    OR (op='profile' AND (NOT (b ?| ARRAY['city','profession']) OR EXISTS(

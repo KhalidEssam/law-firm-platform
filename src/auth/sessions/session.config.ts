@@ -7,14 +7,19 @@ export const sessionMode = process.env.TARGET_SESSION_MODE === 'isolated';
 export const enrollmentMode = process.env.TARGET_ONBOARDING_MODE === 'local';
 export const customerMode = process.env.TARGET_CUSTOMER_MODE === 'read-only';
 export const mutationMode = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
+export const submissionMode =
+  process.env.TARGET_CUSTOMER_SUBMISSIONS === 'local';
 // Hosted is an offline plan only. No combination of runtime flags enables it.
 export function deploymentMode(env: NodeJS.ProcessEnv) {
   const mode = env.TARGET_DEPLOYMENT_MODE ?? 'disabled';
   const sessions = env.TARGET_SESSION_MODE ?? 'disabled';
   const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
+  const submissions = env.TARGET_CUSTOMER_SUBMISSIONS ?? 'disabled';
   const mutations = env.TARGET_CUSTOMER_MUTATIONS ?? 'disabled';
   const customer = env.TARGET_CUSTOMER_MODE ?? 'disabled';
   if (
+    !['disabled', 'local'].includes(submissions) ||
+    (submissions === 'local' && mutations !== 'local') ||
     !['disabled', 'local'].includes(mutations) ||
     (mutations === 'local' && customer !== 'read-only') ||
     !['disabled', 'read-only'].includes(customer) ||
@@ -45,6 +50,8 @@ export function deploymentMode(env: NodeJS.ProcessEnv) {
 }
 export function assertSessionMode() {
   deploymentMode(process.env);
+  if (submissionMode !== (process.env.TARGET_CUSTOMER_SUBMISSIONS === 'local'))
+    throw new Error('Submission configuration changed');
   if (mutationMode !== (process.env.TARGET_CUSTOMER_MUTATIONS === 'local'))
     throw new Error('Mutation configuration changed');
   if (customerMode !== (process.env.TARGET_CUSTOMER_MODE === 'read-only'))

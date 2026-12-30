@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Injectable,
   OnModuleInit,
   Param,
   Patch,
@@ -26,13 +27,15 @@ import { Role } from '../../authorization/catalog';
 import { Roles } from '../roles.decorator';
 import { LocalGrants } from '../decorators/local-grants.decorator';
 import type { AuthenticatedRequest } from '../types/authenticated-user.types';
-import { customerOnly } from './customer-policy';
+import { customerOnly, serviceReads } from './customer-policy';
 import {
   SESSION_CONFIG,
   type SessionConfig,
   secret,
   digest,
 } from './session.config';
+import { isLegal, legalFields, legalRules } from './legal-command';
+import { submissionMode } from './session.config';
 import { SessionOidc } from './session-oidc';
 import { TicketCategoryEnum } from '../../core/domain/support-ticket/value-objects/ticket-category.vo';
 
@@ -58,6 +61,8 @@ const lengths: Record<string, [number, number]> = {
 export function command(input: unknown, action: string) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid();
   const raw = input as Fields;
+  if (isLegal(action))
+    return { key: id(raw.key), data: legalFields(action, raw) };
   const keys: Record<string, string[]> = {
     profile: ['version', 'city', 'profession'],
     name: ['version', 'fullName'],
@@ -115,13 +120,11 @@ type Outcome = {
 };
 const noStore = 'private, no-store';
 
-@Roles(Role.USER)
-@LocalGrants(true)
-@Controller('customer')
-export class MutationController implements OnModuleInit {
+@Injectable()
+export abstract class CustomerCommands implements OnModuleInit {
   constructor(
-    private db: PrismaService,
-    private oidc: SessionOidc,
+    protected db: PrismaService,
+    protected oidc: SessionOidc,
     @Inject(SESSION_CONFIG) private config: SessionConfig,
   ) {}
   async onModuleInit() {
@@ -130,7 +133,7 @@ export class MutationController implements OnModuleInit {
     >`SELECT customer_write.ready() AS ok`;
     if (!row?.ok) throw new Error('Invalid mutation privileges');
   }
-  private async run(
+  protected async run(
     req: Request,
     phase: string,
     key: string,
@@ -162,19 +165,24 @@ export class MutationController implements OnModuleInit {
       throw new HttpException('Change rejected', row.result.error);
     return row.result;
   }
-  private mac(purpose: string, content: string) {
+  protected mac(purpose: string, content: string) {
     if (!this.config.mutationKey) throw new ServiceUnavailableException();
     return createHmac('sha256', this.config.mutationKey)
       .update(purpose + '|' + content)
       .digest();
   }
-  private fp(key: string, action: string, target: string | null, data: Fields) {
+  protected fp(
+    key: string,
+    action: string,
+    target: string | null,
+    data: Fields,
+  ) {
     return this.mac(
       'customer-change',
       JSON.stringify([key, action, target, data]),
     ).toString('hex');
   }
-  private seal(sid: string, key: string, data: Fields) {
+  protected seal(sid: string, key: string, data: Fields) {
     const iv = randomBytes(12),
       cipher = createCipheriv(
         'aes-256-gcm',
@@ -188,7 +196,7 @@ export class MutationController implements OnModuleInit {
       cipher.getAuthTag(),
     ]).toString('base64url');
   }
-  private async commit(
+  protected async commit(
     req: Request,
     input: unknown,
     action: string,
@@ -203,6 +211,11 @@ export class MutationController implements OnModuleInit {
     if (result.state !== 'done') throw new HttpException('Review expired', 409);
     return result;
   }
+}
+@Roles(Role.USER)
+@LocalGrants(true)
+@Controller('customer')
+export class MutationController extends CustomerCommands {
   @Patch('profile')
   @Header('Cache-Control', noStore)
   saveProfile(@Req() req: Request, @Body() input: unknown) {
@@ -270,9 +283,15 @@ export class MutationController implements OnModuleInit {
   async stepUp(@Req() req: Request, @Body() input: unknown) {
     if (!input || typeof input !== 'object') invalid();
     const { action, target, ...payload } = input as Fields;
-    if (action !== 'name' && action !== 'reopen') invalid();
-    if (action === 'name' && target !== undefined) invalid();
-    const resource = action === 'reopen' ? id(target) : null;
+    if (
+      action !== 'name' &&
+      action !== 'reopen' &&
+      !(submissionMode && ['submit', 'litigation'].includes(action))
+    )
+      invalid();
+    const resource =
+      action === 'reopen' || action === 'submit' ? id(target) : null;
+    if (!resource && target !== undefined) invalid();
     const { key, data } = command(payload, action);
     const state = secret(),
       browser = secret(),
@@ -310,6 +329,15 @@ export class MutationController implements OnModuleInit {
         identity.issuer !== req.user.issuer ||
         expiresAt <= new Date() ||
         !identity.roles.includes(Role.USER) ||
+        (isLegal(claimed.action) &&
+          (!submissionMode ||
+            !identity.permissions.includes(
+              serviceReads[legalRules[claimed.action][1]][1],
+            ) ||
+            !identity.permissions.includes(legalRules[claimed.action][0]) ||
+            !identity.roles.includes(
+              claimed.action === 'submit' ? Role.CLIENT : Role.SUBSCRIBER,
+            ))) ||
         ((claimed.mfa || !identity.sub.startsWith('auth0|')) && !mfaAt) ||
         (claimed.action === 'reopen' &&
           (!identity.permissions.includes('update:support-tickets') ||

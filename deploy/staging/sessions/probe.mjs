@@ -215,6 +215,27 @@ async function main() {
   assert.equal(summary.capabilities.ownTickets, true);
   const mutations = process.env.TARGET_CUSTOMER_MUTATIONS === 'local';
   const testId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const submissions = process.env.TARGET_CUSTOMER_SUBMISSIONS === 'local';
+  for (const [method, path] of [
+    ['GET', 'submissions/eligibility'],
+    ['POST', 'consultations'],
+    ['POST', 'opinions'],
+    ['PATCH', 'opinions/' + testId],
+    ['POST', 'opinions/' + testId + '/submit'],
+    ['POST', 'cases'],
+    ['POST', 'calls'],
+  ]) {
+    const route = '/customer/' + path,
+      args = method === 'GET' ? {} : { body: { key: testId } };
+    await check(method, route, submissions ? 401 : 404, args);
+    await check(method, route + '?userId=other', 404, { ...args, token });
+    await check(method, route, submissions ? 401 : 404, {
+      ...args,
+      token: restricted,
+    });
+    if (submissions && method !== 'GET')
+      await check(method, route, 403, { ...args, token });
+  }
   for (const [method, relative] of [
     ['PATCH', 'profile'],
     ['PATCH', 'notifications/' + testId + '/read'],

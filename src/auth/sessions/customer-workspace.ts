@@ -17,7 +17,7 @@ import { Roles } from '../roles.decorator';
 import type { AuthenticatedRequest } from '../types/authenticated-user.types';
 import { benefits, utc, type Snapshot } from './customer-benefits';
 import { customerOnly, canRead, type Area } from './customer-policy';
-import { digest, mutationMode } from './session.config';
+import { digest, mutationMode, submissionMode } from './session.config';
 
 type SessionRequest = Pick<
   AuthenticatedRequest,
@@ -32,6 +32,7 @@ type Profile = {
   mobileVerified: boolean;
 };
 type Matter = {
+  draft?: unknown;
   id: string;
   reference: string;
   status: string;
@@ -168,7 +169,17 @@ export class CustomerWorkspace implements OnModuleInit {
       unavailable,
     );
     if (!row?.data) throw new ForbiddenException();
-    return benefits(row.data)[section];
+    const result = benefits(row.data);
+    if (submissionMode && section === 'quotas') {
+      const [extra] = await this.db.$queryRaw<
+        { data: Snapshot | null }[]
+      >`SELECT customer_write.quota_snapshot(${req.applicationSessionId},${req.user.userId},${proof}) AS data`.catch(
+        unavailable,
+      );
+      if (!extra?.data) throw new ForbiddenException();
+      return benefits(extra.data).quotas;
+    }
+    return result[section];
   }
   private location(
     req: SessionRequest,
@@ -224,11 +235,18 @@ export class CustomerWorkspace implements OnModuleInit {
     const proof = this.proof(req);
     if (!proof || !canRead(req.user, area)) throw new ForbiddenException();
     const { id, page } = this.location(req, area, detail);
-    const [row] = await this.db.$queryRaw<
-      { data: Matter[] | null }[]
-    >`SELECT customer_private.matters(${req.applicationSessionId},${req.user.userId},${proof},${area},${id}::text,${page}::int) AS data`.catch(
-      unavailable,
-    );
+    const [row] =
+      submissionMode && area === 'opinions'
+        ? await this.db.$queryRaw<
+            { data: Matter[] | null }[]
+          >`SELECT customer_write.opinions(${req.applicationSessionId},${req.user.userId},${proof},${id}::text,${page}::int) AS data`.catch(
+            unavailable,
+          )
+        : await this.db.$queryRaw<
+            { data: Matter[] | null }[]
+          >`SELECT customer_private.matters(${req.applicationSessionId},${req.user.userId},${proof},${area},${id}::text,${page}::int) AS data`.catch(
+            unavailable,
+          );
     if (!row?.data) throw new ForbiddenException();
     const summary = (item: Matter) => ({
       id: item.id,
@@ -243,9 +261,13 @@ export class CustomerWorkspace implements OnModuleInit {
         hasMore: page < 9999 && row.data.length > 10,
       };
     const item = row.data[0];
+    // Only project customer-authored fields for drafts created by the pilot.
     if (!item || item.id !== id) throw new NotFoundException();
     return {
       ...summary(item),
+      ...(submissionMode && area === 'opinions'
+        ? { draft: item.draft ?? null }
+        : {}),
       finishedAt: item.finishedAt ? utc(item.finishedAt) : null,
       scheduledAt: item.scheduledAt ? utc(item.scheduledAt) : null,
     };

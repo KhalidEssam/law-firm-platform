@@ -20,6 +20,13 @@ END $$;
 \if :mutations
 \ir migrations/customer-write.sql
 \ir migrations/customer-write.sql
+\getenv submissions ENABLE_SUBMISSIONS
+\if :submissions
+-- Seed the read-only historical fixtures before installing the new write constraints.
+\ir services-test.sql
+\ir migrations/customer-submissions.sql
+\ir migrations/customer-submissions.sql
+\endif
 \endif
 \endif
 \endif

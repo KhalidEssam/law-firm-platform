@@ -21,12 +21,17 @@ import {
   CustomerController,
   CustomerWorkspace,
 } from './sessions/customer-workspace';
+import {
+  SubmissionController,
+  LegalServiceSubmissionService,
+} from './sessions/legal-submissions';
 import { CustomerOnboardingModule } from './onboarding/onboarding.module';
 import { SupportTicketModule } from '../infrastructure/modules/support-ticket.module';
 import {
   sessionMode,
   customerMode,
   mutationMode,
+  submissionMode,
   enrollmentMode,
   assertSessionMode,
   SESSION_CONFIG,
@@ -44,11 +49,13 @@ import {
   controllers: sessionMode
     ? [
         SessionsController,
+        ...(submissionMode ? [SubmissionController] : []),
         ...(mutationMode ? [MutationController] : []),
         ...(customerMode ? [CustomerController] : []),
       ]
     : [],
   providers: [
+    ...(submissionMode ? [LegalServiceSubmissionService] : []),
     ...(customerMode ? [CustomerWorkspace] : []),
     ...(sessionMode
       ? [

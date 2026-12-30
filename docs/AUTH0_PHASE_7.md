@@ -63,8 +63,10 @@
 - [ ] **7I.** [Customer workspaces](AUTH0_PHASE_7I.md) remain open.
   The dashboard, profile, plan, allowances, legal history and 7I-C customer
   records are available in the local rehearsal. A separate 7I-D switch
-  enables only seven customer actions and their recovery flow inside
-  the disposable simulator. Keep the hosted preview anonymous. Resolve
+  enables seven customer actions and their recovery flow. The optional
+  [7I-E switch](AUTH0_PHASE_7I.md#7i-e--local-legal-service-submissions)
+  adds eligibility and six legal service actions with quota enforcement
+  inside the disposable simulator. Keep the hosted preview anonymous. Resolve
   the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
   prerequisite before registering isolated callback and logout URLs or
   activating API sessions. Keep account provisioning, mobile verification,

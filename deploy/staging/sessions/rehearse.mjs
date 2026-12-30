@@ -7,14 +7,20 @@ import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 import { alerts } from './monitor.mjs';
 
-const mutations = ['--mutations', '--mutations-only'].includes(process.argv[2]);
-const recordsOnly = ['--records', '--mutations-only'].includes(process.argv[2]);
+const submissions = ['--submissions', '--submissions-only'].includes(
+  process.argv[2],
+);
+const mutations =
+  submissions || ['--mutations', '--mutations-only'].includes(process.argv[2]);
+const recordsOnly =
+  process.argv[2] === '--submissions-only' ||
+  ['--records', '--mutations-only'].includes(process.argv[2]);
 const workspace = mutations || recordsOnly || process.argv[2] === '--workspace';
 const onboarding = workspace || process.argv[2] === '--onboarding';
 const browser = !recordsOnly && (onboarding || process.argv[2] === '--browser');
 if (process.argv.length !== (browser ? 4 : recordsOnly ? 3 : 2))
   throw new Error(
-    'Usage: node rehearse.mjs [--records|--mutations-only | --mutations|--browser|--onboarding|--workspace <path-to-web>]',
+    'Usage: node rehearse.mjs [--records|--mutations-only|--submissions-only | --submissions|--mutations|--browser|--onboarding|--workspace <path-to-web>]',
   );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -41,6 +47,8 @@ if (!onboarding) delete env.LOCAL_OTP_SECRET;
 env.ENABLE_ENROLLMENT = String(onboarding);
 env.TARGET_CUSTOMER_MODE = workspace ? 'read-only' : 'disabled';
 env.TARGET_CUSTOMER_MUTATIONS = mutations ? 'local' : 'disabled';
+env.ENABLE_SUBMISSIONS = String(submissions);
+env.TARGET_CUSTOMER_SUBMISSIONS = submissions ? 'local' : 'disabled';
 env.ENABLE_MUTATIONS = String(mutations);
 env.ENABLE_CUSTOMER = String(workspace);
 for (const k of [
@@ -124,7 +132,12 @@ const logs = (...services) => dc('logs', '--no-color', ...services);
 try {
   dc('config', '--quiet');
   console.log('Starting local disposable project', project);
-  dc('up', '-d', '--wait', '--wait-timeout', '130', 'gateway', 'private');
+  try {
+    dc('up', '-d', '--wait', '--wait-timeout', '130', 'gateway', 'private');
+  } catch (error) {
+    console.log(clean(logs('bootstrap')).slice(-1200));
+    throw error;
+  }
   publicChecks();
   assert.equal(
     (await fetch('http://127.0.0.1:18087/onboarding/current')).status,
@@ -185,7 +198,7 @@ try {
       '7I-A customer projection, owner checks and privilege drift passed',
     );
   }
-  if (workspace)
+  if (workspace && !submissions)
     sql(readFileSync(new URL('./services-test.sql', import.meta.url), 'utf8'));
   if (workspace) {
     sql(readFileSync(new URL('./records-test.sql', import.meta.url), 'utf8'));
@@ -195,6 +208,15 @@ try {
   }
   if (mutations) {
     sql(readFileSync(new URL('./mutations-test.sql', import.meta.url), 'utf8'));
+    if (submissions) {
+      sql(
+        readFileSync(
+          new URL('./submissions-test.sql', import.meta.url),
+          'utf8',
+        ),
+      );
+      console.log('7I-E local submission and quota checks passed');
+    }
     console.log(
       '7I-D seven mutations, stale writes, ownership, receipts and audit rollback passed',
     );
@@ -213,7 +235,7 @@ try {
     if (mutations) {
       assert.equal(
         sql(`SELECT count(*) FROM customer_write.operation WHERE state='done'`),
-        '8',
+        submissions ? '14' : '8',
       );
       assert.equal(sql(`SELECT count(*) FROM customer_write.challenge`), '0');
       assert.equal(
@@ -234,7 +256,35 @@ try {
       );
     }
     if (workspace) {
-      assert.equal(sql('SELECT sum(used) FROM "MembershipQuotaWindow"'), '11');
+      if (submissions) {
+        assert.equal(sql('SELECT count(*) FROM customer_write.intake'), '4');
+        assert.equal(
+          sql(
+            'SELECT count(*) FROM customer_write.outbox WHERE delivered IS NULL',
+          ),
+          '8',
+        );
+        assert.equal(
+          sql(
+            "SELECT count(*) FROM customer_write.usage_event WHERE kind='consume' AND units=1",
+          ),
+          '3',
+        );
+        assert.equal(
+          sql(
+            'SELECT count(*) FROM "ServiceUsage" WHERE "chargedAmountMinor"=0',
+          ),
+          '3',
+        );
+        assert.equal(sql('SELECT count(*) FROM "RequestStatusHistory"'), '6');
+        console.log(
+          '7I-E all seven endpoints, one debit per final submission, receipts and history verified',
+        );
+      }
+      assert.equal(
+        sql('SELECT sum(used) FROM "MembershipQuotaWindow"'),
+        submissions ? '14' : '11',
+      );
       assert.equal(
         sql('SELECT count(*) FROM "Notification" WHERE "isRead"'),
         mutations ? '2' : '0',
@@ -434,6 +484,8 @@ try {
     'tf1_',
     'fixture.',
     'PRIVATE-BODY',
+    'Private pilot consultation',
+    'Private pilot case',
     'PRIVATE-SUBJECT',
     'pilot@example.invalid',
     'second@example.invalid',

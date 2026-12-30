@@ -1,6 +1,6 @@
 # Auth0 Phase 7I · Authenticated customer workspaces
 
-**Open.** Milestones 7I-A through 7I-D are local only. The hosted
+**Open.** Milestones 7I-A through 7I-E are local only. The hosted
 preview remains anonymous and live login remains identity-only. No hosted Auth0
 roles, scopes, clients, callbacks, Actions or deployment settings changed.
 
@@ -282,8 +282,66 @@ in NestJS and an internal signing issuer. No hosted login was exercised.
 
 Keep identity linking, email and mobile changes, ticket messaging, legal
 service submissions, quota debits, file changes, permanent purge, settlement,
-charging and refunds outside this local pilot. Review hosted operations,
+charging and refunds outside the 7I-D pilot. Review hosted operations,
 retention and recovery independently before enabling them.
+
+## 7I-E · Local legal service submissions
+
+The disposable rehearsal enables `TARGET_CUSTOMER_SUBMISSIONS=local`
+in addition to the 7I-D switches. The default is disabled. No Auth0 tenant,
+live callback, public preview, service grant or production data changes.
+
+| Private request | Additional signed and current local grant | Effect |
+| --- | --- | --- |
+| GET `/customer/submissions/eligibility` | Baseline customer | Six action decisions for the session owner. No write or reservation. |
+| POST `/customer/consultations` | Subscriber with `consultation:create` | Confirm and consume one consultation. |
+| POST `/customer/opinions` | Client with `opinion:create` | Save a draft at revision 1. |
+| PATCH `/customer/opinions/:id` | Client with `opinion:update` | Replace an owned, unassigned draft at the supplied revision. |
+| POST `/customer/opinions/:id/submit` | Client with `opinion:update` | Verify again, confirm that revision and consume one opinion. |
+| POST `/customer/cases` | Subscriber with `case:create` | Verify again, confirm the reviewed fields and consume one litigation request. |
+| POST `/customer/calls` | Subscriber with `call:create` | Confirm a callback request. Minutes remain unchanged until scheduling. |
+
+1. **Isolation.** The local controller and private gateway require the
+   submission switch. The application session credential cannot use the
+   general business controllers in this mode. The public gateway remains
+   anonymous. Run the migration only in the disposable simulator.
+2. **Authority.** Each write also requires the corresponding 7I-B read
+   permission, the customer-only role policy and current database grants.
+   No automatic role assignment. Server-side contracts reject supplied
+   owner, billing, workflow, provider, time and quota fields.
+3. **Coverage.** The database checks active membership, matching applied
+   purchase, unrevoked entitlement, period, immutable terms, active service
+   and one current window. Missing, duplicated or mismatched evidence blocks
+   use. Unlimited requires explicit null limits. Count consumed and reserved
+   units against both monthly and anniversary-year limits.
+4. **Concurrency.** Recheck under the owner, operation, membership and
+   window locks. An exhausted allowance or stale revision returns 409.
+   The same key and content replay the saved result without another debit.
+   A different payload cannot reuse that key.
+5. **Approval.** Drafting requires coverage but consumes nothing, even at
+   zero remaining. The 7I-D five-minute challenge binds the session, owner,
+   operation and draft revision or litigation content. A successful callback
+   only authorizes a separate confirmation. Grant loss or draft edits prevent
+   completion. No automatic retries after a timeout.
+6. **Persistence.** The request, history, audit entry, applicable quota
+   debit, zero-cost EGP usage, receipt and pending routing and notification
+   rows share one transaction. One consumption per request. No delivery
+   worker, payment, refund or automatic charging runs in this pilot.
+7. **Calls.** A database trigger on pilot calls holds the scheduled minutes,
+   replaces a hold on rescheduling and releases it on cancellation or a
+   no-show before start. Completion rounds positive elapsed server time up
+   to whole minutes once and releases the remainder. Overruns and changed
+   coverage require reconciliation. The rehearsal emulates provider changes
+   with SQL. It does not expose provider controls to the customer.
+8. **Customer experience.** The separate web branch provides English and
+   Arabic pages for choosing a service, four creation forms, editing an
+   opinion and reviewing it before submission. Only owned draft details
+   expose editable text. A lost response is recoverable by receipt.
+9. **Verification and rollback.** Use the [transaction checks](../deploy/staging/sessions/submissions-test.sql)
+   and the browser run below. Pause writes with the 7I-D control, then
+   disable the feature on the web, private gateway and NestJS. Destroy
+   the disposable project. Do not transplant its triggers into a shared
+   database or run the fixture scripts against customer data.
 
 ## Repeat locally
 
@@ -310,6 +368,9 @@ npm.cmd run test:ownership:postgres
 docker build -t target-firm-api:phase7e-local -f deploy/staging/Dockerfile .
 node deploy/staging/sessions/rehearse.mjs --workspace .tmp/phase7-web/web
 node deploy/staging/sessions/rehearse.mjs --mutations .tmp/phase7-web/web
+node deploy/staging/sessions/rehearse.mjs --submissions .tmp/phase7-web/web
+node deploy/staging/sessions/rehearse.mjs --submissions-only
+node deploy/staging/sessions/rehearse.mjs --mutations-only
 node deploy/staging/sessions/rehearse.mjs --records
 node deploy/staging/sessions/rehearse.mjs
 ```
@@ -431,7 +492,51 @@ own deployment switches. There is no automatic hosted activation.
   all seven business and four recovery paths returned 404. Both runs
   passed log privacy, public preview rollback and disposable cleanup.
 
+## 7I-E local evidence · 2026-12-30
+
+- [x] Backend and web builds, type checks and lint passed for the changed
+  TypeScript. The backend passed 709 Jest tests across 45 suites, 28 Action
+  tests and six offline readiness checks. The web passed 74 unit tests
+  and all 115 Edge Playwright tests with three workers and zero retries.
+- [x] PostgreSQL 16 passed the session suite and 406 default HTTP handlers
+  in 3,170 requests. The seven opt-in routes are counted separately.
+- [x] Signed simulator sessions in Edge reached all seven routes through
+  Next.js, mTLS, Caddy and NestJS. Two distinct operations raced for one
+  consultation. One succeeded and the other returned 409. Exact replay
+  succeeded, altered replay failed and the exhausted form was unavailable.
+  The other customer without coverage had no form. The browser created,
+  revised and submitted one opinion, opened a case after fresh login and
+  recovered a lost call response through its receipt.
+- [x] PostgreSQL rejected stale and foreign draft changes, missing permissions,
+  inactive coverage, disabled catalog entries, overlapping windows and
+  inconsistent terms. Prior usage exhausted an annual allowance despite
+  monthly headroom. An injected outbox failure rolled back the request,
+  usage and receipt. Extra runtime quota privileges failed readiness.
+- [x] With 50 minutes available, a 30-minute reservation left 20. Increasing
+  the hold to 51 was refused. A 16 minute 15 second call consumed 17 once,
+  releasing 13. A second reservation changed from 30 to 32 and cancellation
+  restored all 33 available minutes. No real provider call was made.
+- [x] With 7I-D enabled and submissions disabled, the seven new method and
+  path pairs returned 404. The independent preview remained anonymous.
+- [x] After the browser journey the runner counted four intake records,
+  six history entries, three zero-cost EGP usage rows and eight pending
+  routing and notification entries. No encrypted challenge remained.
+  Device rotation, database recovery, certificate replacement, emergency
+  revocation, log privacy and public-only rollback passed. Docker removed
+  the rehearsal containers, volumes and networks.
+- [x] Regression checks wait for the competing browser tab to release
+  its session rotation lock. The existing portal now disables legal
+  form submission until its client handler is ready. The opinion test
+  verifies the initial disabled state, submission and cancellation.
+
 ## Remaining milestones
+
+- [ ] **7I-E hosted** Verify real delegated grants, fresh login, confirmation,
+  receipts and concurrent requests with isolated identities. Reconcile
+  legacy usage, outstanding reservations, expired windows, refunds and
+  provider scheduling before any shared rollout. Review routing and
+  notification delivery, approval retention and operational recovery.
+  Keep Phase 7I and the related membership and call findings open.
 
 - [ ] Confirm real customer role and scope assignments in isolated hosted
   staging. Review grant provisioning separately before enabling requests.

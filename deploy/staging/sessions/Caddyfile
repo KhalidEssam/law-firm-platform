@@ -65,6 +65,23 @@ https://sessions-staging.rwaq.app {
         method GET
         vars_regexp customer {http.request.orig_uri} "^/customer/(dashboard|profile|membership|quotas|(consultations|opinions|cases|calls|documents|invoices|transactions|refunds|disputes|notifications|tickets)([?]page=[1-9][0-9]{0,3}|/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$"
     }
+    @eligibility {
+        vars submissions local
+        method GET
+        vars_regexp eligibility {http.request.orig_uri} "^/customer/submissions/eligibility$"
+    }
+    @submission {
+        vars submissions local
+        method POST
+        header Content-Type application/json
+        vars_regexp legal {http.request.orig_uri} "^/customer/(consultations|cases|calls|opinions(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/submit)?)$"
+    }
+    @editOpinion {
+        vars submissions local
+        method PATCH
+        header Content-Type application/json
+        vars_regexp opinion {http.request.orig_uri} "^/customer/opinions/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
     @changePost {
         vars mutations local
         method POST
@@ -106,6 +123,10 @@ https://sessions-staging.rwaq.app {
         vars allowed no
         vars workspace {$TARGET_CUSTOMER_MODE:disabled}
         vars @customer allowed yes
+        vars submissions {$TARGET_CUSTOMER_SUBMISSIONS:disabled}
+        vars @eligibility allowed yes
+        vars @submission allowed yes
+        vars @editOpinion allowed yes
         vars mutations {$TARGET_CUSTOMER_MUTATIONS:disabled}
         vars @changePost allowed yes
         vars @changePatch allowed yes

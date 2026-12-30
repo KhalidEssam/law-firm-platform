@@ -32,6 +32,7 @@ export type Snapshot = {
   })[];
   windows: (Allowance & {
     current: boolean;
+    reserved?: number;
     startsAt: string;
     endsAt: string;
     used: number;
@@ -101,9 +102,11 @@ export function benefits(snapshot: Snapshot) {
       .filter(
         (row) => row.serviceId === w.serviceId && utc(row.startsAt) >= year,
       )
-      .reduce((sum, row) => sum + row.used, 0);
-    const limit = effectiveLimit(w, annualUsed);
-    const remaining = limit === null ? null : Math.max(0, limit - w.used);
+      .reduce((sum, row) => sum + row.used + (row.reserved ?? 0), 0);
+    const reserved = w.reserved ?? 0;
+    const limit = effectiveLimit({ ...w, used: w.used + reserved }, annualUsed);
+    const remaining =
+      limit === null ? null : Math.max(0, limit - w.used - reserved);
     return {
       ...base,
       state:
@@ -115,6 +118,7 @@ export function benefits(snapshot: Snapshot) {
       limit,
       remaining,
       used: w.used,
+      ...(reserved ? { reserved } : {}),
       startsAt: utc(w.startsAt),
       endsAt: utc(w.endsAt),
     };

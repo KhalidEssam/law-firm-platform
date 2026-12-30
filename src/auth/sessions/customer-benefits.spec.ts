@@ -59,6 +59,16 @@ describe('7I-B recorded benefits', () => {
     expect(view.membership.included).toEqual(['CONSULTATION']);
     expect(JSON.stringify(view)).not.toMatch(/serviceId|terms|windows/);
   });
+  it('counts outstanding reservations against both annual and monthly balances', () => {
+    const data = snapshot();
+    data.windows[0].reserved = 1;
+    expect(benefits(data).quotas.items[0]).toMatchObject({
+      remaining: 0,
+      used: 1,
+      reserved: 1,
+      state: 'exhausted',
+    });
+  });
   it('distinguishes exhausted and unlimited', () => {
     const data = snapshot();
     data.windows[0].used = 2;

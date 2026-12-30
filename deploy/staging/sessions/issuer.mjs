@@ -16,6 +16,14 @@ const reads = ['consultation:read', 'opinion:read', 'case:read', 'call:read'];
 const workspaceScope = [baseScope, ...reads].join(' ');
 const writes = ['create:support-tickets', 'update:support-tickets'];
 const mutationScope = [workspaceScope, ...writes].join(' ');
+const submissions = [
+  'consultation:create',
+  'opinion:create',
+  'opinion:update',
+  'case:create',
+  'call:create',
+];
+const submissionScope = [mutationScope, ...submissions].join(' ');
 // Only the internal browser harness can submit the synthetic identity selection.
 const people = new Set([
   'pilot',
@@ -63,7 +71,9 @@ createServer(async (req, res) => {
       q.get('redirect_uri') !== callback ||
       q.get('audience') !== 'urn:target-firm:api' ||
       q.get('response_type') !== 'code' ||
-      ![baseScope, workspaceScope, mutationScope].includes(q.get('scope')) ||
+      ![baseScope, workspaceScope, mutationScope, submissionScope].includes(
+        q.get('scope'),
+      ) ||
       q.get('prompt') !== 'login' ||
       q.get('max_age') !== '0' ||
       q.get('code_challenge_method') !== 'S256' ||
@@ -144,7 +154,7 @@ createServer(async (req, res) => {
   const email =
     (account === 'same-email' ? 'pilot' : account) + '@example.invalid';
   const customer =
-    [workspaceScope, mutationScope].includes(issued?.scope) &&
+    [workspaceScope, mutationScope, submissionScope].includes(issued?.scope) &&
     ['pilot', 'second'].includes(person);
   send({
     token_type: 'Bearer',
@@ -168,7 +178,11 @@ createServer(async (req, res) => {
             ? [
                 grant,
                 ...reads,
-                ...(issued.scope === mutationScope ? writes : []),
+                ...(issued.scope === submissionScope
+                  ? [...writes, ...submissions]
+                  : issued.scope === mutationScope
+                    ? writes
+                    : []),
               ]
             : [grant],
       'https://exoln.com/roles': customer

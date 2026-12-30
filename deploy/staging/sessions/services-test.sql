@@ -18,16 +18,25 @@ INSERT INTO "CallRequest"(id,"subscriberId","requestNumber",purpose,"updatedAt",
  SELECT gen_random_uuid(),id,username||'-CALL','PRIVATE-BODY',now(),now()+interval '1 day','PRIVATE-BODY' FROM "User";
 INSERT INTO "Membership"(id,"userId","tierId",lifecycle,"startDate","endDate","updatedAt")
  SELECT 'plan',id,7001,'active',now()-interval '1 day',now()+interval '29 days',now() FROM "User" WHERE username='pilot';
+\if :{?submissions}
+\set pilot_terms '[{"serviceId":"consultation","code":"CONSULTATION","monthly":2,"annual":24},{"serviceId":"call","code":"CALL_REQUEST","monthly":60,"annual":120},{"serviceId":"opinion","code":"LEGAL_OPINION","monthly":2,"annual":2},{"serviceId":"case","code":"LITIGATION","monthly":null,"annual":null}]'
+\set minute_limit 60
+\set annual_limit 120
+\else
+\set pilot_terms '[{"serviceId":"consultation","code":"CONSULTATION","monthly":2,"annual":24},{"serviceId":"call","code":"CALL_REQUEST","monthly":null,"annual":null}]'
+\set minute_limit null
+\set annual_limit null
+\endif
 INSERT INTO "MembershipPurchase"(id,"membershipId","userId","requestKey",operation,source,state,"tierId","tierName","billingCycle",currency,"amountMinor",terms,revision,"expiresAt","updatedAt")
  SELECT 'purchase',id,"userId",'test','activate','free','applied',7001,'Pilot plan','monthly','EGP',0,
- '[{"serviceId":"consultation","code":"CONSULTATION","monthly":2,"annual":24},{"serviceId":"call","code":"CALL_REQUEST","monthly":null,"annual":null}]',0,now(),now()
+ :'pilot_terms',0,now(),now()
  FROM "Membership" WHERE id='plan';
 INSERT INTO "MembershipEntitlement"(id,"purchaseId",source) VALUES('grant','purchase','free');
 INSERT INTO "MembershipPeriod"(id,"membershipId","entitlementId","startsAt","endsAt","anchorDay")
  SELECT 'period',id,'grant',"startDate","endDate",1 FROM "Membership" WHERE id='plan';
 INSERT INTO "MembershipQuotaWindow"(id,"periodId","serviceId",code,"startsAt","endsAt",monthly,annual,used)
  SELECT 'finite',id,'consultation','CONSULTATION',"startsAt","endsAt",2,24,1 FROM "MembershipPeriod"
- UNION ALL SELECT 'minutes',id,'call','CALL_REQUEST',"startsAt","endsAt",null,null,10 FROM "MembershipPeriod";
+ UNION ALL SELECT 'minutes',id,'call','CALL_REQUEST',"startsAt","endsAt",:minute_limit,:annual_limit,10 FROM "MembershipPeriod";
 COMMIT;
 
 BEGIN;
