@@ -2,8 +2,10 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
+import { alerts } from './monitor.mjs';
 
 const onboarding = process.argv[2] === '--onboarding';
 const browser = onboarding || process.argv[2] === '--browser';
@@ -15,7 +17,7 @@ if (process.argv.length !== (browser ? 4 : 2))
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const hex = () => randomBytes(32).toString('hex');
 const project =
-  (onboarding ? 'tf7g-' : browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
+  (onboarding ? 'tf7h-' : browser ? 'tf7f-' : 'tf7e-') + hex().slice(0, 16);
 const settings = {
   STAGING_IMAGE: 'target-firm-api:phase7e-local',
   POSTGRES_PASSWORD: hex(),
@@ -24,10 +26,12 @@ const settings = {
   SESSION_CLIENT_ID: hex().slice(0, 32),
   SESSION_CLIENT_SECRET: hex(),
   SESSION_BFF_KEY: hex(),
-  LOCAL_OTP_SECRET: hex(),
+  ...(onboarding ? { LOCAL_OTP_SECRET: hex() } : {}),
 };
 const env = { ...process.env, ...settings, COMPOSE_DISABLE_ENV_FILE: '1' };
 env.TARGET_ONBOARDING_MODE = onboarding ? 'local' : 'disabled';
+env.TARGET_OTP_PROVIDER = onboarding ? 'local' : 'disabled';
+if (!onboarding) delete env.LOCAL_OTP_SECRET;
 env.ENABLE_ENROLLMENT = String(onboarding);
 for (const k of [
   'COMPOSE_FILE',
@@ -39,7 +43,10 @@ for (const k of [
 const clean = (text) =>
   Object.values(settings)
     .reduce((s, k) => s.replaceAll(k, '[redacted]'), text)
-    .replace(/DETAIL:.*|(?:ob|tf)1_[\w-]+|fixture\.[\w.-]+/g, '[redacted]');
+    .replace(
+      /DETAIL:.*|[a-f0-9]{64}|(?:ob|tf)1_[\w-]+|fixture\.[\w.-]+/g,
+      '[redacted]',
+    );
 function run(cmd, args, input) {
   const r = spawnSync(cmd, args, {
     env,
@@ -238,11 +245,73 @@ try {
   dc('start', 'db');
   // Restore the isolated database before checking the original public preview.
   dc('up', '--no-deps', '--wait', '--wait-timeout', '45', 'db', 'api');
+  if (onboarding) {
+    dc(
+      'exec',
+      '-T',
+      'db',
+      'sh',
+      '-ec',
+      'pg_dump -U postgres -Fc -d target_staging -f /tmp/test.dump && createdb -U postgres restore_test && pg_restore --exit-on-error -U postgres -d restore_test /tmp/test.dump',
+    );
+    assert.equal(
+      dc(
+        'exec',
+        '-T',
+        'db',
+        'psql',
+        '-XAtq',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-U',
+        'postgres',
+        '-d',
+        'restore_test',
+        '-c',
+        'SELECT count(*) FROM enrollment.decision; SET ROLE session_runtime; SELECT session_guard.ready() AND enrollment.ready()',
+      ).trim(),
+      '2\nt',
+    );
+    console.log('7H restored review history and database permissions');
+    const health = JSON.parse(
+      sql(
+        'SET ROLE enrollment_operator; SELECT row_to_json(h) FROM enrollment.health h',
+      ),
+    );
+    const expiry = dc(
+      'run',
+      '--rm',
+      '--no-deps',
+      'probe',
+      'openssl',
+      'x509',
+      '-in',
+      '/worker/worker.crt',
+      '-enddate',
+      '-noout',
+    )
+      .trim()
+      .split('=')[1];
+    const summary = alerts(logs('private').split('\n'), health, expiry);
+    assert.ok(
+      summary.alerts.includes('role_mismatch') &&
+        summary.alerts.includes('certificate_critical'),
+    );
+    console.log('7H aggregate monitor', summary);
+    dc('stop', '--timeout', '3', 'private');
+    dc('run', '--rm', '--no-deps', 'rotate');
+    // Starting dependencies again would reissue every certificate and re-run seed.sql.
+    dc('up', '--no-deps', '--no-recreate', '--wait', 'private');
+    console.log(dc(...probe, 'rotated').trim());
+    dc('stop', '--timeout', '3', 'private', 'sessions');
+    sql(readFileSync(new URL('./rollback-test.sql', import.meta.url), 'utf8'));
+    console.log('7H emergency revocation and retention checks passed');
+  }
   const audit = logs('sessions', 'private', 'relay');
   for (const marker of [
     settings.SESSION_BFF_KEY,
     settings.SESSION_CLIENT_SECRET,
-    settings.LOCAL_OTP_SECRET,
+    ...(onboarding ? [settings.LOCAL_OTP_SECRET] : []),
     'ob1_',
     'newcomer@example.invalid',
     'untrusted-cookie',

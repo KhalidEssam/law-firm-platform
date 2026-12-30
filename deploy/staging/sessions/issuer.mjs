@@ -21,6 +21,7 @@ const people = new Set([
   'approved',
   'declined',
   'staff',
+  'staff-no-mfa',
   'unverified',
   'linked',
   'no-mfa',
@@ -130,7 +131,9 @@ createServer(async (req, res) => {
         ? 'pilot'
         : person === 'approved'
           ? 'newcomer'
-          : person;
+          : person === 'staff-no-mfa'
+            ? 'staff'
+            : person;
   const email =
     (account === 'same-email' ? 'pilot' : account) + '@example.invalid';
   send({
@@ -138,7 +141,7 @@ createServer(async (req, res) => {
     expires_in: 3600,
     id_token: sign(client, {
       nonce: person === 'bad-nonce' ? 'wrong' : nonce,
-      ...(person === 'linked'
+      ...(person === 'linked' || person === 'staff'
         ? { 'https://exoln.com/mfa_at': Math.floor(Date.now() / 1000) }
         : {}),
       email,
@@ -150,7 +153,7 @@ createServer(async (req, res) => {
       scope: 'openid email ' + grant,
       permissions: person === 'newcomer' ? [] : [grant],
       'https://exoln.com/roles':
-        person === 'newcomer' ? [] : [person === 'staff' ? 'admin' : 'user'],
+        person === 'newcomer' ? [] : [account === 'staff' ? 'admin' : 'user'],
       'https://exoln.com/email': email,
       'https://exoln.com/email_verified': person !== 'unverified',
     }),

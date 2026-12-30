@@ -98,6 +98,9 @@ export class ApplicationSessions {
   checkCaller(key: unknown) {
     requireBff(key, this.config.bffKey);
   }
+  async sharedLimit(operation: string, client: unknown) {
+    if (this.onboarding) await this.onboarding.sharedLimit(operation, client);
+  }
   async begin(enroll = false) {
     if (enroll && !this.onboarding) throw new ForbiddenException();
     const state = secret(),

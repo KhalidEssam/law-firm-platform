@@ -5,6 +5,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 const template = new URL('./hosted-plan.example.json', import.meta.url);
 export const example = JSON.parse(readFileSync(template, 'utf8'));
+const evidence = [
+  'tenantOwnershipVerified',
+  'signedMfaVerified',
+  'issuerClaimsVerified',
+  'reviewerIsolationVerified',
+  'restoreVerified',
+  'rollbackVerified',
+  'gatewayBindingVerified',
+  'monitoringVerified',
+  'certificateRotationVerified',
+];
 
 export function blockers(plan, now = Date.now()) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return ['plan'];
@@ -17,11 +28,11 @@ export function blockers(plan, now = Date.now()) {
     Object.keys(plan).every((k) => Object.hasOwn(example, k)),
   );
   const variable = new Set([
+    ...evidence,
+    'verifiedAt',
     'sessionClientId',
     'nativeVerifierId',
     'actionClientId',
-    'tenantOwnershipVerified',
-    'signedMfaVerified',
     'certificateId',
     'certificateExpiry',
     'clientSecretRef',
@@ -30,8 +41,16 @@ export function blockers(plan, now = Date.now()) {
   ]);
   for (const [k, v] of Object.entries(example))
     if (!variable.has(k)) requireField(k, isDeepStrictEqual(plan[k], v));
-  for (const k of ['tenantOwnershipVerified', 'signedMfaVerified'])
-    requireField(k, plan[k] === true);
+  for (const k of evidence) requireField(k, plan[k] === true);
+  const verified =
+    typeof plan.verifiedAt === 'string' ? Date.parse(plan.verifiedAt) : NaN;
+  requireField(
+    'verifiedAt',
+    Number.isFinite(verified) &&
+      verified <= now &&
+      now - verified <= 86400000 &&
+      new Date(verified).toISOString() === plan.verifiedAt,
+  );
   const known = [
     'wnhANeyKCqSEBZQKOtcBmW7wP8v24SOk',
     'Z2eMkRcVxVeIfajZJnukNM6f4igwicB2',

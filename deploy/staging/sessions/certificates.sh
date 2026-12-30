@@ -14,10 +14,13 @@ leaf() {
 }
 root servers
 root clients
+root replacement
 root other
 leaf servers sessions-staging.rwaq.app /ingress/server serverAuth 1
 leaf servers target-firm-staging.eu.auth0.com /relay/server serverAuth 1
 leaf clients worker /worker/worker clientAuth 1
+leaf replacement replacement /worker/replacement clientAuth 1
+cp replacement.crt /ingress/next.crt
 leaf clients expired /worker/expired clientAuth -1
 leaf other stranger /worker/other clientAuth 1
 cp clients.crt /ingress/

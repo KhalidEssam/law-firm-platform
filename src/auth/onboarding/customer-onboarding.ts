@@ -9,7 +9,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { createHmac, randomInt } from 'node:crypto';
-import { writeFile, unlink } from 'node:fs/promises';
+import { OtpDelivery } from './otp-delivery';
 import type { IncomingHttpHeaders } from 'node:http';
 import { isEmail } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -48,37 +48,28 @@ export function normalizeMobile(input: string) {
   return phone;
 }
 
-// The local Docker image mounts /tmp in memory. Only the external test
-// operator can inspect this inbox. No delivery endpoint or provider fallback.
-@Injectable()
-export class LocalOtpDelivery {
-  async deliver(phone: string, code: string) {
-    const path = '/tmp/onboarding-' + digest(phone);
-    await writeFile(path, code, { mode: 0o600, flag: 'w' });
-    const generation = secret();
-    this.sent.set(path, generation);
-    setTimeout(() => {
-      if (this.sent.get(path) === generation) {
-        this.sent.delete(path);
-        void unlink(path).catch(() => undefined);
-      }
-    }, 5 * minute).unref();
-  }
-  private readonly sent = new Map<string, string>();
-}
-
 @Injectable()
 export class CustomerOnboarding implements OnModuleInit {
   constructor(
     private readonly db: PrismaService,
-    private readonly delivery: LocalOtpDelivery,
+    private readonly delivery: OtpDelivery,
   ) {}
   async onModuleInit() {
     const [row] = await this.db.$queryRaw<
       { ok: boolean }[]
     >`SELECT enrollment.ready() AS ok`;
-    if (!row?.ok)
+    if (!row?.ok || !(await this.delivery.ready()))
       throw new Error('Local onboarding database permissions required');
+  }
+  async sharedLimit(operation: string, client: unknown) {
+    if (typeof client !== 'string' || !/^[a-f0-9]{64}$/.test(client))
+      throw new UnauthorizedException();
+    const [row] = await this.db.$queryRaw<
+      { ok: boolean }[]
+    >`SELECT enrollment.traffic(${operation},${client}) AS ok`.catch(() => {
+      throw new ServiceUnavailableException('Session control unavailable');
+    });
+    if (!row?.ok) throw new HttpException('Try later', 429);
   }
   async open(
     identity: VerifiedIdentity,
@@ -193,7 +184,22 @@ export class CustomerOnboarding implements OnModuleInit {
     if (result.state === 'conflict')
       throw new ConflictException('Review required');
     if (op === 'cancel') return;
-    if (delivery) await this.delivery.deliver(delivery.phone, delivery.code);
+    if (delivery) {
+      try {
+        await this.delivery.deliver(delivery.phone, delivery.code);
+      } catch {
+        // Never clear a newer challenge after a late provider error.
+        await this.db
+          .$queryRaw`SELECT enrollment.failed_delivery(${bound(next, browser)})`.catch(
+          () => {
+            throw new ServiceUnavailableException(
+              'Delivery recovery unavailable',
+            );
+          },
+        );
+        throw new ServiceUnavailableException('Delivery unavailable');
+      }
+    }
     return {
       state: result.state,
       ending: result.ending,

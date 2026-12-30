@@ -52,6 +52,58 @@ function control(name, sql, dc) {
   else throw new Error('Unknown rehearsal operation');
 }
 
+// Local operator simulation. The reviewer cookie never leaves the browser process.
+// Only a strict digest crosses the pipe, never log the SQL or its arguments.
+function decision(sql, approve, proof) {
+  assert.ok(typeof proof === 'string' && /^[0-9a-f]{64}$/.test(proof));
+  const sub = approve ? 'auth0|newcomer' : 'auth0|declined';
+  const reason = approve ? 'verified' : 'policy';
+  const reviewer = 'SET LOCAL ROLE enrollment_reviewer;';
+  const decide = `SELECT enrollment.review('${sub}',${approve},'${reason}','${proof}');`;
+  for (const revoke of [
+    'UPDATE enrollment.reviewer SET enabled=false',
+    'UPDATE "ApplicationSession" SET "mfaAt"=now()-interval \'6 minutes\' WHERE subject=\'auth0|staff\'',
+    'UPDATE "UserRole" SET "deletedAt"=now() WHERE "userId" IN (SELECT uid FROM enrollment.reviewer)',
+    `UPDATE "User" SET email=upper((SELECT email FROM enrollment.flow WHERE subject='${sub}')) WHERE username='staff'`,
+    `UPDATE enrollment.flow SET uid=(SELECT uid FROM enrollment.reviewer) WHERE subject='${sub}'`,
+  ])
+    assert.equal(
+      sql('BEGIN;' + revoke + ';' + reviewer + decide + 'ROLLBACK;'),
+      'f',
+    );
+  assert.equal(
+    sql(`BEGIN;${reviewer}
+ SELECT count(*) FROM enrollment.review_queue('${proof}');
+ SELECT enrollment.review('${sub}',${approve},'bogus','${proof}');
+ ${decide}${decide}COMMIT;`),
+    '1\nf\nt\nf',
+  );
+  if (approve) {
+    const report = (roles) =>
+      `SELECT enrollment.confirm_grants('${sub}','https://target-firm-staging.eu.auth0.com/',${roles});`;
+    assert.equal(
+      sql(`SET ROLE enrollment_reconciler;
+   ${report("ARRAY['admin']")}${report('ARRAY[]::text[]')}
+   SELECT failures FROM enrollment.outstanding;`),
+      'f\nf\n2',
+    );
+    assert.equal(
+      sql(
+        `SELECT "profileStatus" FROM "User" WHERE email='newcomer@example.invalid'`,
+      ),
+      'pending',
+    );
+    const success = report("ARRAY['user']");
+    assert.equal(
+      sql('SET ROLE enrollment_reconciler;' + success + success),
+      't\nf',
+    );
+  }
+  console.log(
+    '7H MFA reviewer, revoked privileges and duplicate decisions verified',
+  );
+}
+
 export async function browserRun({
   webPath,
   files,
@@ -80,9 +132,12 @@ export async function browserRun({
     );
     for (const query of [
       'SELECT * FROM enrollment.flow',
-      'SELECT * FROM enrollment.review_queue',
+      "SELECT * FROM enrollment.review_queue('denied')",
+      "SELECT enrollment.confirm_grants('fake','fake',ARRAY['user'])",
+      'SELECT enrollment.emergency_stop()',
+      'SELECT * FROM enrollment.decision',
       'SET ROLE enrollment_reviewer',
-      "SELECT enrollment.review('auth0|pending',true)",
+      "SELECT enrollment.review('auth0|pending',true,'verified','invalid')",
       'INSERT INTO "UserRole" DEFAULT VALUES',
     ]) {
       assert.throws(
@@ -95,6 +150,7 @@ export async function browserRun({
         /permission denied|must be/i,
       );
     }
+    sql(readFileSync(new URL('./reviewer-test.sql', import.meta.url), 'utf8'));
     console.log(
       '7G onboarding transaction, expiry, lockout and privilege checks passed',
     );
@@ -132,13 +188,13 @@ export async function browserRun({
         /ob1_|tf1_|[?&](code|state)=|PRIVATE-BODY|@example.invalid/.test(line)
       )
         sensitive = true;
-      else if (/^7[FG] [\w .,:()/-]+$/.test(line)) console.log(line);
+      else if (/^7[FGH] [\w .,:()/-]+$/.test(line)) console.log(line);
     });
   }
   let timeout;
   try {
     await new Promise((done, fail) => {
-      timeout = setTimeout(() => fail(new Error('Browser timeout')), 420000);
+      timeout = setTimeout(() => fail(new Error('Browser timeout')), 540000);
       child.on('error', fail);
       bridge.on('error', fail);
       bridge.stdin.on('error', fail);
@@ -168,20 +224,7 @@ export async function browserRun({
               return;
             }
             if (onboarding && ['approve', 'reject'].includes(msg.control)) {
-              assert.equal(
-                sql(
-                  'SET ROLE enrollment_reviewer; SELECT count(*) FROM enrollment.review_queue',
-                ),
-                '1',
-              );
-              const review =
-                msg.control === 'approve'
-                  ? "SELECT enrollment.review('auth0|newcomer',true);"
-                  : "SELECT enrollment.review('auth0|declined',false);";
-              assert.equal(
-                sql('SET ROLE enrollment_reviewer; ' + review + review),
-                't\nf',
-              );
+              decision(sql, msg.control === 'approve', msg.reviewer);
               child.send({ id: msg.id, status: 204 });
               return;
             }
@@ -195,10 +238,10 @@ export async function browserRun({
       });
     });
     assert.ok(!sensitive, 'Web log privacy');
-    assert.equal(sql('SELECT count(*) FROM "User"'), onboarding ? '8' : '6');
+    assert.equal(sql('SELECT count(*) FROM "User"'), onboarding ? '9' : '6');
     assert.equal(
       sql('SELECT count(*) FROM "UserIdentity"'),
-      onboarding ? '8' : '6',
+      onboarding ? '9' : '6',
     );
     if (onboarding) {
       assert.equal(

@@ -82,6 +82,17 @@ async function login() {
   return token;
 }
 async function main() {
+  if (process.argv[2] === 'rotated') {
+    await check('GET', S + '/current', 401, { cert: 'replacement' });
+    await assert.rejects(
+      send('GET', S + '/current'),
+      /certificate|tls|ssl|alert|socket hang up/i,
+    );
+    console.log(
+      'Replacement certificate trusted and retired certificate rejected',
+    );
+    return;
+  }
   if (process.argv[2] === 'offline') {
     const { location, browser } = await start();
     const state = new URL(location).searchParams.get('state');

@@ -6,6 +6,11 @@ identity-only. Public staging remains anonymous. The earlier
 [Phase 7F journey](AUTH0_PHASE_7F.md) and default NestJS routes remain available
 independently.
 
+The [Phase 7H rehearsal](AUTH0_PHASE_7H.md) now runs these same customer
+journeys with a fresh MFA reviewer and a separate role reconciliation step.
+The former direct review function has been retired. Use the 7H operator
+instructions and deployment flags for current checkouts.
+
 ## Repeat the exercise
 
 Use Node 22, Edge, Docker Desktop with Linux containers and a separate web
@@ -32,7 +37,7 @@ npm.cmd run test:ownership:postgres
 ```
 
 The [runner](../deploy/staging/sessions/rehearse.mjs) creates a random
-`tf7g-` project. Only the rehearsal supplies the isolated session settings,
+`tf7h-` project. Only the rehearsal supplies the isolated session settings,
 `TARGET_ONBOARDING_MODE=local`, bootstrap switch and random OTP key.
 [Enrollment SQL](../deploy/staging/sessions/enrollment.sql) runs after the
 synthetic seed. It is deliberately outside the normal Prisma migrations.
@@ -86,6 +91,8 @@ project, networks and volumes and checks for leftovers. Repeating with
    review function among the application roles. It locks ownership, checks
    the pending state and verified data again, records the decision and
    invalidates the onboarding credential. Rejection deactivates the account.
+   In 7H approval creates a pending reconciliation request. Activation
+   follows independent confirmation of the exact baseline provider grant.
    Approval does not issue a session. A new login must present the matching
    provider role. The synthetic issuer simulates the reviewed grant. This
    exercise makes no Management API writes.

@@ -5,7 +5,37 @@ import { auth0Config } from '../../config/auth0';
 // Decide once, before Nest builds the module graph. No runtime downgrade.
 export const sessionMode = process.env.TARGET_SESSION_MODE === 'isolated';
 export const enrollmentMode = process.env.TARGET_ONBOARDING_MODE === 'local';
+// Hosted is an offline plan only. No combination of runtime flags enables it.
+export function deploymentMode(env: NodeJS.ProcessEnv) {
+  const mode = env.TARGET_DEPLOYMENT_MODE ?? 'disabled';
+  const sessions = env.TARGET_SESSION_MODE ?? 'disabled';
+  const onboarding = env.TARGET_ONBOARDING_MODE ?? 'disabled';
+  if (
+    ![
+      'disabled',
+      'public-preview',
+      'local-isolated',
+      'hosted-isolated',
+    ].includes(mode) ||
+    mode === 'hosted-isolated' ||
+    sessions !== (mode === 'local-isolated' ? 'isolated' : 'disabled') ||
+    !['local', 'disabled'].includes(onboarding) ||
+    (onboarding === 'local' && mode !== 'local-isolated') ||
+    (onboarding === 'disabled' && !!env.LOCAL_OTP_SECRET) ||
+    (env.TARGET_OTP_PROVIDER ?? 'disabled') !==
+      (onboarding === 'local' ? 'local' : 'disabled') ||
+    (mode === 'local-isolated' && env.PUBLIC_CATALOG_PREVIEW === 'true') ||
+    (mode === 'public-preview' &&
+      (env.AUTH0_ROLE_WRITES_ENABLED === 'true' ||
+        env.SCHEDULED_JOBS_ENABLED === 'true'))
+  )
+    throw new Error(
+      'Inconsistent deployment mode or hosted activation disabled',
+    );
+  return mode;
+}
 export function assertSessionMode() {
+  deploymentMode(process.env);
   const mode = process.env.TARGET_SESSION_MODE;
   const enrollment = process.env.TARGET_ONBOARDING_MODE ?? 'disabled';
   if (

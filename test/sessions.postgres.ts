@@ -1,5 +1,6 @@
 // A separate process is essential. The flag controls Nest's module graph at import time.
 process.env.TARGET_SESSION_MODE = 'isolated';
+process.env.TARGET_DEPLOYMENT_MODE = 'local-isolated';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';

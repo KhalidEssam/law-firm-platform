@@ -54,6 +54,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
           'enrollment:' + handler.name,
           request.headers['x-session-client'],
         );
+        await this.sessions.sharedLimit(
+          'enrollment:' + handler.name,
+          request.headers['x-session-client'],
+        );
         // Each operation authenticates and consumes the restricted credential
         // under the same database lock as its state transition.
         return true;
@@ -63,11 +67,17 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       )?.[1];
       if (sessionRoute || token) {
         this.sessions.checkCaller(request.headers['x-session-bff']);
-        if (sessionRoute)
+        if (sessionRoute) {
           this.traffic.client(
             handler.name,
             request.headers['x-session-client'],
           );
+          if (enrollmentMode)
+            await this.sessions.sharedLimit(
+              handler.name,
+              request.headers['x-session-client'],
+            );
+        }
         if (
           sessionRoute &&
           (handler === SessionsController.prototype.start ||

@@ -58,7 +58,9 @@
   locally with a synthetic issuer. Hosted verification remains open.
 - [ ] **7G.** [Customer onboarding and provisioning](AUTH0_PHASE_7G.md)
   runs only with the local simulator. Keep open for isolated hosted verification.
-- [ ] **7H–7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
+- [ ] **7H.** [Hosted readiness and operational controls](AUTH0_PHASE_7H.md)
+  are available locally. The hosted profile remains blocked pending isolated verification.
+- [ ] **7I.** Resolve the [Phase 6 hosted verification](AUTH0_PHASE_6.md)
   prerequisite before registering isolated callback and logout URLs or
   activating API sessions. Keep account provisioning, mobile verification,
   management writes, payments and private resources disabled on this preview.
