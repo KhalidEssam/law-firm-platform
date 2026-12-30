@@ -14,5 +14,7 @@ END $$;
 \ir migrations/customer-read.sql
 \ir migrations/customer-services.sql
 \ir migrations/customer-services.sql
+\ir migrations/customer-records.sql
+\ir migrations/customer-records.sql
 \endif
 \endif

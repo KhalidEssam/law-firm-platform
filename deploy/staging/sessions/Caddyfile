@@ -63,7 +63,7 @@ https://sessions-staging.rwaq.app {
     @customer {
         vars workspace read-only
         method GET
-        vars_regexp customer {http.request.orig_uri} "^/customer/(dashboard|profile|membership|quotas|(consultations|opinions|cases|calls)([?]page=[1-9][0-9]{0,3}|/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$"
+        vars_regexp customer {http.request.orig_uri} "^/customer/(dashboard|profile|membership|quotas|(consultations|opinions|cases|calls|documents|invoices|transactions|refunds|disputes|notifications|tickets)([?]page=[1-9][0-9]{0,3}|/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?)$"
     }
     @progress {
         vars enrollment local

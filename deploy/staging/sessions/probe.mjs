@@ -251,6 +251,10 @@ async function main() {
       profile: true,
       editProfile: false,
       membership: true,
+      documents: true,
+      billing: true,
+      tickets: true,
+      notifications: true,
       quotas: true,
       consultations: false,
       opinions: false,
@@ -288,6 +292,35 @@ async function main() {
         workspace ? 403 : 404,
         { token },
       );
+  }
+  for (const area of [
+    'documents',
+    'invoices',
+    'transactions',
+    'refunds',
+    'disputes',
+    'notifications',
+    'tickets',
+  ]) {
+    const path = '/customer/' + area;
+    const detail = path + '/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    for (const p of [path, detail]) {
+      await check('GET', p, workspace ? 401 : 404);
+      await check('GET', p, workspace ? 401 : 404, { token: restricted });
+      await check('POST', p, 404, { token });
+      await check('DELETE', p, 404, { token });
+      await check('GET', p + '?userId=second', 404, { token });
+    }
+    for (const suffix of [
+      '?page=0',
+      '?page=1&page=2',
+      '?page=10000',
+      '/bad',
+      '/',
+    ])
+      await check('GET', path + suffix, 404, { token });
+    await check('GET', detail, 404, { token });
+    await check('GET', path + '?page=2', workspace ? 200 : 404, { token });
   }
   const rows = await check('GET', S + '/current/tickets', 200, { token });
   assert.equal(rows.length, 1);

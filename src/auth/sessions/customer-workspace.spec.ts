@@ -92,6 +92,10 @@ describe('Phase 7I-A customer policy', () => {
       dashboard: true,
       profile: true,
       membership: true,
+      documents: true,
+      billing: true,
+      tickets: false,
+      notifications: true,
       quotas: true,
       consultations: false,
       opinions: false,
@@ -217,5 +221,135 @@ describe('Phase 7I-A customer policy', () => {
         true,
       ),
     ).rejects.toMatchObject({ status: 404 });
+  });
+  describe('Phase 7I-C customer records', () => {
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const req = {
+      ...request,
+      user: { ...actor, permissions: ['read:support-tickets'] },
+    };
+    const sections = [
+      'documents',
+      'invoices',
+      'transactions',
+      'refunds',
+      'disputes',
+      'notifications',
+      'tickets',
+    ] as const;
+    it.each(sections)(
+      'binds %s page and detail reads to this credential',
+      async (section) => {
+        const item = { section, id };
+        const data = { items: [item], totals: [], unread: null };
+        query
+          .mockResolvedValueOnce([
+            { data: { ...data, items: Array(11).fill(item) } },
+          ])
+          .mockResolvedValueOnce([{ data }]);
+        const url = '/customer/' + section;
+        const page = await workspace.records(
+          { ...req, originalUrl: url + '?page=2' },
+          section,
+        );
+        expect(page).toMatchObject({ page: 2, hasMore: true });
+        expect('items' in page && page.items).toHaveLength(10);
+        expect(query).toHaveBeenCalledWith(
+          expect.anything(),
+          'session',
+          'self',
+          digest(token),
+          section,
+          null,
+          2,
+        );
+        await expect(
+          workspace.records(
+            { ...req, originalUrl: url + '/' + id },
+            section,
+            true,
+          ),
+        ).resolves.toEqual(item);
+        expect(query).toHaveBeenCalledWith(
+          expect.anything(),
+          'session',
+          'self',
+          digest(token),
+          section,
+          id,
+          1,
+        );
+      },
+    );
+    it.each(sections)(
+      'denies selectors, writes and revoked %s access',
+      async (section) => {
+        const url = '/customer/' + section;
+        for (const originalUrl of [
+          url + '?userId=other',
+          url + '?page=2&page=3',
+          url + '?page=0',
+          url + '?page=10000',
+          url + '/bad',
+        ])
+          await expect(
+            workspace.records({ ...req, originalUrl }, section),
+          ).rejects.toMatchObject({ status: 400 });
+        await expect(
+          workspace.records(
+            { ...req, originalUrl: url, method: 'POST' },
+            section,
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(query).not.toHaveBeenCalled();
+        query
+          .mockResolvedValueOnce([{ data: null }])
+          .mockResolvedValueOnce([{ data: { items: [] } }]);
+        await expect(
+          workspace.records({ ...req, originalUrl: url }, section),
+        ).rejects.toMatchObject({ status: 403 });
+        await expect(
+          workspace.records(
+            { ...req, originalUrl: url + '/' + id },
+            section,
+            true,
+          ),
+        ).rejects.toMatchObject({ status: 404 });
+      },
+    );
+    it('denies support without the delegated grant and rejects privileged identities', async () => {
+      await expect(
+        workspace.records(
+          { ...request, originalUrl: '/customer/tickets' },
+          'tickets',
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        workspace.records(
+          {
+            ...req,
+            user: { ...actor, roles: ['user', 'admin'] },
+            originalUrl: '/customer/documents',
+          },
+          'documents',
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(query).not.toHaveBeenCalled();
+    });
+    it('fails closed on unexpected record types and database errors', async () => {
+      const r = { ...req, originalUrl: '/customer/notifications' };
+      query
+        .mockResolvedValueOnce([
+          { data: { items: [{ id, section: 'transactions' }] } },
+        ])
+        .mockRejectedValueOnce(new Error('private'));
+      for (let i = 0; i < 2; i++)
+        await expect(
+          workspace.records(r, 'notifications'),
+        ).rejects.toMatchObject({
+          status: 503,
+          message: 'Customer workspace unavailable',
+        });
+    });
   });
 });

@@ -1,6 +1,6 @@
 # Auth0 Phase 7I · Authenticated customer workspaces
 
-**Open.** Milestones 7I-A and 7I-B are local only. The hosted
+**Open.** Milestones 7I-A through 7I-C are local only. The hosted
 preview remains anonymous and live login remains identity-only. No Auth0
 roles, scopes, clients, callbacks, Actions or deployment settings changed.
 
@@ -121,6 +121,82 @@ This matters when a customer has two roles. A subscriber may hold
   document operation was enabled. FIN-01 through FIN-05, AUTH-04, CASE-02,
   CASE-03, CALL-01, CALL-02 and the outstanding membership findings stay open.
 
+## 7I-C · Customer records and communications
+
+The isolated workspace adds 14 GET handlers in seven pairs. Each Next.js
+list has a corresponding `/[id]` page. Each private API list has a
+corresponding `/:id` route. The billing overview at `/session/billing`
+combines the four financial collections without another API endpoint.
+
+| Next.js path | Private list | Additional visibility rule |
+| --- | --- | --- |
+| `/session/documents` | `/customer/documents` | Standalone uploader or authorized parent and permitted audience |
+| `/session/billing/invoices` | `/customer/invoices` | Invoice belongs to the customer's membership |
+| `/session/billing/transactions` | `/customer/transactions` | Own ledger entries with a matched refund for refund credits |
+| `/session/billing/refunds` | `/customer/refunds` | Own source, intent, attempt, settlement and original charge. Processed refunds require the matching confirmed credit |
+| `/session/billing/disputes` | `/customer/disputes` | Own dispute and exactly one current, owned matter |
+| `/session/notifications` | `/customer/notifications` | Own recipient record. Independently authorize every related destination |
+| `/session/tickets` | `/customer/tickets` | Own ticket and signed, current `read:support-tickets` grant on the user role |
+
+### How the checks work
+
+1. The [Nest workspace](../src/auth/sessions/customer-workspace.ts) applies the
+   7I-A customer policy without requiring current membership. No new role,
+   login scope or grant is issued. The existing session ticket summary
+   endpoint remains available for the earlier pilot.
+2. [Caddy](../deploy/staging/sessions/Caddyfile) accepts the exact private
+   GET routes, canonical UUID v4 details and the same bounded list pages
+   as 7I-B. Nest rejects selectors, duplicate page values and bodies.
+   Missing and foreign records have a common 404. Denied sections return 403.
+3. The [local migration](../deploy/staging/sessions/migrations/customer-records.sql)
+   gives the non-login reader selected columns. Only the credential-bound
+   records function and its readiness check gain runtime execution grants.
+   The function rechecks the identity, session, emergency switch and
+   current grants in the same snapshot as its owner-scoped queries.
+4. Next.js validates section, page, ID and strict field schemas on the
+   server. The English and Arabic dashboard exposes links and an unread
+   count. Document names, amounts, complaints and message contents stay off
+   the dashboard. Lists show up to ten records. Pages are private, use
+   no-store and disable link prefetch.
+
+### Data boundaries
+
+- **Documents.** Only active private metadata is eligible. Exclude unknown
+  review state, contradictory parents, general service uploads and stale
+  audience fields. Consultations require current access. Opinions require
+  an explicit workflow and allow evidence plus completed deliverables.
+  Litigation permits evidence and delivered files. Tickets permit evidence
+  and released files. No object keys, storage URLs, checksums, signed links,
+  download grants, reviews or file bytes are returned.
+- **Billing.** Exact minor amounts are serialized as strings and formatted
+  with integer arithmetic. Group outstanding invoices, gross service and
+  subscription charges and confirmed refunds separately by currency. Do
+  not subtract credits twice. A missing amount makes its group unavailable.
+  Mismatched refund sources and unsupported legacy refunds are withheld.
+  No payment method, gateway metadata, evidence, staff note or payment
+  operation is included.
+- **Notifications.** The database authorizes the related record again
+  before exposing a typed link. Unsupported and foreign targets have no
+  link. The shared notification constraint has no support-ticket kind.
+  The isolated operator-owned `customer_private.notice_release` table can
+  supply reviewed English and Arabic plain text for an otherwise unlinked
+  notice and an optional explicit ticket reference. Only a matching recipient
+  can see that text on the detail page. Ticket links and text disappear
+  together when support access or ticket ownership changes. The session
+  runtime cannot publish copy. Only synthetic releases exist here.
+  Other notices use local labels. Raw message bodies, arbitrary URLs and
+  template controls are excluded. Viewing a notice never marks it read.
+- **Support.** Details include the current subject and submitted complaint,
+  dates and up to ten recent eligible attachment references. Agent IDs,
+  revisions and unclassified message threads stay private. Message audience
+  rules require a separate review before exposing replies.
+
+No Phase 7I-C endpoint changes business records. Upload, download, deletion,
+permanent purge, payment, settlement, automatic charging, dispute submission,
+refund requests, preference changes, dispatch and ticket edits remain disabled
+in this workspace. Keep AUTH-04, ACCESS-01, ACCESS-03, DOC-01 through DOC-04,
+STORAGE-01, FIN-01 through FIN-05, DATA-01 and SUP-01 open.
+
 ## Repeat locally
 
 Follow the [Phase 7H prerequisites](AUTH0_PHASE_7H.md#reproduce-the-integration).
@@ -148,7 +224,9 @@ node deploy/staging/sessions/rehearse.mjs --workspace .tmp/phase7-web/web
 node deploy/staging/sessions/rehearse.mjs
 ```
 
-The workspace runner creates a disposable `tf7ia-` project. Only this mode
+The workspace runner creates a disposable `tf7ia-` project. The shorter
+`node deploy/staging/sessions/rehearse.mjs --records` command runs the
+gateway and database checks without opening the browser. Each workspace mode
 selects `TARGET_CUSTOMER_MODE=read-only` and installs the customer projection
 after the local 7H enrollment schema. The runner applies it twice and checks
 for permission drift. Never apply the test fixture SQL to an existing database.
@@ -207,12 +285,40 @@ own deployment switches. There is no automatic hosted activation.
 - [ ] Reconcile historical membership records. The local tests used
   synthetic identities and business data.
 
+## 7I-C local evidence · 2026-12-30
+
+- [x] The NestJS image and Next.js build passed, together with both
+  type checks, lint on the changed backend TypeScript and web lint.
+  All 673 Jest tests across 43 suites, 28 Action tests and 70 web tests
+  passed. Edge passed 115 Playwright tests with three workers and zero retries.
+- [x] Native PostgreSQL 16 passed the session suite and the 406 default
+  handlers in 3,170 requests. The private workspace is tested separately.
+- [x] The signed local browser journey exercised all seven list and seven
+  detail routes through Next.js, the private gateway and NestJS against
+  disposable PostgreSQL. A second customer could view their own lists
+  and was denied each of the first customer's detail records. Checks
+  included Arabic mobile layout, approved ticket copy, no read receipts
+  and removal of affected links and attachments after grant revocation.
+- [x] The [database fixtures](../deploy/staging/sessions/records-test.sql)
+  checked owner and credential mismatch, document audiences, ticket
+  deletion, notification links, unrelated refunds, verified credits,
+  separate EGP and SAR totals and excess precision rejection. Direct
+  runtime access to sensitive columns and notification updates failed
+  as expected. The gateway rehearsal passed database restoration,
+  certificate rotation, emergency revocation and public-only rollback.
+- [x] A separate run with the workspace disabled returned 404 for all
+  14 new private paths. Both runs passed log privacy and cleanup checks.
+- [ ] Verify historical invoices and refunds with representative data in
+  isolation. FIN-05 rejects new invoices with excess precision. The web
+  regression covers unavailable totals for unresolved legacy amounts.
+
 ## Remaining milestones
 
 - [ ] Confirm real customer role and scope assignments in isolated hosted
   staging. Review grant provisioning separately before enabling requests.
-- [ ] **7I-C** Review owner-only document, billing, notification and support
-  projections. Keep production settlement, charging and permanent purge off.
+- [ ] **7I-C hosted** Verify private records against real isolated customer
+  identities and representative historical data. Review the publication
+  process for approved notices and the support message audience policy.
 - [ ] **7I-D** Review mutations, reauthentication, duplicate prevention,
   recovery and full cross-module regression before activation.
 - [ ] Verify real signed identities, private Worker binding, gateway,

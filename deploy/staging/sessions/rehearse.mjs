@@ -7,12 +7,13 @@ import assert from 'node:assert/strict';
 import { browserRun } from './browser-runner.mjs';
 import { alerts } from './monitor.mjs';
 
-const workspace = process.argv[2] === '--workspace';
+const recordsOnly = process.argv[2] === '--records';
+const workspace = recordsOnly || process.argv[2] === '--workspace';
 const onboarding = workspace || process.argv[2] === '--onboarding';
-const browser = onboarding || process.argv[2] === '--browser';
-if (process.argv.length !== (browser ? 4 : 2))
+const browser = !recordsOnly && (onboarding || process.argv[2] === '--browser');
+if (process.argv.length !== (browser ? 4 : recordsOnly ? 3 : 2))
   throw new Error(
-    'Usage: node rehearse.mjs [--browser|--onboarding|--workspace <path-to-web>]',
+    'Usage: node rehearse.mjs [--records | --browser|--onboarding|--workspace <path-to-web>]',
   );
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -130,6 +131,15 @@ try {
   );
   console.log('Public preview smoke and session separation passed');
   for (const path of [
+    ...[
+      'documents',
+      'invoices',
+      'transactions',
+      'refunds',
+      'disputes',
+      'notifications',
+      'tickets',
+    ],
     'dashboard',
     'profile',
     'membership',
@@ -148,6 +158,11 @@ try {
     for (const query of [
       'SELECT "fullName" FROM "User"',
       'SET ROLE customer_reader',
+      'SELECT "objectKey" FROM "Document"',
+      'SELECT "reviewNotes" FROM "Refund"',
+      'SELECT description FROM "SupportTicket"',
+      'UPDATE "Notification" SET "isRead"=true WHERE false',
+      'SELECT * FROM customer_private.refund_sources',
       'SELECT "recordingUrl" FROM "CallRequest"',
       'UPDATE "MembershipQuotaWindow" SET used=0 WHERE false',
       'SELECT city FROM "User"',
@@ -167,6 +182,12 @@ try {
   }
   if (workspace)
     sql(readFileSync(new URL('./services-test.sql', import.meta.url), 'utf8'));
+  if (workspace) {
+    sql(readFileSync(new URL('./records-test.sql', import.meta.url), 'utf8'));
+    console.log(
+      '7I-C owner, document visibility, settlement and destination checks passed',
+    );
+  }
   if (browser) {
     await browserRun({
       webPath: process.argv[3],
@@ -178,8 +199,13 @@ try {
       publicChecks,
     });
     publicChecks();
-    if (workspace)
+    if (workspace) {
       assert.equal(sql('SELECT sum(used) FROM "MembershipQuotaWindow"'), '11');
+      assert.equal(
+        sql('SELECT count(*) FROM "Notification" WHERE "isRead"'),
+        '0',
+      );
+    }
   }
   assert.equal(
     sql('SET ROLE session_runtime; SELECT session_guard.ready();'),
@@ -289,7 +315,7 @@ try {
   dc('start', 'db');
   // Restore the isolated database before checking the original public preview.
   dc('up', '--no-deps', '--wait', '--wait-timeout', '45', 'db', 'api');
-  if (onboarding) {
+  if (onboarding && browser) {
     dc(
       'exec',
       '-T',

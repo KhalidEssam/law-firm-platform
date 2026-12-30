@@ -38,6 +38,19 @@ type Matter = {
   finishedAt: string | null;
   scheduledAt: string | null;
 };
+export type RecordArea =
+  | 'documents'
+  | 'invoices'
+  | 'transactions'
+  | 'refunds'
+  | 'disputes'
+  | 'notifications'
+  | 'tickets';
+type RecordPage = {
+  items: { section: RecordArea; id: string }[];
+  totals: { currency: string; amountMinor: string | null }[];
+  unread: number | null;
+};
 type Row = Profile & { activeSessions: number | null };
 
 @Injectable()
@@ -46,7 +59,7 @@ export class CustomerWorkspace implements OnModuleInit {
   async onModuleInit() {
     const [check] = await this.db.$queryRaw<
       { ok: boolean }[]
-    >`SELECT customer_private.services_ready() AS ok`;
+    >`SELECT customer_private.records_ready() AS ok`;
     if (!check?.ok) throw new Error('Invalid customer workspace privileges');
   }
   private proof(req: SessionRequest) {
@@ -91,6 +104,10 @@ export class CustomerWorkspace implements OnModuleInit {
       ...(allowed
         ? {
             membership: true,
+            documents: true,
+            billing: true,
+            notifications: true,
+            tickets: req.user.permissions.includes('read:support-tickets'),
             quotas: true,
             consultations: has('consultations'),
             opinions: has('opinions'),
@@ -121,10 +138,11 @@ export class CustomerWorkspace implements OnModuleInit {
     if (!row?.data) throw new ForbiddenException();
     return benefits(row.data)[section];
   }
-  async matters(req: SessionRequest, area: Area, detail = false) {
-    this.validate(req, !detail);
-    const proof = this.proof(req);
-    if (!proof || !canRead(req.user, area)) throw new ForbiddenException();
+  private location(
+    req: SessionRequest,
+    area: Area | RecordArea,
+    detail: boolean,
+  ) {
     const prefix = '/customer/' + area;
     const suffix = req.originalUrl.slice(prefix.length);
     const valid = detail
@@ -134,6 +152,44 @@ export class CustomerWorkspace implements OnModuleInit {
       throw new BadRequestException();
     const id = detail ? suffix.slice(1) : null;
     const page = detail || !suffix ? 1 : Number(suffix.slice(6));
+    return { id, page };
+  }
+  async records(req: SessionRequest, area: RecordArea, detail = false) {
+    this.validate(req, !detail);
+    const proof = this.proof(req);
+    if (
+      !proof ||
+      (area === 'tickets' &&
+        !req.user.permissions.includes('read:support-tickets'))
+    )
+      throw new ForbiddenException();
+    const { id, page } = this.location(req, area, detail);
+    const [row] = await this.db.$queryRaw<
+      { data: RecordPage | null }[]
+    >`SELECT customer_private.records(${req.applicationSessionId},${req.user.userId},${proof},${area},${id}::text,${page}::int) AS data`.catch(
+      unavailable,
+    );
+    if (!row?.data) throw new ForbiddenException();
+    const { items, totals, unread } = row.data;
+    if (items.some((item) => item.section !== area)) unavailable();
+    if (detail) {
+      if (items.length !== 1 || items[0].id !== id)
+        throw new NotFoundException();
+      return items[0];
+    }
+    return {
+      items: items.slice(0, 10),
+      page,
+      hasMore: page < 9999 && items.length > 10,
+      totals,
+      unread,
+    };
+  }
+  async matters(req: SessionRequest, area: Area, detail = false) {
+    this.validate(req, !detail);
+    const proof = this.proof(req);
+    if (!proof || !canRead(req.user, area)) throw new ForbiddenException();
+    const { id, page } = this.location(req, area, detail);
     const [row] = await this.db.$queryRaw<
       { data: Matter[] | null }[]
     >`SELECT customer_private.matters(${req.applicationSessionId},${req.user.userId},${proof},${area},${id}::text,${page}::int) AS data`.catch(
@@ -253,5 +309,75 @@ export class CustomerController {
   @Header('Cache-Control', 'private, no-store')
   callsDetail(@Req() req: SessionRequest) {
     return this.workspace.matters(req, 'calls', true);
+  }
+  @Get('documents')
+  @Header('Cache-Control', 'private, no-store')
+  documents(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'documents');
+  }
+  @Get('documents/:id')
+  @Header('Cache-Control', 'private, no-store')
+  documentsDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'documents', true);
+  }
+  @Get('invoices')
+  @Header('Cache-Control', 'private, no-store')
+  invoices(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'invoices');
+  }
+  @Get('invoices/:id')
+  @Header('Cache-Control', 'private, no-store')
+  invoicesDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'invoices', true);
+  }
+  @Get('transactions')
+  @Header('Cache-Control', 'private, no-store')
+  transactions(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'transactions');
+  }
+  @Get('transactions/:id')
+  @Header('Cache-Control', 'private, no-store')
+  transactionsDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'transactions', true);
+  }
+  @Get('refunds')
+  @Header('Cache-Control', 'private, no-store')
+  refunds(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'refunds');
+  }
+  @Get('refunds/:id')
+  @Header('Cache-Control', 'private, no-store')
+  refundsDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'refunds', true);
+  }
+  @Get('disputes')
+  @Header('Cache-Control', 'private, no-store')
+  disputes(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'disputes');
+  }
+  @Get('disputes/:id')
+  @Header('Cache-Control', 'private, no-store')
+  disputesDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'disputes', true);
+  }
+  @Get('notifications')
+  @Header('Cache-Control', 'private, no-store')
+  notifications(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'notifications');
+  }
+  @Get('notifications/:id')
+  @Header('Cache-Control', 'private, no-store')
+  notificationsDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'notifications', true);
+  }
+  @Get('tickets')
+  @Header('Cache-Control', 'private, no-store')
+  tickets(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'tickets');
+  }
+  @Get('tickets/:id')
+  @Header('Cache-Control', 'private, no-store')
+  ticketsDetail(@Req() req: SessionRequest) {
+    return this.workspace.records(req, 'tickets', true);
   }
 }
