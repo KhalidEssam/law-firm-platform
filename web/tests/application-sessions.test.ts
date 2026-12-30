@@ -113,6 +113,12 @@ test('BFF enforces Origin, fixed redirects, browser binding, private cookies and
     403,
   );
   assert.equal((await sessionAction(req('all', 'GET'), 'all')).status, 403);
+  for (const operation of ['start', 'current', 'all']) {
+    const opaqueOrigin = req(operation, 'POST', 'null');
+    assert.equal((await sessionAction(opaqueOrigin, operation)).status, 403);
+    opaqueOrigin.headers.delete('origin');
+    assert.equal((await sessionAction(opaqueOrigin, operation)).status, 403);
+  }
   assert.equal(
     (
       await sessionAction(

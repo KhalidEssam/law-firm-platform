@@ -20,8 +20,8 @@ export function Notice({
     [
       'denied',
       tr(
-        'Access denied. Sign in again if a recent login is required.',
-        'الوصول مرفوض. سجّل الدخول مجددًا إذا لزم الأمر.',
+        'Access denied. Try your original sign-in method and complete any verification. If you still need help, contact the firm.',
+        'الوصول مرفوض. استخدم طريقة دخولك الأصلية وأكمل خطوات التحقق. إذا كنت لا تزال بحاجة إلى مساعدة، تواصل مع المكتب.',
       ),
     ],
     [

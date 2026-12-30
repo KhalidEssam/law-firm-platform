@@ -57,6 +57,24 @@ To roll back, choose the prior verified version of **target-firm-web-staging**
 only. If no known good version exists, disable the staging domain. Do not
 deploy the default configuration to fix staging.
 
+## Phase 7F · Full local browser journey
+
+**Open for isolated hosted verification.** Build this checkout with
+`npm run build` in `web`, with no runtime environment files. From the
+companion backend checkout run
+`node deploy/staging/sessions/rehearse.mjs --browser <absolute-path-to-web>`.
+Use the backend runbook `docs/AUTH0_PHASE_7F.md` for Docker prerequisites.
+The dedicated Playwright program in `tests/session-journey.mjs` is separate
+from the fixture suite. Its test-only adapter in `tests/session-edge.mjs`
+runs the actual Worker policy and calls Next.js on loopback. Docker handles
+the mTLS request. No session API response comes from the web fixture.
+
+Native form POSTs require the exact staging Origin. On the isolated Worker
+only, successful HTML pages use `Referrer-Policy: same-origin` to preserve
+that Origin. The Worker removes Referer before forwarding. The callback
+retains `no-referrer`. Keep the null, missing and foreign origin tests.
+Real Auth0 sign-in, MFA and the Cloudflare binding are still pending.
+
 ## Phase 7E · Private session transport
 
 **Open pending hosted verification.** Leave the public Worker configuration

@@ -58,6 +58,7 @@ export function stagingWorker(app) {
           'forwarded',
           'x-request-id',
           'x-correlation-id',
+          'referer',
         ])
           clean.delete(h);
         clean.set(
@@ -72,6 +73,17 @@ export function stagingWorker(app) {
       const headers = new Headers(response.headers);
       headers.set('X-Robots-Tag', 'noindex, nofollow');
       headers.set('Cache-Control', 'private, no-store');
+      // A no-referrer document makes browsers send Origin: null on form
+      // POSTs. Keep the exact Origin check and suppress cross-site referrers.
+      // Any HTML entry page can navigate to the controls via Next.js links.
+      if (
+        sessions &&
+        request.method === 'GET' &&
+        response.status === 200 &&
+        headers.get('content-type')?.startsWith('text/html') &&
+        url.pathname !== '/session/callback'
+      )
+        headers.set('Referrer-Policy', 'same-origin');
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

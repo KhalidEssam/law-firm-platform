@@ -12,7 +12,12 @@ test('isolated Worker requires a binding and derives client rate keys without fo
   const worker = stagingWorker({
     fetch: async (request: Request) => {
       seen.push(request.headers);
-      return new Response('ok');
+      return new Response('ok', {
+        headers: {
+          'Content-Type': 'text/html',
+          'Referrer-Policy': 'no-referrer',
+        },
+      });
     },
   });
   const env = {
@@ -31,6 +36,7 @@ test('isolated Worker requires a binding and derives client rate keys without fo
         'x-session-bff': 'spoof',
         authorization: 'Bearer fake',
         'x-forwarded-for': 'spoof',
+        referer: 'https://example.invalid/private',
         cookie: 'locale=ar',
       },
     });
@@ -60,12 +66,18 @@ test('isolated Worker requires a binding and derives client rate keys without fo
   assert.equal(seen.length, 0);
   for (const ip of ['192.0.2.5', '192.0.2.5', '192.0.2.6']) {
     const result = await worker.fetch(req(ip), env);
+    assert.equal(result.headers.get('referrer-policy'), 'same-origin');
     assert.equal(result.status, 200);
     assert.match(result.headers.get('cache-control'), /no-store/);
   }
   for (const h of seen) {
     assert.equal(h.get('cookie'), 'locale=ar');
-    for (const name of ['x-session-bff', 'authorization', 'x-forwarded-for'])
+    for (const name of [
+      'x-session-bff',
+      'authorization',
+      'x-forwarded-for',
+      'referer',
+    ])
       assert.ok(!h.has(name));
     assert.match(h.get('x-session-client')!, /^[0-9a-f]{64}$/);
   }
@@ -77,6 +89,13 @@ test('isolated Worker requires a binding and derives client rate keys without fo
     seen[0].get('x-session-client'),
     seen[2].get('x-session-client'),
   );
+  for (const [path, settings] of [
+    ['/session/callback', env],
+    ['/', config.vars],
+  ] as const) {
+    const res = await worker.fetch(req(undefined, path), settings);
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  }
 });
 test('public preview uses only the staging domain and Worker', () => {
   assert.equal(config.name, 'target-firm-web-staging');

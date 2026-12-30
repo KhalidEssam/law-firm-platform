@@ -106,13 +106,18 @@ test('ratings and disputes', async ({ page }) => {
   await expect(page.locator('.state-tag')).toHaveText('Disputed');
 });
 
-test('quote acceptance persists the version presented to the customer', async ({
-  page,
-}) => {
-  await enter(page);
-  await page.goto(quote);
-  await expect(page.locator('.state-tag')).toHaveText('Quote received');
-  await expect(page.locator('input[name="quoteVersion"]')).toHaveValue('3');
+async function submitQuote(page: Page) {
+  const panel = page.locator('details').filter({ hasText: 'Accept quote' });
+  await panel.locator('summary').click();
+  const confirmation = panel.getByRole('checkbox');
+  await confirmation.press('Space');
+  await expect(confirmation).toBeChecked();
+  const accept = panel.getByRole('button', {
+    name: 'Accept quote',
+    exact: true,
+  });
+  await expect(accept).toBeEnabled();
+  // Wait for the server action in both the accepted and stale-version paths.
   const [saved] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -120,10 +125,20 @@ test('quote acceptance persists the version presented to the customer', async ({
         response.request().method() === 'POST' &&
         !!response.request().headers()['next-action'],
     ),
-    apply(page, 'Accept quote'),
+    accept.press('Enter'),
   ]);
   expect(saved.status()).toBe(200);
   await saved.finished();
+}
+
+test('quote acceptance persists the version presented to the customer', async ({
+  page,
+}) => {
+  await enter(page);
+  await page.goto(quote);
+  await expect(page.locator('.state-tag')).toHaveText('Quote received');
+  await expect(page.locator('input[name="quoteVersion"]')).toHaveValue('3');
+  await submitQuote(page);
   await expect(page.locator('.state-tag')).toHaveText('Quote accepted');
   await page.reload();
   await expect(page.locator('.state-tag')).toHaveText('Quote accepted');
@@ -168,11 +183,16 @@ for (const scenario of [
     await enter(page, 'portal-' + scenario);
     if (scenario === 'stale') {
       await page.goto(quote);
-      await apply(page, 'Accept quote');
+      const version = page.locator('input[name="quoteVersion"]');
+      const presented = Number(await version.inputValue());
+      await submitQuote(page);
       await expect(
         page.locator('.request-form').getByRole('alert'),
       ).toContainText('request changed');
       await expect(page.locator('.state-tag')).toHaveText('Quote received');
+      await page.reload();
+      await expect(page.locator('.state-tag')).toHaveText('Quote received');
+      expect(Number(await version.inputValue())).toBeGreaterThan(presented);
     } else if (scenario === 'other') {
       const response = await page.goto(quote);
       expect(await response!.text()).not.toContain('OTHER_ACCOUNT');
